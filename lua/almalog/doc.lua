@@ -33,6 +33,9 @@ function M.mark_id(line) return tonumber(line:match('<a id="(%d+)"></a>')) end
 --- 目印だけの行か（r の付くものは、上から貼ったリンクの飛び先）
 function M.is_mark(line) return line:match('^<a id="r?%d+"></a>$') ~= nil end
 
+--- ページのサムネイルの行か（すぐ下の行が、そのページへのリンク）
+function M.is_thumb(line) return line:match('^%s*!%[サムネイル%]%([^)]+%)%s*$') ~= nil end
+
 --- 目印 id（'3' や 'r3'）の指す行
 function M.target(lines, id)
   for i, l in ipairs(lines) do
@@ -115,7 +118,8 @@ function M.ensure_marks(buf, size)
   end
   while pos <= last_text do
     -- 「---」のすぐ上に目印を置くと、md では見出しの印になってしまうので避ける
-    while pos <= last_text and d.lines[pos]:match('^%s*[-=]+%s*$') and pos > d.journal + 1 do pos = pos + 1 end
+    -- サムネイルとその下のタイトルも、間で分けない
+    while pos <= last_text and pos > d.journal + 1 and (d.lines[pos]:match('^%s*[-=]+%s*$') or M.is_thumb(d.lines[pos - 1])) do pos = pos + 1 end
     if pos > last_text then break end
     at[#at + 1] = pos
     pos = pos + size

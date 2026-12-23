@@ -8,6 +8,7 @@ local api, fn, uv = vim.api, vim.fn, vim.uv
 local ns = api.nvim_create_namespace('almalog.images')
 
 M.width = 0.5 -- 窓の幅のどのくらいで出すか
+M.thumb = 6 -- サムネイルの高さ（行）
 M.cell = 0.5 -- 文字1つの横 ÷ 縦
 
 local IMAGE = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, heic = true, svg = true, tif = true, tiff = true }
@@ -145,6 +146,7 @@ function M.fetch(root, url, done)
         return finish(r.code == 0 and 'URL の中身が画像ではありませんでした' or '画像を取ってこられませんでした')
       end
       local stem = vim.fs.basename((url:gsub('[?#].*$', ''))):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end):gsub('/', '_'):gsub('%.%w+$', '')
+      if fn.strchars(stem) > 60 then stem = fn.strcharpart(stem, 0, 60) end
       local name = free(dir, stem .. '.' .. ext)
       if not uv.fs_rename(tmp, dir .. '/' .. name) then return finish('画像を置けませんでした') end
       done('![](attachments/' .. name .. ')')
@@ -324,6 +326,7 @@ function M.reserve(buf, root, lines)
         local cols = math.max(1, math.min(math.floor(tw * M.width), math.ceil(img.w / 8)))
         local rows = math.max(1, math.floor(cols * M.cell * img.h / img.w + 0.5))
         local most = math.max(1, math.floor(wh * 0.6))
+        if doc.is_thumb(l) then most = math.min(most, M.thumb) end
         local full = math.min(rows, most)
         most = math.min(most, cap or most)
         if rows > most then

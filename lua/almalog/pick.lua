@@ -14,6 +14,7 @@ M.on_leave = function() end -- 入力を終えた時（日本語入力を切る�
 
 --- 見えない目印とリンクの飛び先を除いた、読める文字
 function M.plain(l)
+  if doc.is_thumb(l) then return '' end
   l = l:gsub('<a id="r?%d+"></a>', '')
   local _, len, ind = doc.item(l)
   if len then l = ind .. '- ' .. l:sub(len + 1) end

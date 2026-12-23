@@ -6,6 +6,7 @@ local tree = require('almalog.tree')
 local media = require('almalog.media')
 local pick = require('almalog.pick')
 local stamp = require('almalog.stamp')
+local web = require('almalog.web')
 
 local M = {}
 local api, fn = vim.api, vim.fn
@@ -19,6 +20,7 @@ M.config = {
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
+  links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
@@ -217,7 +219,9 @@ local function render(buf)
       local image = media.image_line(l)
       if image then
         mark(row, 0, { end_col = #l, conceal = '' })
-        mark(row, 0, { virt_text = { { '画像 ' .. vim.fs.basename(image), 'AlmalogDim' } }, virt_text_pos = 'inline' })
+        -- サムネイルは、下にタイトルがあるので名前を出さない（絵を出せない時は出す）
+        local bare = doc.is_thumb(l) and media.supported() and fn.filereadable(M.dir .. '/' .. image) == 1
+        if not bare then mark(row, 0, { virt_text = { { '画像 ' .. vim.fs.basename(image), 'AlmalogDim' } }, virt_text_pos = 'inline' }) end
       end
       local a, b = l:find('<a id="r?%d+"></a>')
       if a then mark(row, a - 1, { end_col = b, conceal = '' }) end
@@ -703,6 +707,74 @@ local function put_url(url)
   end)
 end
 
+--- ページの URL を貼った時: まず URL を入れて、取ってこられたらタイトルのリンクに変える。
+--- 空の行に貼ったなら、その上にサムネイルも付ける
+local function put_page(url)
+  local buf, win = api.nvim_get_current_buf(), api.nvim_get_current_win()
+  local row, col = unpack(api.nvim_win_get_cursor(win))
+  local line = api.nvim_get_current_line()
+  local alone, insert = not line:match('%S'), fn.mode() == 'i'
+  if not insert and #line > 0 then col = col + #fn.matchstr(line:sub(col + 1), '^.') end
+  api.nvim_buf_set_text(buf, row - 1, col, row - 1, col, { url })
+  api.nvim_win_set_cursor(win, { row, col + #url - (insert and 0 or 1) })
+  local id = api.nvim_buf_set_extmark(buf, ns_fetch, row - 1, col, { end_row = row - 1, end_col = col + #url, virt_text = { { ' タイトルを取ってきています…', 'AlmalogDim' } } })
+  local function done()
+    after_sync(buf)
+    save_soon(buf)
+  end
+  web.get(url, function(p)
+    if not api.nvim_buf_is_loaded(buf) then return end
+    local r, c, d = unpack(api.nvim_buf_get_extmark_by_id(buf, ns_fetch, id, { details = true }))
+    api.nvim_buf_del_extmark(buf, ns_fetch, id)
+    -- 待つ間に消したり直したりしていたら、触らない
+    if not r or d.invalid or d.end_row ~= r or (api.nvim_buf_get_lines(buf, r, r + 1, false)[1] or ''):sub(c + 1, d.end_col) ~= url then return end
+    if p and p.picture and alone then
+      return media.fetch(M.dir, url, function(img)
+        for i, l in ipairs(img and api.nvim_buf_is_loaded(buf) and api.nvim_buf_get_lines(buf, 0, -1, false) or {}) do
+          if l == url then
+            api.nvim_buf_set_lines(buf, i - 1, i, false, { img })
+            return done()
+          end
+        end
+      end)
+    end
+    if not p or not p.title then return say('タイトルを取ってこられませんでした。URL のまま残しました') end
+    local link = web.link(p.title, url)
+    local cursors = {}
+    for _, w in ipairs(fn.win_findbuf(buf)) do cursors[w] = api.nvim_win_get_cursor(w) end
+    api.nvim_buf_set_text(buf, r, c, r, d.end_col, { link })
+    for w, pos in pairs(cursors) do -- 書いている所を、リンクの長さの分ずらす
+      if pos[1] == r + 1 and pos[2] > c then
+        api.nvim_win_set_cursor(w, { r + 1, pos[2] >= d.end_col and pos[2] + #link - #url or c })
+      end
+    end
+    done()
+    if not alone or not p.image then return end
+    local at = api.nvim_buf_set_extmark(buf, ns_fetch, r, c, {})
+    media.fetch(M.dir, p.image, function(img)
+      if not img or not api.nvim_buf_is_loaded(buf) then return end
+      local r2 = api.nvim_buf_get_extmark_by_id(buf, ns_fetch, at, {})[1]
+      api.nvim_buf_del_extmark(buf, ns_fetch, at)
+      if not r2 or not (api.nvim_buf_get_lines(buf, r2, r2 + 1, false)[1] or ''):find(link, 1, true) then return end
+      api.nvim_buf_set_lines(buf, r2, r2, false, { (img:gsub('^!%[%]', '![サムネイル]')) })
+      done()
+    end)
+  end)
+end
+
+--- 貼る文字が URL 1つだけなら、画像やページとして入れて true を返す
+local function paste_url(text)
+  if not can_attach() then return end
+  if media.image_url(text) then
+    put_url(media.image_url(text))
+    return true
+  end
+  if M.config.links and web.url(text) then
+    put_page(web.url(text))
+    return true
+  end
+end
+
 --- Ctrl+V: 画像・ファイル・画像の URL は添付、文字はそのまま貼る
 function M._paste()
   if can_attach() then
@@ -710,7 +782,7 @@ function M._paste()
     if new then return put_lines(new, why) end
   end
   local text = fn.getreg('+')
-  if can_attach() and media.image_url(text) then return put_url(media.image_url(text)) end
+  if paste_url(text) then return end
   if text == '' then
     if not can_attach() then return say('画像は、ジャーナルの中で貼れます') end
     local tool = media.missing_tool()
@@ -739,11 +811,7 @@ local function hook_paste()
         put_lines(media.add_files(M.dir, files))
         return true
       end
-      local url = #lines <= 2 and media.image_url(table.concat(lines, '\n'))
-      if url then
-        put_url(url)
-        return true
-      end
+      if #lines <= 2 and paste_url(table.concat(lines, '\n')) then return true end
     end
     return paste(lines, phase)
   end
