@@ -32,6 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh |
 | `gh` / `gl` | 前／次へ（日にいれば日、週にいれば週。書いていない日は飛ばす） |
 | `gi` | 一番上（年）へ |
 | `Enter` | リンクを開く（下へ） |
+| `Backspace` | 元の場所に戻る。続けて押せば、来た道をさかのぼる |
 | `Tab` / `Shift+Tab` | 次／前のリンクへ |
 | `gs` | 全部のファイルから検索（新しい順） |
 | `j` / `k` | 画面で見えている1行ずつ動く（長い行の途中でも） |

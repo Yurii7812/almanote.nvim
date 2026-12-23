@@ -411,6 +411,7 @@ local function fill(buf, name)
 end
 
 function M.today()
+  M._leave()
   if valid() then close_screen() end
   S = nil
   save_all()
@@ -438,6 +439,32 @@ end
 
 M._open_name = open
 
+--- 移動する前の場所を積んでおいて、Backspace で一つずつ戻る
+local trail = {}
+
+local function leave()
+  local name = name_of(0)
+  if not name then return end
+  trail[#trail + 1] = { screen = valid() and S or nil, win = api.nvim_get_current_win(), name = name, pos = api.nvim_win_get_cursor(0) }
+  if #trail > 100 then table.remove(trail, 1) end
+end
+
+M._leave = leave
+
+function M.back()
+  local t = table.remove(trail)
+  if not t then return say('これより前はありません') end
+  if valid() and S ~= t.screen then close_screen(api.nvim_get_current_win()) end
+  if valid() then api.nvim_set_current_win(t.win) end
+  if name_of(0) ~= t.name then
+    save(0)
+    open(t.name)
+    if valid() and t.win == S.left then S.child = t.name end
+    plain(0)
+  end
+  api.nvim_win_set_cursor(0, { math.min(t.pos[1], api.nvim_buf_line_count(0)), t.pos[2] })
+end
+
 --- 1画面にして、今いる窓のファイルの名前を返す
 local function single()
   if valid() then close_screen(api.nvim_get_current_win()) end
@@ -453,6 +480,7 @@ end
 
 --- 上へ移動。カーソルは、いたファイルのリンクの上（Enter で戻れる）
 function M.up()
+  leave()
   local name = single()
   if not name then return say('almalog のファイルで使います') end
   local parent = dates.parent(name)
@@ -462,6 +490,7 @@ end
 
 --- 一番上（年）へ移動
 function M.top()
+  leave()
   local name = single() or dates.today()
   local child
   while dates.parent(name) do child, name = name, dates.parent(name) end
@@ -560,6 +589,7 @@ function M.sibling(dir)
   save(0)
   local to = neighbor(name, dir)
   if to then
+    leave()
     open(to)
     api.nvim_win_set_cursor(0, { 1, 0 })
   else
@@ -724,6 +754,7 @@ function M._follow()
     return
   end
   vim.cmd("normal! m'")
+  if not hit.to:match('^%a+://') then leave() end
   if valid() and S.kind == 'up' and api.nvim_get_current_win() == S.right and hit.to == (S.child or '') .. '.md' then
     return api.nvim_set_current_win(S.left) -- もう左に出ている
   end
@@ -811,6 +842,7 @@ local function attach(buf)
   local function writing() return valid() and api.nvim_get_current_win() == S.right end
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almalog: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almalog: 前のリンク' })
+  map('n', '<BS>', M.back, { desc = 'almalog: 元の場所に戻る' })
   map('n', '<CR>', M._follow, { desc = 'almalog: リンクを開く' })
   vim.bo[buf].formatlistpat = [[^\s*-\s]]
   -- 続き（字下げ）。日では目次の行だけ
