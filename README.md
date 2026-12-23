@@ -57,6 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh |
 ### 画像・PDF などを付ける
 
 - **コピーして貼る**：画像やファイルをコピーして `Ctrl+V`（文字なら普通に貼られます）
+- **画像の URL を貼る**：Discord などでコピーした画像の URL を貼ると、画像を取ってきて付けます（取ってこられなければ URL のまま残ります）
 - **落とす**：ファイルを端末の画面にドラッグして落とす
 
 `~/almalog/attachments/` に写されて、本文には普通の md（`![](attachments/…)`、`[名前.pdf](attachments/…)`）が1行入ります。元のファイルは動かしません。`Enter` でいつものアプリで開きます。

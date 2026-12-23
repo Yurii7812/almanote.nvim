@@ -456,14 +456,42 @@ local function can_attach()
   return not in_toc() and row > (d.journal or top)
 end
 
---- Ctrl+V: 画像・ファイルは添付、文字はそのまま貼る
+--- 画像の URL を貼った時: まず URL の行を入れて、取ってこられたら画像に差し替える（待たずに書き続けられる）
+local ns_fetch = api.nvim_create_namespace('almalog.fetch')
+local function put_url(url)
+  local buf = api.nvim_get_current_buf()
+  local at = api.nvim_win_get_cursor(0)[1]
+  put_lines({ url })
+  for i = at, at + 1 do
+    if fn.getline(i) == url then at = i break end
+  end
+  local id = api.nvim_buf_set_extmark(buf, ns_fetch, at - 1, 0, { virt_text = { { ' 画像を取ってきています…', 'AlmalogDim' } } })
+  media.fetch(M.dir, url, function(line, why)
+    if not api.nvim_buf_is_loaded(buf) then return end
+    local row = api.nvim_buf_get_extmark_by_id(buf, ns_fetch, id, {})[1]
+    api.nvim_buf_del_extmark(buf, ns_fetch, id)
+    if not line then return vim.notify('almalog: ' .. why .. '。URL のまま残しました', vim.log.levels.WARN) end
+    if row and api.nvim_buf_get_lines(buf, row, row + 1, false)[1] == url then
+      api.nvim_buf_set_lines(buf, row, row + 1, false, { line })
+      after_sync(buf)
+      save_soon(buf)
+    end
+  end)
+end
+
+--- Ctrl+V: 画像・ファイル・画像の URL は添付、文字はそのまま貼る
 function M._paste()
   if can_attach() then
     local new, why = media.from_clipboard(M.dir)
     if new then return put_lines(new, why) end
   end
   local text = fn.getreg('+')
-  if text == '' then return end
+  if can_attach() and media.image_url(text) then return put_url(media.image_url(text)) end
+  if text == '' then
+    if not can_attach() then return say('画像は、ジャーナルの中で貼れます') end
+    local tool = media.missing_tool()
+    return say(tool and '画像を貼るには道具が要ります。端末で: ' .. tool or '貼れるもの（画像・ファイル・文字）がありません')
+  end
   if fn.mode() == 'i' then api.nvim_paste(text, false, -1) else vim.cmd('normal! "+p') end
 end
 
@@ -472,7 +500,7 @@ local function hook_paste()
   local paste, held = vim.paste, nil
   vim.paste = function(lines, phase)
     if not name_of(api.nvim_get_current_buf()) or fn.mode() == 'c' then return paste(lines, phase) end
-    if phase == 1 and (lines[1] or ''):match('^%s*[\'"]?/') or phase == 1 and (lines[1] or ''):match('^%s*[\'"]?file://') then
+    if phase == 1 and (lines[1] or ''):match('^%s*[\'"]?/') or phase == 1 and (lines[1] or ''):match('^%s*[\'"]?%a+://') then
       held = vim.deepcopy(lines)
       return true
     elseif held and phase > 1 then
@@ -485,6 +513,11 @@ local function hook_paste()
       local files = media.paths(table.concat(lines, '\n'))
       if files then
         put_lines(media.add_files(M.dir, files))
+        return true
+      end
+      local url = #lines <= 2 and media.image_url(table.concat(lines, '\n'))
+      if url then
+        put_url(url)
         return true
       end
     end

@@ -154,4 +154,7 @@ eq(media.add_file(dir, src .. '/請求 書(1).pdf'), '[請求 書(1).pdf](attach
 eq(media.add_file(dir, src .. '/a.png'), '![](attachments/a.png)')
 eq(media.add_file(dir, src .. '/a.png'), '![](attachments/a-2.png)')
 eq(media.image_line('![](attachments/a.png)'), 'attachments/a.png')
+eq(media.image_url(' https://x.example/a/b.png?ex=1&format=webp \n'), 'https://x.example/a/b.png?ex=1&format=webp')
+eq(media.image_url('https://x.example/page'), nil)
+eq(media.image_url('見て https://x.example/a.png'), nil)
 print('ok')

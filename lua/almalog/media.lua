@@ -102,6 +102,56 @@ local function add_data(root, data, ext)
   return '![](attachments/' .. name .. ')'
 end
 
+--- 中身の頭から、画像の種類を知る（名前の拡張子と中身が違うことがあるため）
+local function kind_of(path)
+  local f = io.open(path, 'rb')
+  if not f then return end
+  local h = f:read(16) or ''
+  f:close()
+  if h:sub(1, 4) == '\137PNG' then return 'png' end
+  if h:sub(1, 3) == '\255\216\255' then return 'jpg' end
+  if h:sub(1, 4) == 'GIF8' then return 'gif' end
+  if h:sub(1, 4) == 'RIFF' and h:sub(9, 12) == 'WEBP' then return 'webp' end
+  if h:sub(5, 12) == 'ftypavif' then return 'avif' end
+end
+
+--- 貼られた文字が、画像の URL 1つだけなら、それを返す
+function M.image_url(text)
+  local url = vim.trim(text)
+  if url:match('^https?://%S+$') and M.is_image((url:gsub('[?#].*$', ''))) then return url end
+end
+
+--- URL の画像を取ってきて attachments/ に置く。done(本文に入れる行) か done(nil, 理由)
+function M.fetch(root, url, done)
+  local dir = attachments(root)
+  local tmp = dir .. '/.get-' .. uv.hrtime()
+  -- 変える道具が無ければ、「webp に変えて」という指定（Discord など）を外して、元の形のままもらう
+  local try = { url }
+  if not M.can_convert() then
+    local plain = url:gsub('([?&])format=webp&?', '%1'):gsub('([?&])quality=lossless&?', '%1'):gsub('[?&]$', '')
+    if plain ~= url then table.insert(try, 1, plain) end
+  end
+  local function finish(why)
+    os.remove(tmp)
+    done(nil, why)
+  end
+  local function get(i)
+    if fn.executable('curl') == 0 then return finish('curl がありません') end
+    vim.system({ 'curl', '-fsSL', '--proto', '=http,https', '--max-time', '30', '--max-filesize', '50000000', '-A', 'Mozilla/5.0', '-o', tmp, '--', try[i] }, {}, vim.schedule_wrap(function(r)
+      local ext = r.code == 0 and kind_of(tmp)
+      if not ext then
+        if try[i + 1] then return get(i + 1) end
+        return finish(r.code == 0 and 'URL の中身が画像ではありませんでした' or '画像を取ってこられませんでした')
+      end
+      local stem = vim.fs.basename((url:gsub('[?#].*$', ''))):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end):gsub('/', '_'):gsub('%.%w+$', '')
+      local name = free(dir, stem .. '.' .. ext)
+      if not uv.fs_rename(tmp, dir .. '/' .. name) then return finish('画像を置けませんでした') end
+      done('![](attachments/' .. name .. ')')
+    end))
+  end
+  get(1)
+end
+
 --- クリップボードにある種類と、取り出す関数
 local function clipboard()
   if vim.env.ALMALOG_CLIPBOARD == '0' then return {} end
@@ -114,11 +164,18 @@ local function clipboard()
   elseif fn.has('mac') == 1 and fn.executable('pngpaste') == 1 then
     return { ['image/png'] = true }, function() return vim.system({ 'pngpaste', '-' }):wait(10000).stdout or '' end
   else
-    return {}, nil, true
+    return {}
   end
   local types = {}
   for t in (vim.system(list, { text = true }):wait(3000).stdout or ''):gmatch('[^\n]+') do types[t] = true end
   return types, function(t) return vim.system(get(t)):wait(15000).stdout or '' end
+end
+
+--- クリップボードの画像を取り出す道具があるか。無ければ、入れ方
+function M.missing_tool()
+  if vim.env.ALMALOG_CLIPBOARD == '0' or fn.has('mac') == 1 then return end
+  local wl, x = vim.env.WAYLAND_DISPLAY and fn.executable('wl-paste') == 1, vim.env.DISPLAY and fn.executable('xclip') == 1
+  if not wl and not x then return 'sudo apt install ' .. (vim.env.WAYLAND_DISPLAY and 'wl-clipboard' or 'xclip') end
 end
 
 --- クリップボードの画像・ファイルを写して、本文に入れる行の並びを返す。文字しか無ければ nil
