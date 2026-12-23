@@ -54,6 +54,15 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh |
 
 ジャーナルの行を `yy` でコピーして、週・月・年のファイルに `p` で貼ると、その行へのリンクになります。`Enter` で元の文章が開きます。振り返りもジャーナルに書いて、こうして置きます。
 
+### 画像・PDF などを付ける
+
+- **コピーして貼る**：画像やファイルをコピーして `Ctrl+V`（文字なら普通に貼られます）
+- **落とす**：ファイルを端末の画面にドラッグして落とす
+
+`~/almalog/attachments/` に写されて、本文には普通の md（`![](attachments/…)`、`[名前.pdf](attachments/…)`）が1行入ります。元のファイルは動かしません。`Enter` でいつものアプリで開きます。
+
+画像は本文の中に出ます。出せる端末は Konsole・kitty・WezTerm・Ghostty です。PNG 以外を出すには ImageMagick が要ります。クリップボードから貼るには、Wayland なら `wl-clipboard`、X11 なら `xclip` が要ります。
+
 ## ファイル
 
 `~/almalog/` に入ります。保存は自動です。
@@ -111,6 +120,7 @@ almalog mcp web
 return {
   dir = '~/almalog',
   lines = 30,
+  image_width = 0.5, -- 画像の幅。0.5 で窓の半分
   write_at = 0.75, -- 書いている行の高さ。0.5 で画面の真ん中、1 で普通の Vim と同じ（一番下）
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
 }

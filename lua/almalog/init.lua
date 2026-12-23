@@ -3,6 +3,7 @@ local dates = require('almalog.dates')
 local doc = require('almalog.doc')
 
 local tree = require('almalog.tree')
+local media = require('almalog.media')
 
 local M = {}
 local api, fn = vim.api, vim.fn
@@ -14,6 +15,7 @@ M.config = {
   lines = 30, -- 何行ごとに区切るか
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
+  image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
 
@@ -72,6 +74,7 @@ local function save(buf)
   fn.mkdir(M.dir, 'p')
   local ok, err = pcall(api.nvim_buf_call, buf, function() vim.cmd('silent write!') end)
   if not ok then return vim.notify('almalog: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
+  base[buf] = buf_lines(buf) -- 自動実行の中からの保存では BufWritePost が来ないので、ここで覚える
   local name = name_of(buf)
   if not linked[name] then
     linked[name] = true
@@ -152,12 +155,17 @@ local function render(buf)
     elseif doc.is_mark(l) then
       mark(row, 0, { conceal_lines = '' })
     else
+      local image = media.image_line(l)
+      if image then
+        mark(row, 0, { end_col = #l, conceal = '' })
+        mark(row, 0, { virt_text = { { '画像 ' .. vim.fs.basename(image), 'AlmalogDim' } }, virt_text_pos = 'inline' })
+      end
       local a, b = l:find('<a id="r?%d+"></a>')
       if a then mark(row, a - 1, { end_col = b, conceal = '' }) end
       local id, len, ind = doc.item(l)
       if id then mark(row, #ind + 2, { end_col = len, conceal = '' }) end
       for s, text, _, e in l:gmatch(LINK) do
-        if not (id and s <= len) then
+        if not image and not (id and s <= len) then
           mark(row, s - 1, { end_col = s, conceal = '' })
           color(row, s, s + #text, 'Link', 110)
           mark(row, s + #text, { end_col = e - 1, conceal = '' })
@@ -178,6 +186,7 @@ local function render(buf)
     for a, b in l:gmatch('()%*%*[^*]+%*%*()') do color(row, a - 1, b - 1, 'Bold', 105) end
     for a, b in l:gmatch('()`[^`]+`()') do color(row, a - 1, b - 1, 'Code', 106) end
   end
+  media.reserve(buf, M.dir, lines)
 end
 
 --- 1画面の時の、窓の設定
@@ -420,6 +429,69 @@ function M._rule()
   api.nvim_win_set_cursor(0, { first + 4, 0 })
 end
 
+--- 添付の行を、カーソルの所に入れて、その下へ
+local function put_lines(new, why)
+  if why then vim.notify('almalog: ' .. why, vim.log.levels.WARN) end
+  if #new == 0 then return end
+  local row = api.nvim_win_get_cursor(0)[1]
+  local blank = not api.nvim_get_current_line():match('%S')
+  local insert = fn.mode() == 'i'
+  new = vim.deepcopy(new)
+  if insert then new[#new + 1] = '' end
+  api.nvim_buf_set_lines(0, blank and row - 1 or row, row, false, new)
+  api.nvim_win_set_cursor(0, { (blank and row - 1 or row) + #new, 0 })
+  for _, l in ipairs(new) do
+    local src = media.image_line(l)
+    if src and not src:lower():match('%.png$') and media.supported() and not media.can_convert() then
+      vim.notify('almalog: PNG 以外の画像を出すには ImageMagick が要ります（sudo apt install imagemagick）', vim.log.levels.WARN)
+    end
+  end
+end
+
+--- 添付してよい所か（日ではジャーナルの中だけ）
+local function can_attach()
+  local d = doc.parse(0)
+  local row = api.nvim_win_get_cursor(0)[1]
+  local _, top = doc.head(d.lines)
+  return not in_toc() and row > (d.journal or top)
+end
+
+--- Ctrl+V: 画像・ファイルは添付、文字はそのまま貼る
+function M._paste()
+  if can_attach() then
+    local new, why = media.from_clipboard(M.dir)
+    if new then return put_lines(new, why) end
+  end
+  local text = fn.getreg('+')
+  if text == '' then return end
+  if fn.mode() == 'i' then api.nvim_paste(text, false, -1) else vim.cmd('normal! "+p') end
+end
+
+--- 端末にファイルを落とすと、その場所が文字で貼られてくる。ファイルなら添付にする
+local function hook_paste()
+  local paste, held = vim.paste, nil
+  vim.paste = function(lines, phase)
+    if not name_of(api.nvim_get_current_buf()) or fn.mode() == 'c' then return paste(lines, phase) end
+    if phase == 1 and (lines[1] or ''):match('^%s*[\'"]?/') or phase == 1 and (lines[1] or ''):match('^%s*[\'"]?file://') then
+      held = vim.deepcopy(lines)
+      return true
+    elseif held and phase > 1 then
+      held[#held] = held[#held] .. (lines[1] or '')
+      vim.list_extend(held, lines, 2)
+      if phase == 2 then return true end
+      lines, phase, held = held, -1, nil
+    end
+    if phase == -1 and can_attach() then
+      local files = media.paths(table.concat(lines, '\n'))
+      if files then
+        put_lines(media.add_files(M.dir, files))
+        return true
+      end
+    end
+    return paste(lines, phase)
+  end
+end
+
 --- o / O（目次の中）
 function M._open(above)
   local row = api.nvim_win_get_cursor(0)[1]
@@ -490,7 +562,13 @@ end
 ---------------------------------------------------------------------------
 -- ファイルを開く
 ---------------------------------------------------------------------------
-local function edit(p) vim.cmd('keepalt edit ' .. fn.fnameescape(p)) end
+local function edit(p)
+  vim.cmd('keepalt edit ' .. fn.fnameescape(p))
+  -- 自動実行の中から開いた時は BufReadPost が来ないので、ここで用意する
+  local buf = api.nvim_get_current_buf()
+  M._attach(buf)
+  if name_of(buf) and not base[buf] then base[buf] = fn.filereadable(p) == 1 and buf_lines(buf) or {} end
+end
 
 --- 週・月・年のファイルに、下にあるものへのリンクを揃える
 local function fill(buf, name)
@@ -864,7 +942,7 @@ function M._follow()
     return
   end
   vim.cmd("normal! m'")
-  if not hit.to:match('^%a+://') then leave() end
+  if not hit.to:match('^%a+://') and hit.to:match('%.md$') or hit.to:match('#r?%d+$') then leave() end
   if valid() and S.kind == 'up' and api.nvim_get_current_win() == S.right and hit.to == (S.child or '') .. '.md' then
     return api.nvim_set_current_win(S.left) -- もう左に出ている
   end
@@ -886,6 +964,10 @@ function M._follow()
     vim.cmd('normal! zt')
   elseif hit.to:match('^%a+://') then
     vim.ui.open(hit.to)
+  elseif not hit.to:match('%.md$') then
+    local p = M.dir .. '/' .. hit.to
+    if fn.filereadable(p) == 0 then return say(hit.to .. ' がありません') end
+    vim.ui.open(p)
   else
     save(0)
     local n = hit.to:match('^(.*)%.md$')
@@ -972,6 +1054,7 @@ local function attach(buf)
   local function writing() return valid() and api.nvim_get_current_win() == S.right end
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almalog: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almalog: 前のリンク' })
+  map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almalog: 画像・ファイル・文字を貼る' })
   map('n', '<BS>', M.back, { desc = 'almalog: 元の場所に戻る' })
   map('n', '<CR>', M._follow, { desc = 'almalog: リンクを開く' })
   vim.bo[buf].formatlistpat = [[^\s*-\s]]
@@ -1041,6 +1124,8 @@ local function attach(buf)
   plain(0)
 end
 
+M._attach = attach
+
 local function ime_off()
   if vim.env.ALMALOG_NO_IME then return end
   for _, c in ipairs({ { 'fcitx5-remote', '-c' }, { 'fcitx-remote', '-c' }, { 'ibus', 'engine', 'xkb:us::eng' }, { 'im-select', 'com.apple.keylayout.ABC' } }) do
@@ -1053,6 +1138,14 @@ function M.setup(opts)
   M.config = vim.tbl_deep_extend('force', M.config, opts or {})
   M.dir = vim.fs.normalize(fn.fnamemodify(fn.expand(vim.env.ALMALOG_DIR or M.config.dir), ':p')):gsub('/$', '')
   set_colors()
+  media.width = M.config.image_width
+  media.setup(function()
+    for _, w in ipairs(api.nvim_list_wins()) do
+      local b = api.nvim_win_get_buf(w)
+      if name_of(b) then render(b) end
+    end
+  end)
+  hook_paste()
 
   local g = api.nvim_create_augroup('almalog', { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end

@@ -1,0 +1,367 @@
+-- 画像やファイルの添付と、画像の表示
+--   ・ファイルは <置き場>/attachments/ に写す。本文には普通の md（![](…)・[名前](…)）を1行入れる
+--   ・画像は、その行のすぐ下に高さ分の空きを取り、kitty の画像の決まりで端末に直接描く
+--     （Konsole・kitty・WezTerm・Ghostty）。ほかの端末では名前だけを出す
+local M = {}
+local api, fn, uv = vim.api, vim.fn, vim.uv
+local ns = api.nvim_create_namespace('almalog.images')
+
+M.width = 0.5 -- 窓の幅のどのくらいで出すか
+M.cell = 0.5 -- 文字1つの横 ÷ 縦
+
+local IMAGE = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, heic = true, svg = true, tif = true, tiff = true }
+
+function M.is_image(name) return IMAGE[(name:match('%.(%w+)$') or ''):lower()] == true end
+
+--- 画像だけの行なら、そのファイル（attachments/…）
+function M.image_line(line) return line:match('^%s*!%[[^%]]*%]%(([^)]+)%)%s*$') end
+
+function M.supported()
+  if vim.env.ALMALOG_IMAGES then return vim.env.ALMALOG_IMAGES ~= '0' end
+  if not api.nvim_ui_send or #api.nvim_list_uis() == 0 then return false end
+  local e = vim.env
+  return (e.KONSOLE_VERSION or e.KITTY_WINDOW_ID or e.WEZTERM_PANE or e.GHOSTTY_RESOURCES_DIR or (e.TERM or ''):find('kitty')) ~= nil
+end
+
+---------------------------------------------------------------------------
+-- 添付
+---------------------------------------------------------------------------
+local function unescape(s) return (s:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)) end
+
+--- 貼られた文字が、このパソコンのファイルの場所だけなら、その並び（端末にファイルを落とした時など）
+function M.paths(text)
+  text = vim.trim((text:gsub('\r', '')))
+  if text == '' or #text > 20000 then return end
+  local function file(p)
+    p = p:match('^file://[^/]*(/.*)$') and unescape(p:match('^file://[^/]*(/.*)$')) or p
+    if p:sub(1, 1) ~= '/' then return end
+    local st = uv.fs_stat(p)
+    return st and st.type == 'file' and p or nil
+  end
+  if file(text) then return { file(text) } end
+  local out, i = {}, 1
+  while i <= #text do
+    local _, e = text:find('^%s+', i)
+    if e then i = e + 1 end
+    local word, q = {}, nil
+    while i <= #text do
+      local c = text:sub(i, i)
+      if q then
+        if c == q then q = nil else word[#word + 1] = c end
+      elseif c == "'" or c == '"' then q = c
+      elseif c == '\\' then i = i + 1 word[#word + 1] = text:sub(i, i)
+      elseif c:match('%s') then break
+      else word[#word + 1] = c end
+      i = i + 1
+    end
+    local p = file(table.concat(word))
+    if not p then return end
+    out[#out + 1] = p
+  end
+  return #out > 0 and out or nil
+end
+
+--- attachments/ の中の、まだ無い名前
+local function free(dir, name)
+  -- md のリンクが切れる文字は _ にする
+  name = name:gsub('[%s()%[%]<>#?%%"\'\\]', '_'):gsub('^%.+', '')
+  if name == '' then name = 'file' end
+  local stem, ext = name:match('^(.+)(%.[^.]+)$')
+  stem, ext = stem or name, ext or ''
+  local try, n = name, 1
+  while uv.fs_stat(dir .. '/' .. try) do
+    n = n + 1
+    try = stem .. '-' .. n .. ext
+  end
+  return try
+end
+
+local function attachments(root)
+  local dir = root .. '/attachments'
+  fn.mkdir(dir, 'p')
+  return dir
+end
+
+--- ファイルを写して、本文に入れる行を返す。だめなら nil, 理由
+function M.add_file(root, path)
+  local dir, title = attachments(root), vim.fs.basename(path)
+  local name = free(dir, title)
+  local ok, err = uv.fs_copyfile(path, dir .. '/' .. name, { excl = true })
+  if not ok then return nil, title .. ' を写せませんでした: ' .. tostring(err) end
+  if M.is_image(name) then return '![](attachments/' .. name .. ')' end
+  return ('[%s](attachments/%s)'):format(title:gsub('[%[%]]', '_'), name)
+end
+
+local function add_data(root, data, ext)
+  local dir = attachments(root)
+  local name = free(dir, os.date('%Y%m%d%H%M%S') .. '.' .. ext)
+  local f, err = io.open(dir .. '/' .. name, 'wb')
+  if not f then return nil, tostring(err) end
+  f:write(data)
+  f:close()
+  return '![](attachments/' .. name .. ')'
+end
+
+--- クリップボードにある種類と、取り出す関数
+local function clipboard()
+  if vim.env.ALMALOG_CLIPBOARD == '0' then return {} end
+  local list, get
+  if vim.env.WAYLAND_DISPLAY and fn.executable('wl-paste') == 1 then
+    list, get = { 'wl-paste', '--list-types' }, function(t) return { 'wl-paste', '--no-newline', '--type', t } end
+  elseif vim.env.DISPLAY and fn.executable('xclip') == 1 then
+    list = { 'xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o' }
+    get = function(t) return { 'xclip', '-selection', 'clipboard', '-t', t, '-o' } end
+  elseif fn.has('mac') == 1 and fn.executable('pngpaste') == 1 then
+    return { ['image/png'] = true }, function() return vim.system({ 'pngpaste', '-' }):wait(10000).stdout or '' end
+  else
+    return {}, nil, true
+  end
+  local types = {}
+  for t in (vim.system(list, { text = true }):wait(3000).stdout or ''):gmatch('[^\n]+') do types[t] = true end
+  return types, function(t) return vim.system(get(t)):wait(15000).stdout or '' end
+end
+
+--- クリップボードの画像・ファイルを写して、本文に入れる行の並びを返す。文字しか無ければ nil
+function M.from_clipboard(root)
+  local types, get = clipboard()
+  if not get then return end
+  if types['text/uri-list'] then
+    local uris = {}
+    for l in get('text/uri-list'):gmatch('[^\r\n]+') do if l:match('^file://') then uris[#uris + 1] = l end end
+    local files = {}
+    for _, u in ipairs(uris) do
+      local p = M.paths(u)
+      if p then files[#files + 1] = p[1] end
+    end
+    if #files > 0 then return M.add_files(root, files) end
+  end
+  for _, t in ipairs({ { 'image/png', 'png' }, { 'image/jpeg', 'jpg' }, { 'image/webp', 'webp' }, { 'image/gif', 'gif' } }) do
+    if types[t[1]] then
+      local data = get(t[1])
+      if #data == 0 then return {}, '画像を取り出せませんでした' end
+      local line, why = add_data(root, data, t[2])
+      return { line }, why
+    end
+  end
+end
+
+function M.add_files(root, files)
+  local out, why = {}, nil
+  for _, p in ipairs(files) do
+    local line, err = M.add_file(root, p)
+    if line then out[#out + 1] = line else why = err end
+  end
+  return out, why
+end
+
+---------------------------------------------------------------------------
+-- 送る PNG の用意
+---------------------------------------------------------------------------
+local function png_size(path)
+  local f = io.open(path, 'rb')
+  if not f then return end
+  local h = f:read(24)
+  f:close()
+  if not h or #h < 24 or h:sub(2, 4) ~= 'PNG' then return end
+  local function be(i)
+    local a, b, c, d = h:byte(i, i + 3)
+    return ((a * 256 + b) * 256 + c) * 256 + d
+  end
+  return be(17), be(21)
+end
+
+--- 変える道具。無ければ PNG だけ出せる
+local function converter(src, png)
+  for _, c in ipairs({
+    { 'magick', src .. '[0]', '-auto-orient', '-resize', '1000x1000>', png },
+    { 'convert', src .. '[0]', '-auto-orient', '-resize', '1000x1000>', png },
+    { 'ffmpeg', '-loglevel', 'error', '-y', '-i', src, '-frames:v', '1', '-vf', "scale='min(1000,iw)':-1", png },
+    { 'gdk-pixbuf-thumbnailer', '-s', '1000', src, png },
+  }) do
+    if fn.executable(c[1]) == 1 then return c end
+  end
+end
+function M.can_convert() return converter('', '') ~= nil end
+
+local cache = {}
+local function prepare(path)
+  local st = uv.fs_stat(path)
+  if not st then return end
+  local key = path .. ':' .. st.mtime.sec .. ':' .. st.size
+  if cache[key] ~= nil then return cache[key] or nil end
+  local dir = fn.stdpath('cache') .. '/images'
+  local png = dir .. '/' .. fn.sha256(key):sub(1, 20) .. '.png'
+  if not uv.fs_stat(png) then
+    fn.mkdir(dir, 'p')
+    local cmd = converter(path, png)
+    if cmd then pcall(function() vim.system(cmd):wait(15000) end) end
+  end
+  local w, h = png_size(png)
+  if not w then png = path w, h = png_size(path) end
+  cache[key] = w and w > 0 and h > 0 and { png = png, w = w, h = h } or false
+  return cache[key] or nil
+end
+
+---------------------------------------------------------------------------
+-- 場所取りと描画
+---------------------------------------------------------------------------
+local layout = {} -- buf → { [行] = { rows, cols, img } }
+
+local function text_width(win)
+  local i = fn.getwininfo(win)[1]
+  return i.width - i.textoff, i
+end
+
+--- 画像の行の下に、高さ分の空きを取る
+function M.reserve(buf, root, lines)
+  local wins = fn.win_findbuf(buf)
+  local lay = {}
+  if M.supported() and #wins > 0 then
+    local tw, wh = math.huge, math.huge
+    for _, w in ipairs(wins) do
+      tw, wh = math.min(tw, (text_width(w))), math.min(wh, api.nvim_win_get_height(w))
+    end
+    for i, l in ipairs(lines) do
+      local src = M.image_line(l)
+      local img = src and not src:match('^%a+:') and prepare(root .. '/' .. src)
+      if img then
+        local cols = math.max(1, math.min(math.floor(tw * M.width), math.ceil(img.w / 8)))
+        local rows = math.max(1, math.floor(cols * M.cell * img.h / img.w + 0.5))
+        local most = math.max(1, math.floor(wh * 0.6))
+        if rows > most then
+          rows = most
+          cols = math.max(1, math.floor(rows * img.w / img.h / M.cell + 0.5))
+        end
+        lay[i] = { rows = rows, cols = cols, img = img }
+      end
+    end
+  end
+  layout[buf] = lay
+  api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for i, L in pairs(lay) do
+    local blank = {}
+    for n = 1, L.rows do blank[n] = { { '', 'Normal' } } end
+    api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { virt_lines = blank })
+  end
+  M.schedule()
+end
+
+local ids, next_id, last = {}, 4200, ''
+local function send(s) pcall(api.nvim_ui_send, s) end
+
+local function transmit(png)
+  if ids[png] then return ids[png] end
+  local f = io.open(png, 'rb')
+  if not f then return end
+  local data = vim.base64.encode(f:read('*a'))
+  f:close()
+  next_id = next_id + 1
+  local out, n = {}, math.ceil(#data / 4096)
+  for i = 1, n do
+    out[i] = ('\27_G%sm=%d;%s\27\\'):format(i == 1 and ('a=t,f=100,t=d,q=2,i=%d,'):format(next_id) or '', i < n and 1 or 0, data:sub((i - 1) * 4096 + 1, i * 4096))
+  end
+  send(table.concat(out))
+  ids[png] = next_id
+  return next_id
+end
+
+local function draw(force)
+  local out = {}
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    local lay = layout[api.nvim_win_get_buf(win)]
+    if lay and next(lay) and api.nvim_win_get_config(win).relative == '' then
+      local _, info = text_width(win)
+      local bottom = info.winrow + info.height - 1
+      for lnum, L in pairs(lay) do
+        local folded = api.nvim_win_call(win, function() return fn.foldclosed(lnum) end) ~= -1
+        local first
+        if not folded and lnum >= info.topline and lnum <= info.botline then
+          -- 行の最後の字の次の段から（長い名前が折り返していても）
+          local len = #(api.nvim_buf_get_lines(info.bufnr, lnum - 1, lnum, false)[1] or '')
+          local pos = fn.screenpos(win, lnum, math.max(1, len))
+          if pos.row > 0 then first = pos.row + 1 end
+        elseif not folded and lnum == info.topline - 1 then
+          local pos = fn.screenpos(win, lnum + 1, 1)
+          if pos.row > 0 then first = pos.row - L.rows end
+        end
+        if first then
+          local over = math.max(0, info.winrow - first)
+          local under = math.max(0, first + L.rows - 1 - bottom)
+          local seen = L.rows - over - under
+          local id = seen > 0 and transmit(L.img.png)
+          if id then
+            local crop = ''
+            if over + under > 0 then
+              crop = (',x=0,y=%d,w=%d,h=%d'):format(math.floor(L.img.h * over / L.rows), L.img.w, math.max(1, math.floor(L.img.h * seen / L.rows)))
+            end
+            out[#out + 1] = ('\0277\27[%d;%dH\27_Ga=p,i=%d,c=%d,r=%d%s,C=1,q=2\27\\\0278'):format(first + over, info.wincol + info.textoff, id, L.cols, seen, crop)
+          end
+        end
+      end
+    end
+  end
+  table.sort(out)
+  local now = table.concat(out)
+  if now == last and not force then return end
+  if last ~= '' then send('\27_Ga=d,d=a,q=2\27\\') end
+  if now ~= '' then send(now) end
+  last = now
+end
+
+local pending, forced = false, false
+local function any()
+  for _, l in pairs(layout) do if next(l) then return true end end
+  return last ~= ''
+end
+function M.schedule(force)
+  forced = forced or force or false
+  if pending or not M.supported() or not any() then return end
+  pending = true
+  vim.defer_fn(function()
+    pending = false
+    local f = forced
+    forced = false
+    vim.cmd('redraw')
+    draw(f)
+  end, 30)
+end
+
+--- 端末の文字1つの大きさから、横 ÷ 縦 を知る
+local function measure()
+  local ok, ffi = pcall(require, 'ffi')
+  if not ok then return end
+  pcall(ffi.cdef, [[
+    struct almalog_winsize { unsigned short row, col, xpixel, ypixel; };
+    int open(const char *path, int flags); int close(int fd); int ioctl(int fd, unsigned long req, ...);
+  ]])
+  for _, p in ipairs({ uv.fs_readlink('/proc/' .. uv.os_getppid() .. '/fd/1') or '', '/dev/tty' }) do
+    local fd = p:match('^/dev/') and ffi.C.open(p, 0) or -1
+    if fd >= 0 then
+      local s = ffi.new('struct almalog_winsize')
+      local r = ffi.C.ioctl(fd, fn.has('mac') == 1 and 0x40087468 or 0x5413, s) -- TIOCGWINSZ
+      ffi.C.close(fd)
+      if r == 0 and s.xpixel > 0 and s.ypixel > 0 and s.col > 0 and s.row > 0 then
+        M.cell = (s.xpixel / s.col) / (s.ypixel / s.row)
+        return
+      end
+    end
+  end
+end
+
+--- redo = 窓の大きさが変わった時に、場所を取り直す関数
+function M.setup(redo)
+  local g = api.nvim_create_augroup('almalog.media', { clear = true })
+  pcall(measure)
+  api.nvim_create_autocmd({ 'VimResized', 'WinResized' }, { group = g, callback = function()
+    pcall(measure)
+    redo()
+    M.schedule(true)
+  end })
+  api.nvim_create_autocmd({ 'WinScrolled', 'BufWinEnter', 'WinEnter', 'FocusGained' }, { group = g, callback = function() M.schedule(true) end })
+  api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI', 'ModeChanged' }, { group = g, callback = function() M.schedule() end })
+  api.nvim_create_autocmd('VimLeavePre', { group = g, callback = function()
+    if next(ids) then send('\27_Ga=d,d=A,q=2\27\\') end
+  end })
+end
+
+return M
