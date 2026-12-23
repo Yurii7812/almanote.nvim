@@ -20,7 +20,16 @@ if [ ! -x "$nvim" ]; then
 fi
 export NVIM_APPNAME=almalog
 if [ "${1:-}" = "mcp" ]; then
-  shift
-  exec "$nvim" --headless -l "$base/app/lua/almalog/mcp_server.lua" "$@"
+  server=$base/app/lua/almalog/mcp_server.lua
+  [ "${2:-}" = "web" ] || exec "$nvim" --headless -l "$server"
+  "$nvim" --headless -l "$server" setup || exit 1
+  # Ctrl+C を直接渡すと入口を閉じる前に落ちるので、別の組で動かして、こちらから止める
+  set +e
+  set -m 2>/dev/null
+  "$nvim" --headless -l "$server" serve &
+  pid=$!
+  trap 'kill -USR2 "$pid" 2>/dev/null' INT TERM HUP
+  while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
+  exit 0
 fi
 exec "$nvim" -u "$base/app/init.lua" "$@"

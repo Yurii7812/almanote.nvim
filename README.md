@@ -94,7 +94,12 @@ claude mcp add almalog -- ~/.local/bin/almalog mcp
 almalog mcp web
 ```
 
-出てきた URL を、AI アプリのコネクタに入れます。外に開くには [Tailscale](https://tailscale.com) が要ります。パソコンでこのコマンドを動かしている間だけ使えます。URL には鍵が入っているので、人に見せないでください。鍵を変えるには `~/.config/almalog/mcp-key` を消して、もう一度動かします。
+出てきた URL を、AI アプリのコネクタに入れます。
+
+- 初めてなら [Tailscale](https://tailscale.com)（無料）を almalog の中に入れるか聞いてきます。`Enter` で入れて、ブラウザで1回ログインします。管理者権限は要りません（Linux。macOS は Tailscale のアプリを入れてください）
+- Tailscale がもうあれば、それを使います。ylog で ngrok や Tailscale を設定していれば、それも使います（ylog は閉じておいてください）
+- このコマンドを動かしている間だけ使えます。止めるには `Ctrl+C`
+- URL には鍵が入っているので、人に見せないでください。鍵を変えるには `~/.config/almalog/mcp-key` を消して、もう一度動かします
 
 ## 設定
 

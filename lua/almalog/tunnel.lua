@@ -1,0 +1,217 @@
+-- 外（スマホなど）の AI からパソコンの almalog に来るための入口。
+-- 使うもの: ylog で設定した ngrok ＞ 動いている Tailscale ＞ almalog（か ylog）の中に入れた Tailscale
+local uv = vim.uv
+local M = {}
+
+local share = vim.fs.dirname(vim.fn.stdpath('data')) -- ~/.local/share
+local config = vim.fs.dirname(vim.fn.stdpath('config')) -- ~/.config
+
+local function say(s) io.write(s, '\n') io.flush() end
+local function slurp(p)
+  local f = io.open(p, 'r')
+  if not f then return end
+  local s = f:read('*a')
+  f:close()
+  return s
+end
+local function exe(p) return vim.fn.executable(p) == 1 end
+local function run(cmd, ms)
+  local ok, r = pcall(function() return vim.system(cmd, { text = true }):wait(ms or 10000) end)
+  return ok and r or { code = 1, stdout = '', stderr = tostring(r) }
+end
+
+---------------------------------------------------------------------------
+-- ngrok（ドメインと authtoken の両方がある時だけ）
+---------------------------------------------------------------------------
+local function ngrok(conf)
+  local ok, y = pcall(vim.json.decode, slurp(config .. '/ordoch/settings.json') or '')
+  local ym = ok and type(y) == 'table' and type(y.mcp) == 'table' and y.mcp or {}
+  local domain = conf.ngrok_domain or (ym.tunnel ~= 'funnel' and ym.domain) or ''
+  local token = vim.trim(slurp(config .. '/almalog/ngrok-token') or slurp(config .. '/ordoch/mcp-ngrok-token') or '')
+  if type(domain) ~= 'string' or domain == '' or token == '' then return end
+  for _, p in ipairs({ share .. '/ordoch/ngrok/ngrok', 'ngrok', vim.fn.expand('~/.local/bin/ngrok') }) do
+    if exe(p) then return { exe = p, domain = domain:gsub('^https://', ''):gsub('/$', ''), token = token } end
+  end
+end
+
+---------------------------------------------------------------------------
+-- Tailscale
+---------------------------------------------------------------------------
+--- { cmd, dir }。dir があれば、中に入れたもの（tailscaled も自分で動かす）
+local function tailscales()
+  local out = {}
+  if exe('tailscale') then out[1] = { cmd = { 'tailscale' } } end
+  for _, d in ipairs({ share .. '/almalog/tailscale', share .. '/ordoch/tailscale' }) do
+    if exe(d .. '/tailscale') and exe(d .. '/tailscaled') then
+      out[#out + 1] = { dir = d, cmd = { d .. '/tailscale', '--socket=' .. d .. '/tailscaled.sock' } }
+    end
+  end
+  return out
+end
+
+local function with(ts, args) return vim.list_extend(vim.deepcopy(ts.cmd), args) end
+
+--- 状態（Running・NeedsLogin など）と、このパソコンの名前
+local function status(ts)
+  local ok, j = pcall(vim.json.decode, run(with(ts, { 'status', '--json' })).stdout or '')
+  if not ok or type(j) ~= 'table' then return end
+  local name = type(j.Self) == 'table' and type(j.Self.DNSName) == 'string' and j.Self.DNSName:gsub('%.$', '') or nil
+  return j.BackendState, name
+end
+
+--- 中に入れた方の tailscaled を動かす（もう動いていれば何もしない）
+local function daemon(ts)
+  if not ts.dir or status(ts) then return end
+  vim.fn.mkdir(ts.dir .. '/state', 'p')
+  local p = vim.system({ ts.dir .. '/tailscaled', '--tun=userspace-networking',
+    '--state=' .. ts.dir .. '/state/tailscaled.state', '--socket=' .. ts.dir .. '/tailscaled.sock' }, { stdout = false, stderr = false })
+  vim.wait(20000, function()
+    local st = status(ts)
+    return st ~= nil and st ~= 'NoState' and st ~= 'Starting'
+  end, 500)
+  return p
+end
+
+local function kill(p) if p then pcall(function() p:kill(15) p:wait(3000) end) end end
+
+--- ログイン済みの Tailscale と、その名前、動かした tailscaled
+local function ready()
+  for _, ts in ipairs(tailscales()) do
+    local d = daemon(ts)
+    local st, name = status(ts)
+    if st == 'Running' and name then return ts, name, d end
+    kill(d)
+  end
+end
+
+--- 公式の配布物を almalog の中に入れる
+local function install()
+  local dir = share .. '/almalog/tailscale'
+  local arch = (uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
+  local base = 'https://pkgs.tailscale.com/stable/'
+  local ok, j = pcall(vim.json.decode, run({ 'curl', '-fsSL', base .. '?mode=json' }, 30000).stdout or '')
+  local name = ok and type(j) == 'table' and type(j.Tarballs) == 'table' and j.Tarballs[arch]
+  if not name then return nil, 'ダウンロード先が分かりませんでした。ネットにつながっているか確かめてください。' end
+  vim.fn.mkdir(dir, 'p')
+  local tgz = dir .. '/tailscale.tgz'
+  if run({ 'curl', '-fsSL', '-o', tgz, base .. name }, 600000).code ~= 0 then return nil, 'ダウンロードできませんでした。' end
+  local want = (run({ 'curl', '-fsSL', base .. name .. '.sha256' }, 30000).stdout or ''):match('%x+')
+  local got = (run({ 'sha256sum', tgz }, 60000).stdout or ''):match('^%x+')
+  if not want or #want ~= 64 or want ~= got then
+    os.remove(tgz)
+    return nil, 'ファイルが壊れています（sha256 が合いません）。'
+  end
+  local u = run({ 'tar', '-xzf', tgz, '-C', dir, '--strip-components=1' }, 120000)
+  os.remove(tgz)
+  if u.code ~= 0 then return nil, '展開できませんでした。' end
+  return { dir = dir, cmd = { dir .. '/tailscale', '--socket=' .. dir .. '/tailscaled.sock' } }
+end
+
+--- ブラウザで1回ログインする
+local function login(ts)
+  local d = daemon(ts)
+  local shown = false
+  local function out(_, data)
+    local url = data and data:match('https://login%.tailscale%.com/%S+')
+    if url and not shown then
+      shown = true
+      vim.schedule(function()
+        say('\nこの URL をブラウザで開いて、Tailscale にログインしてください（Google や GitHub のアカウントで入れます）:\n\n  ' .. url .. '\n\n待っています…')
+        pcall(vim.ui.open, url)
+      end)
+    end
+  end
+  local errs, done = '', nil
+  vim.system(with(ts, { 'up', '--timeout=600s' }), { text = true, stdout = out, stderr = function(e, x) errs = errs .. (x or '') out(e, x) end },
+    function(r) done = r.code end)
+  vim.wait(620000, function() return done ~= nil end, 200)
+  local st = status(ts)
+  kill(d)
+  if st == 'Running' then return true end
+  return nil, 'ログインできませんでした。' .. (ts.dir and '' or 'sudo tailscale up を試してください。') .. vim.trim(shown and '' or errs)
+end
+
+--- 入口を使えるようにする（要る時だけ聞く）
+function M.setup(conf)
+  if ngrok(conf) then return true end
+  local ts, _, d = ready()
+  kill(d)
+  if ts then return true end
+  ts = tailscales()[1]
+  local why
+  if not ts then
+    if uv.os_uname().sysname ~= 'Linux' then
+      say('外の AI から使うには Tailscale が要ります。https://tailscale.com/download からアプリを入れてログインし、もう一度 almalog mcp web を動かしてください。')
+      return false
+    end
+    io.write('外の AI から使うには、入口になる Tailscale（無料）が要ります。\nalmalog の中に入れます。管理者権限は要らず、このコマンドの間だけ動きます。入れますか？ [Y/n] ')
+    io.flush()
+    local a = io.read('*l')
+    if not a or a:lower():match('^%s*n') then say('やめました。') return false end
+    say('Tailscale を入れています…')
+    ts, why = install()
+    if not ts then say(why) return false end
+  end
+  local ok
+  ok, why = login(ts)
+  if not ok then say(why) return false end
+  say('ログインしました。')
+  return true
+end
+
+--- 入口を開く。cb.opened(https://…)・cb.need(url)・cb.closed(理由)
+function M.open(conf, port, cb)
+  local procs = {}
+  local errs = ''
+  local function closed() vim.schedule(function() cb.closed(vim.trim(errs):sub(-400)) end) end
+  local ng = ngrok(conf)
+  if ng then
+    local rest = ''
+    procs[1] = vim.system({ ng.exe, 'http', 'http://127.0.0.1:' .. port, '--url=https://' .. ng.domain, '--log=stdout', '--log-format=json' }, {
+      text = true, env = { NGROK_AUTHTOKEN = ng.token }, stderr = function(_, x) errs = errs .. (x or '') end,
+      stdout = function(_, data)
+        rest = rest .. (data or '')
+        for line in rest:gmatch('([^\n]*)\n') do
+          local ok, j = pcall(vim.json.decode, line)
+          if ok and type(j) == 'table' then
+            if j.msg == 'started tunnel' and j.url then vim.schedule(function() cb.opened((j.url:gsub('/$', ''))) end)
+            elseif type(j.err) == 'string' and j.err ~= '<nil>' then errs = j.err end
+          end
+        end
+        rest = rest:match('[^\n]*$')
+      end,
+    }, closed)
+  else
+    local ts, name, d = ready()
+    if d then procs[1] = d end
+    if not ts then
+      cb.closed('Tailscale につながりませんでした。')
+    else
+      local seen, open = false, false
+      local function out(_, data)
+        if not data then return end
+        errs = (errs .. data):sub(-2000)
+        local url = errs:match('https://login%.tailscale%.com/%S+')
+        if url and not seen then
+          seen = true
+          vim.schedule(function() cb.need(url) end)
+        end
+        if not open and errs:find('https://' .. name, 1, true) then
+          open = true
+          vim.schedule(function() cb.opened('https://' .. name) end)
+        end
+      end
+      table.insert(procs, 1, vim.system(with(ts, { 'funnel', tostring(port) }), { text = true, stdout = out, stderr = out }, closed))
+      -- 表示の形が変わっていても、閉じずに動いていれば開いたと見る
+      vim.defer_fn(function()
+        if not open and not seen and not procs[1]:is_closing() then
+          open = true
+          cb.opened('https://' .. name)
+        end
+      end, 10000)
+    end
+  end
+  return { close = function() for _, p in ipairs(procs) do kill(p) end end }
+end
+
+return M

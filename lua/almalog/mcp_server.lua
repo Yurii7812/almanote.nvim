@@ -1,9 +1,9 @@
 -- almalog mcp       パソコンの AI アプリが起動する（標準入出力）
--- almalog mcp web   スマホなど外の AI から使う（鍵付きの HTTP。Tailscale があれば外に開く）。Ctrl+C で止まる
+-- almalog mcp web   スマホなど外の AI から使う。bin/almalog が setup（入口の用意）→ serve（待つ）の順に動かす
 local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 package.path = here .. '/?.lua;' .. here .. '/?/init.lua;' .. package.path
 local uv = vim.uv
-local web = _G.arg[1] == 'web'
+local mode = _G.arg[1]
 
 local conf = {}
 local cfile = vim.fn.stdpath('config') .. '/config.lua'
@@ -32,7 +32,9 @@ local function handle(body)
   return out and vim.json.encode(out)
 end
 
-if not web then
+if mode == 'setup' then os.exit(require('almalog.tunnel').setup(conf) and 0 or 1) end
+
+if mode ~= 'serve' then
   for line in io.lines() do
     if line:match('%S') then
       local res = handle(line)
@@ -108,54 +110,23 @@ if not bound then
   os.exit(1)
 end
 
-local procs, stop = {}, false
-for _, s in ipairs({ 'sigint', 'sigterm', 'sighup' }) do uv.new_signal():start(s, function() stop = true end) end
+-- Ctrl+C は bin/almalog が受けて、SIGUSR2 で知らせてくる（Neovim は SIGINT をもらうとすぐ落ちて、入口が残るため）
+local stop = false
+local sig = uv.new_signal()
+sig:start('sigusr2', function() stop = true end)
 
---- 使える tailscale（元からあるもの、無ければ ylog が入れたもの）と、このパソコンの名前
-local function tailscale()
-  local function status(cmd)
-    local ok, r = pcall(function() return vim.system(vim.list_extend(vim.deepcopy(cmd), { 'status', '--json' }), { text = true }):wait(8000) end)
-    local okj, j = pcall(vim.json.decode, ok and r.stdout or '')
-    if okj and type(j) == 'table' and j.BackendState == 'Running' and j.Self and j.Self.DNSName then return (j.Self.DNSName:gsub('%.$', '')) end
-  end
-  if vim.fn.executable('tailscale') == 1 then
-    local name = status({ 'tailscale' })
-    if name then return { 'tailscale' }, name end
-  end
-  local own = vim.fs.dirname(vim.fn.stdpath('data')) .. '/ordoch/tailscale'
-  if vim.fn.executable(own .. '/tailscale') == 0 then return end
-  local cmd = { own .. '/tailscale', '--socket=' .. own .. '/tailscaled.sock' }
-  local name = status(cmd)
-  if not name then
-    procs[#procs + 1] = vim.system({ own .. '/tailscaled', '--tun=userspace-networking', '--state=' .. own .. '/state/tailscaled.state', '--socket=' .. own .. '/tailscaled.sock' }, { stdout = false, stderr = false })
-    vim.wait(20000, function() name = status(cmd) return name ~= nil or stop end, 1000)
-  end
-  if name then return cmd, name end
-end
-
-say('準備しています…')
-local cmd, name = tailscale()
-if cmd then
-  local function out(_, data)
-    local url = data and data:match('https://login%.tailscale%.com/%S+')
-    if url then vim.schedule(function() say('\nTailscale で外に開く許可が要ります。この URL を開いてください:\n  ' .. url) end) end
-  end
-  local errs = ''
-  procs[#procs + 1] = vim.system(vim.list_extend(cmd, { 'funnel', tostring(port) }), {
-    text = true, stdout = out, stderr = function(e, d) errs = errs .. (d or '') out(e, d) end,
-  }, function(r)
-    if not stop then
-      stop = true
-      io.stderr:write('almalog: Tailscale の入口が閉じました。' .. vim.trim(errs) .. '\n')
-    end
-  end)
-  say('\nAI アプリのコネクタに、この URL を入れてください（鍵が入っているので、人に見せないでください）:\n  https://' .. name .. '/mcp/' .. k)
-else
-  say('\nTailscale が見つからないか、ログインしていないので、まだ外からは使えません。')
-  say('このパソコンの中だけの URL:\n  http://127.0.0.1:' .. port .. '/mcp/' .. k)
-  say('ngrok を使うなら、別の画面で:\n  ngrok http ' .. port .. '\nで出た https://… の後ろに /mcp/（上と同じ鍵）を付けたものが、コネクタの URL です。')
-end
-say('\nこの画面を開いている間だけ使えます。止めるには Ctrl+C。')
+say('外への入口を開いています…')
+local tunnel = require('almalog.tunnel').open(conf, port, {
+  opened = function(base)
+    say('\nつながります。AI アプリのコネクタに、この URL を入れてください（鍵が入っているので、人に見せないでください）:\n\n  ' .. base .. '/mcp/' .. k)
+    say('\nこの画面を開いている間だけ使えます。止めるには Ctrl+C。')
+  end,
+  need = function(url) say('\nTailscale の許可が要ります。この URL をブラウザで開いて、許可してください（1回だけ）:\n\n  ' .. url) end,
+  closed = function(why)
+    if not stop then io.stderr:write('\nalmalog: 入口が閉じました。' .. why .. '\n') end
+    stop = true
+  end,
+})
 while not stop do vim.wait(300, function() return stop end) end
-for _, p in ipairs(procs) do pcall(function() p:kill(15) p:wait(2000) end) end
+tunnel.close()
 os.exit(0)
