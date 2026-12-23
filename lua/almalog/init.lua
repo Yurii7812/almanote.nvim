@@ -402,14 +402,75 @@ local function write_item(id, ind)
   api.nvim_win_set_cursor(S.right, { lnum, #api.nvim_buf_get_lines(S.buf, lnum - 1, lnum, false)[1] })
 end
 
+--- 左の画面の下に隠れている、last 行までの高さ
+local function below(last)
+  return api.nvim_win_call(S.left, function()
+    local top = fn.line('w0')
+    if top > last then return 0 end
+    local h = fn.winsaveview().topfill + text_height(top, last) + (media.rows(api.nvim_get_current_buf(), top, last))
+    return math.max(0, h - api.nvim_win_get_height(0))
+  end)
+end
+
+--- 左で読む範囲。日なら今の区切り、週・月・年なら下のファイルの本文
+local function span()
+  local d = doc.parse(api.nvim_win_get_buf(S.left))
+  if S.kind == 'toc' then
+    local first, last = doc.chunk(d, S.id)
+    return first, last
+  end
+  local _, top = doc.head(d.lines)
+  local first, last = top + 1, #d.lines
+  while last > first and not d.lines[last]:match('%S') do last = last - 1 end
+  while first < last and not d.lines[first]:match('%S') do first = first + 1 end
+  return first, last
+end
+
+--- 左が見切れていれば、そのことを一番下の行で知らせる
+local function tell()
+  local new = ''
+  if valid() then
+    local first, last = span()
+    if first and last <= api.nvim_buf_line_count(api.nvim_win_get_buf(S.left)) then
+      local buf, out = api.nvim_win_get_buf(S.left), {}
+      local down = below(last)
+      if down > 0 then
+        local image = media.rows(buf, last, last)
+        out[1] = (down <= image and '↓ 画像の続き' or ('↓ あと%d行'):format(down)) .. '（Tab）'
+      end
+      local top, fill = unpack(api.nvim_win_call(S.left, function() return { fn.line('w0'), fn.winsaveview().topfill } end))
+      if top > first and top <= last then
+        local up = text_height(first, top - 1) + (media.rows(buf, first, top - 1)) - fill
+        if up > 0 then out[#out + 1] = ('↑ 上に%d行（Shift+Tab）'):format(up) end
+      end
+      new = table.concat(out, '  ')
+    end
+  end
+  if new == M._hint then return end
+  M._hint = new
+  vim.cmd('redrawstatus!')
+end
+local telling = false
+local function tell_soon()
+  if telling then return end
+  telling = true
+  vim.schedule(function()
+    telling = false
+    tell()
+  end)
+end
+
+--- 一番下の行に出す分（init.lua の statusline から）
+M._hint = ''
+function M.hint() return M._hint == '' and '' or '  %#AlmalogHit#' .. M._hint .. '%*' end
+
 --- 左の first〜last 行に、まだ画面に出ていない続き（前）があれば、そこを見せて true を返す
 local function page(dir, first, last)
   return api.nvim_win_call(S.left, function()
     local top, bottom = fn.line('w0'), fn.line('w$')
     if dir > 0 then
       -- 画像の下が切れている時も、まだ続きがある
-      local h = fn.winsaveview().topfill + text_height(top, last) + (media.rows(api.nvim_get_current_buf(), top, last))
-      if h <= api.nvim_win_get_height(0) then return false end
+      if below(last) == 0 then return false end
       bottom = math.min(bottom, last)
       while bottom > top and doc.is_mark(fn.getline(bottom)) do bottom = bottom - 1 end
       if bottom <= top then return false end
@@ -937,11 +998,7 @@ function M._step_section(dir)
   end
   local to = at and all[at + dir]
   -- 先に、左の続きを終わりまで見せる（日ならジャーナルの本文も）
-  local d = doc.parse(api.nvim_win_get_buf(S.left))
-  local stop = #d.lines
-  while stop > 1 and not d.lines[stop]:match('%S') do stop = stop - 1 end
-  local _, top = doc.head(d.lines)
-  if page(dir, top + 1, stop) then return end
+  if page(dir, span()) then return end
   if not to then return next_file(dir) end
   if fn.mode() ~= 'i' then
     local _, last = doc.section(S.buf, to)
@@ -960,6 +1017,7 @@ function M._size()
     fold_journal()
     show_chunk(S.id)
   end
+  tell_soon()
 end
 
 --- 書く画面を終えて、書き始めたファイルへ戻る。週・月・年なら、書いていた日付の見出しの所に
@@ -1465,6 +1523,7 @@ function M.setup(opts)
   au('ColorScheme', set_colors)
   api.nvim_create_autocmd('OptionSet', { group = g, pattern = 'background', callback = set_colors })
   au('TextYankPost', function(a) on_yank(a.buf) end)
+  au({ 'WinScrolled', 'WinResized', 'CursorMoved', 'CursorMovedI', 'TextChanged', 'TextChangedI', 'WinClosed' }, tell_soon)
   au('FocusLost', save_all)
   au('FocusGained', function() vim.cmd('silent! checktime') end)
   au('ExitPre', function() if valid() then for _, w in ipairs({ S.left, S.right }) do doc.clean(api.nvim_win_get_buf(w)) end end save_all() end)
