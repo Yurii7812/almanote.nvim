@@ -5,12 +5,18 @@ local function eq(a, b) assert(vim.deep_equal(a, b), ('%s ≠ %s'):format(vim.in
 
 eq(dates.parent('2026-12-23'), '2026-W52')
 eq(dates.parent('2026-W52'), '2026-12')
+eq(dates.parent('2026-12-19'), '2026-W51') -- 土曜
+eq(dates.parent('2026-12-20'), '2026-W52') -- 日曜から
+eq(dates.parent('2026-12-26'), '2026-W52') -- 土曜まで
+eq(dates.parent('2026-12-27'), '2026-W53')
+eq(dates.parent('2027-01-03'), '2027-W01')
+eq(dates.parent('2027-W01'), '2027-01')
 eq(dates.parent('2027-01-01'), '2026-W53')
-eq(dates.parent('2026-W53'), '2026-12') -- 12/28 の月曜
+eq(dates.parent('2026-W53'), '2026-12') -- 12/27 の日曜
 eq(dates.parent('2026-W01'), '2025-12')
 eq(dates.parent('2026-12'), '2026')
-eq(dates.label('2026-W52'), 'W52（12/21〜27）')
-eq(dates.label('2026-W53'), 'W53（12/28〜1/3）')
+eq(dates.label('2026-W52'), 'W52（12/20〜26）')
+eq(dates.label('2026-W53'), 'W53（12/27〜1/2）')
 
 local function buf(lines)
   local b = vim.api.nvim_create_buf(false, true)
@@ -118,4 +124,7 @@ eq(m.list_almalog({}), '年: なし\n月: なし\n週: 2026-W52\n日: 2026-12-23
 vim.fn.writefile({ doc.JOURNAL, '', ('あ'):rep(15000), ('い'):rep(15000), 'う' }, dir .. '/2026-12-20.md')
 assert(m.read_almalog({ name = '2026-12-20' }):find('from = 4', 1, true))
 assert(m.read_almalog({ name = '2026-12-20', from = 4 }):find('う', 1, true))
+b = buf({ '# [W52（12/21〜27）](2026-W52.md)', '- 結論' })
+doc.add_section(b, '2026-W52', dates.label('2026-W52'))
+eq(get(b), { '# [W52（12/20〜26）](2026-W52.md)', '- 結論' })
 print('ok')

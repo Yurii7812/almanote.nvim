@@ -161,13 +161,18 @@ function M.clean(buf)
   end
 end
 
---- 上のファイルに、下のファイルへのリンクの見出しを足す（もうあれば何もしない。名前の順に並べる）
+--- 上のファイルに、下のファイルへのリンクの見出しを足す（もうあれば、日付の書き方だけ合わせる。名前の順に並べる）
 function M.add_section(buf, name, label)
   local lines = lines_of(buf)
   local before
   for i, l in ipairs(lines) do
     local t = l:match('^# %[.-%]%(([^)]+)%.md%)')
-    if t == name then return end
+    if t == name then
+      local new = ('# [%s](%s.md)'):format(label, name)
+      local rest = l:match('^# %[.-%]%([^)]+%.md%)(.*)$')
+      if l ~= new .. rest then put(buf, i, i, { new .. rest }) end
+      return
+    end
     if t and t > name and not before then before = i end
   end
   local head = ('# [%s](%s.md)'):format(label, name)

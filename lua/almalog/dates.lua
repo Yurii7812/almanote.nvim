@@ -11,11 +11,12 @@ local function monday(t)
   return time(d.year, d.month, d.day - (d.wday + 5) % 7)
 end
 
---- 週の名前（2026-W52）から月曜の時刻
-local function week_monday(name)
+--- 週は日曜から土曜まで。番号は、その中の月曜の ISO 週番号を使う
+--- 週の名前（2026-W52）から、始まりの日曜の時刻
+local function week_start(name)
   local y, w = name:match('^(%d%d%d%d)%-W(%d%d)$')
   local d = os.date('*t', monday(time(tonumber(y), 1, 4))) -- 1/4 はいつも第1週に入る
-  return time(d.year, d.month, d.day + 7 * (tonumber(w) - 1))
+  return time(d.year, d.month, d.day + 7 * (tonumber(w) - 1) - 1)
 end
 
 --- 'day' | 'week' | 'month' | 'year' | nil
@@ -26,14 +27,15 @@ function M.kind(name)
   if name:match('^%d%d%d%d$') then return 'year' end
 end
 
---- 一つ上の名前。月をまたぐ週は、月曜がある月に入れる
+--- 一つ上の名前。月をまたぐ週は、始まりの日曜がある月に入れる
 function M.parent(name)
   local kind = M.kind(name)
   if kind == 'day' then
     local y, m, d = name:match('(%d+)%-(%d+)%-(%d+)')
-    return os.date('%G-W%V', time(tonumber(y), tonumber(m), tonumber(d)))
+    local t = os.date('*t', time(tonumber(y), tonumber(m), tonumber(d)))
+    return os.date('%G-W%V', time(t.year, t.month, t.day + (t.wday == 1 and 1 or 0))) -- 日曜は次の月曜と同じ週
   elseif kind == 'week' then
-    return os.date('%Y-%m', week_monday(name))
+    return os.date('%Y-%m', week_start(name))
   elseif kind == 'month' then
     return name:sub(1, 4)
   end
@@ -45,7 +47,7 @@ function M.label(name)
   if kind == 'day' then return name:sub(6) end
   if kind == 'month' then return tonumber(name:sub(6)) .. '月' end
   if kind == 'week' then
-    local a = os.date('*t', week_monday(name))
+    local a = os.date('*t', week_start(name))
     local b = os.date('*t', time(a.year, a.month, a.day + 6))
     local to = a.month == b.month and tostring(b.day) or (b.month .. '/' .. b.day)
     return ('%s（%d/%d〜%s）'):format(name:sub(6), a.month, a.day, to)
