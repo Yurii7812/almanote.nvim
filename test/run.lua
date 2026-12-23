@@ -52,4 +52,16 @@ eq(get(b)[1], doc.JOURNAL)
 b = buf({ '' })
 for _, n in ipairs({ '2026-12-23', '2026-12-21', '2026-12-22', '2026-12-21' }) do doc.add_section(b, n, n:sub(6)) end
 eq(get(b), { '# [12-21](2026-12-21.md)', '', '# [12-22](2026-12-22.md)', '', '# [12-23](2026-12-23.md)' })
+
+-- 続き（字下げ）の行も目次の行
+eq({ doc.item('  - [3](#3) x') }, { 3, 12, '  ' })
+eq({ doc.bullet('  - x') }, { 4, '  ' })
+
+-- 飛び先の目印。同じ行には一つだけ
+b = buf({ doc.JOURNAL, '', '<a id="1"></a>', 'a', 'b' })
+eq(doc.anchor(b, 4), 'r1')
+eq(doc.anchor(b, 5), 'r1')
+eq(doc.target(get(b), 'r1'), 5)
+eq(doc.target(get(b), '1'), 5)
+eq(doc.anchor(b, 6), 'r2')
 print('ok')

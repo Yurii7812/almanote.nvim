@@ -5,21 +5,56 @@ local api = vim.api
 M.TOC = '# 目次'
 M.JOURNAL = '# ジャーナル'
 
-local ITEM = '^%- %[(%d+)%]%(#%d+%) ?' -- 目次の行の、隠しておくリンクの部分
+local ITEM = '^(%s*)%- %[(%d+)%]%(#%d+%) ?' -- 目次の行の、隠しておくリンクの部分
+M.INDENT = '  ' -- すぐ上の行の「続き」
 
 local function lines_of(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
 local function put(buf, first, last, new) api.nvim_buf_set_lines(buf, first - 1, last, false, new) end
 
---- 目次の行なら、番号と、リンク部分の長さ
+--- 目次の行なら、番号、リンク部分の終わり、字下げ
 function M.item(line)
-  local _, e, id = line:find(ITEM)
-  if e then return tonumber(id), e end
+  local _, e, ind, id = line:find(ITEM)
+  if e then return tonumber(id), e, ind end
 end
 
-function M.prefix(id) return ('- [%d](#%d) '):format(id, id) end
+--- 箇条書きの行なら、文字が始まるまでの長さと、字下げ（目次の行は隠れたリンクも含む）
+function M.bullet(line)
+  local id, len, ind = M.item(line)
+  if id then return len, ind end
+  ind = line:match('^(%s*)%- ')
+  if ind then return #ind + 2, ind end
+end
+
+function M.prefix(id, ind) return ('%s- [%d](#%d) '):format(ind or '', id, id) end
 
 function M.mark_id(line) return tonumber(line:match('<a id="(%d+)"></a>')) end
-function M.is_mark(line) return line:match('^<a id="%d+"></a>$') ~= nil end
+--- 目印だけの行か（r の付くものは、上から貼ったリンクの飛び先）
+function M.is_mark(line) return line:match('^<a id="r?%d+"></a>$') ~= nil end
+
+--- 目印 id（'3' や 'r3'）の指す行
+function M.target(lines, id)
+  for i, l in ipairs(lines) do
+    if l:find('<a id="' .. id .. '"></a>', 1, true) then
+      while lines[i + 1] and M.is_mark(lines[i]) do i = i + 1 end
+      return i
+    end
+  end
+end
+
+--- lnum 行に飛び先の目印を付けて、その名前を返す（もうあればそれを使う）
+function M.anchor(buf, lnum)
+  local max, lines = 0, api.nvim_buf_get_lines(buf, 0, -1, false)
+  local above = lnum - 1
+  while above > 0 and M.is_mark(lines[above]) do
+    local id = lines[above]:match('"(r%d+)"')
+    if id then return id end
+    above = above - 1
+  end
+  for _, l in ipairs(lines) do max = math.max(max, tonumber(l:match('<a id="r(%d+)"></a>')) or 0) end
+  local id = 'r' .. (max + 1)
+  api.nvim_buf_set_lines(buf, lnum - 1, lnum - 1, false, { ('<a id="%s"></a>'):format(id) })
+  return id
+end
 
 --- { lines, toc = 目次の見出しの行, journal = ジャーナルの見出しの行, items = {{lnum,id,empty}}, marks = {{lnum,id}} }
 function M.parse(buf)
@@ -120,7 +155,7 @@ function M.clean(buf)
     end
   else
     for i = #d.lines, 1, -1 do
-      if d.lines[i]:match('^%-%s*$') then put(buf, i, i, {}) end
+      if d.lines[i]:match('^%s*%-%s*$') then put(buf, i, i, {}) end
     end
   end
 end
