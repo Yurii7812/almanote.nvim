@@ -18,6 +18,7 @@ M.config = {
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
+  left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
@@ -330,6 +331,18 @@ function media.cap(buf)
   if not valid() or S.big then return end
   if S.kind == 'toc' then return S.buf == buf and S.cap or nil end
   if api.nvim_win_get_buf(S.left) == buf then return math.max(LEAST, math.floor(api.nvim_win_get_height(S.left) / 4)) end
+end
+
+--- 書く画面では、画像は左の窓の幅に合わせる
+function media.window(buf)
+  if valid() and api.nvim_win_get_buf(S.left) == buf then return S.left end
+end
+
+--- 左右の幅を決める
+local function set_width()
+  if not valid() then return end
+  local left = math.min(0.9, math.max(0.1, tonumber(M.config.left) or 0.6))
+  api.nvim_win_set_width(S.left, math.floor(vim.o.columns * left))
 end
 
 --- 今の区切りの外の画像は、切れるなら出さない（空きだけにする）
@@ -773,6 +786,7 @@ function M.write(quiet, dir)
   plain(left)
   plain(right)
   S = { kind = 'toc', left = left, right = right, buf = buf, from = { name = name } }
+  set_width()
   local o = vim.wo[right][0]
   o.foldmethod, o.foldenable, o.foldtext = 'manual', true, '""'
   o.concealcursor = 'nvic'
@@ -980,6 +994,7 @@ function M._write_section(buf, quiet)
   api.nvim_set_current_win(right)
   plain(right)
   S = { kind = 'up', left = left, right = right, buf = buf, from = { name = name_of(buf), section = name } }
+  set_width()
   busy = false
   show_child(name)
   local head, last = doc.section(buf, name)
@@ -1524,6 +1539,7 @@ function M.setup(opts)
   api.nvim_create_autocmd('OptionSet', { group = g, pattern = 'background', callback = set_colors })
   au('TextYankPost', function(a) on_yank(a.buf) end)
   au({ 'WinScrolled', 'WinResized', 'CursorMoved', 'CursorMovedI', 'TextChanged', 'TextChangedI', 'WinClosed' }, tell_soon)
+  au('VimResized', set_width)
   au('FocusLost', save_all)
   au('FocusGained', function() vim.cmd('silent! checktime') end)
   au('ExitPre', function() if valid() then for _, w in ipairs({ S.left, S.right }) do doc.clean(api.nvim_win_get_buf(w)) end end save_all() end)

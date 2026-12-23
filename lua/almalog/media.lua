@@ -267,6 +267,8 @@ local layout = {} -- buf → { [行] = { rows, cols, img, after, full } }。afte
 
 --- 画像を何行までに縮めるか（nil なら縮めない）。init.lua が、書く画面に合わせて決める
 function M.cap(_) end
+--- 画像の大きさを、どの窓に合わせるか（nil なら、出ている窓の中で一番狭いもの）
+function M.window(_) end
 --- その窓のその行の画像は、切れるくらいなら出さないか
 function M.skip_cut(_, _) end
 
@@ -307,7 +309,8 @@ end
 --- 画像の行の下に、高さ分の空きを取る
 function M.reserve(buf, root, lines)
   if buf == 0 then buf = api.nvim_get_current_buf() end
-  local wins = fn.win_findbuf(buf)
+  local one = M.window(buf)
+  local wins = one and { one } or fn.win_findbuf(buf)
   local lay, cap = {}, M.cap(buf)
   if M.supported() and #wins > 0 then
     local tw, wh = math.huge, math.huge

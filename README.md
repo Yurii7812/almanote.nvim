@@ -145,6 +145,7 @@ return {
   dir = '~/almalog',
   lines = 30,
   show_time = false, -- true で、初めから時刻を出す
+  left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
   image_width = 0.5, -- 画像の幅。0.5 で窓の半分
   write_at = 0.75, -- 書いている行の高さ。0.5 で画面の真ん中、1 で普通の Vim と同じ（一番下）
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
