@@ -238,4 +238,10 @@ eq(stamp.join(stamp.update(stamp.parse({ doc.JOURNAL, T .. 'あい' }), { doc.JO
 local g, d1 = {}, { doc.JOURNAL }
 local e1 = stamp.update(stamp.parse({ doc.JOURNAL, T .. 'あ' }), d1, 'zz', g)
 eq(stamp.join(stamp.update(e1, { doc.JOURNAL, 'あ' }, 'zz', g)), { doc.JOURNAL, T .. 'あ' })
+-- 画像の縮め方。低い画像は縮めず、高いものから。下限より小さくはしない
+local fit = require('almalog.media').fit
+eq(fit({ 5, 6 }, 20, 8), nil)
+eq(fit({ 20 }, 12, 8), 12)
+eq(fit({ 20, 4, 20 }, 24, 8), 10)
+eq(fit({ 20, 20 }, 6, 8), 8)
 print('ok')

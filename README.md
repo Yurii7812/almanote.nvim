@@ -46,6 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh |
 | `gm` | 書く画面を開く。週・月・年では、カーソルのある日付の中身が左に出る |
 | `Ctrl+Q` | 書く画面を終えて、元の所（週なら、その日付の見出し）へ戻る。書いている途中でも効く。`gm` でも同じ |
 | `Tab` / `Shift+Tab`（書く画面の右で） | 次／前へ進む。日は30行ずつ。週・月・年では、左の中身（日ならジャーナルの最後まで）を1画面ずつ送り、終わりまで来たら次の日付へ。端まで来たら次の日・週・月のファイルへ |
+| `Ctrl+G`（書く画面で） | 左の画像の大小を切り替える。初めは、文章と一緒に見える小さめ。次へ進むと小さめに戻る |
 | `Ctrl+J` | その日のジャーナルの一番下で書く。一番下で書いている時に押すと、区切り（`---`）を入れてその下から続ける |
 | `Ctrl+L` | ジャーナルに区切り（`---`）を入れて、その下から続ける |
 | 行の頭で `Space` | 一段下げて、すぐ上の行の続きにする（4段まで。段ごとに色が変わる） |
@@ -144,7 +145,7 @@ return {
   show_time = false, -- true で、初めから時刻を出す
   image_width = 0.5, -- 画像の幅。0.5 で窓の半分
   write_at = 0.75, -- 書いている行の高さ。0.5 で画面の真ん中、1 で普通の Vim と同じ（一番下）
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
 }
 ```
 

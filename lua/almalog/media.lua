@@ -263,7 +263,41 @@ end
 ---------------------------------------------------------------------------
 -- 場所取りと描画
 ---------------------------------------------------------------------------
-local layout = {} -- buf → { [行] = { rows, cols, img, after } }。after は空きのすぐ下に見える行
+local layout = {} -- buf → { [行] = { rows, cols, img, after, full } }。after は空きのすぐ下に見える行、full は縮めない時の高さ
+
+--- 画像を何行までに縮めるか（nil なら縮めない）。init.lua が、書く画面に合わせて決める
+function M.cap(_) end
+--- その窓のその行の画像は、切れるくらいなら出さないか
+function M.skip_cut(_, _) end
+
+--- first〜last 行にある画像の高さの合計と、縮めない時のそれぞれの高さ
+function M.rows(buf, first, last)
+  local sum, full = 0, {}
+  for i, L in pairs(layout[buf] or {}) do
+    if i >= first and i <= last then
+      sum = sum + L.rows
+      full[#full + 1] = L.full
+    end
+  end
+  return sum, full
+end
+
+--- lnum 行のすぐ上にある、画像の空きの高さ
+function M.gap(buf, lnum)
+  local sum = 0
+  for _, L in pairs(layout[buf] or {}) do if L.after == lnum then sum = sum + L.rows end end
+  return sum
+end
+
+--- 高さ full の画像たちを、合わせて room 行に収めるには、1枚を何行までにすればよいか（nil なら縮めなくてよい）
+function M.fit(full, room, least)
+  table.sort(full)
+  for i, h in ipairs(full) do
+    local each = math.floor(room / (#full - i + 1))
+    if h > each then return math.max(least, each) end
+    room = room - h
+  end
+end
 
 local function text_width(win)
   local i = fn.getwininfo(win)[1]
@@ -274,7 +308,7 @@ end
 function M.reserve(buf, root, lines)
   if buf == 0 then buf = api.nvim_get_current_buf() end
   local wins = fn.win_findbuf(buf)
-  local lay = {}
+  local lay, cap = {}, M.cap(buf)
   if M.supported() and #wins > 0 then
     local tw, wh = math.huge, math.huge
     for _, w in ipairs(wins) do
@@ -287,6 +321,8 @@ function M.reserve(buf, root, lines)
         local cols = math.max(1, math.min(math.floor(tw * M.width), math.ceil(img.w / 8)))
         local rows = math.max(1, math.floor(cols * M.cell * img.h / img.w + 0.5))
         local most = math.max(1, math.floor(wh * 0.6))
+        local full = math.min(rows, most)
+        most = math.min(most, cap or most)
         if rows > most then
           rows = most
           cols = math.max(1, math.floor(rows * img.w / img.h / M.cell + 0.5))
@@ -294,7 +330,7 @@ function M.reserve(buf, root, lines)
         -- 隠れている目印の行がすぐ下にあると、Neovim が空きの高さを数え違えるので、その次の行の上に空きを取る
         local after = i + 1
         while lines[after] and doc.is_mark(lines[after]) do after = after + 1 end
-        lay[i] = { rows = rows, cols = cols, img = img, after = lines[after] and after or i + 1 }
+        lay[i] = { rows = rows, cols = cols, img = img, full = full, after = lines[after] and after or i + 1 }
       end
     end
   end
@@ -351,6 +387,7 @@ local function draw(force)
           local over = math.max(0, info.winrow - first)
           local under = math.max(0, first + L.rows - 1 - bottom)
           local seen = L.rows - over - under
+          if seen < L.rows and M.skip_cut(win, lnum) then seen = 0 end
           local id = seen > 0 and transmit(L.img.png)
           if id then
             local crop = ''

@@ -15,7 +15,7 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
@@ -323,26 +323,60 @@ local function close_screen(keep)
   busy = false
 end
 
+local LEAST = 8 -- 縮めた画像の、高さの下限
+
+--- 書く画面では、左の画像を小さめに出す（Ctrl+G で大小を切り替える）
+function media.cap(buf)
+  if not valid() or S.big then return end
+  if S.kind == 'toc' then return S.buf == buf and S.cap or nil end
+  if api.nvim_win_get_buf(S.left) == buf then return math.max(LEAST, math.floor(api.nvim_win_get_height(S.left) / 4)) end
+end
+
+--- 今の区切りの外の画像は、切れるなら出さない（空きだけにする）
+function media.skip_cut(win, lnum)
+  if not valid() or S.kind ~= 'toc' or win ~= S.left then return end
+  local first, last = doc.chunk(doc.parse(S.buf), S.id)
+  return first and (lnum < first or lnum > last)
+end
+
+--- 左の from〜to 行の、文章だけの高さ（画像の空きは入れない）
+local function text_height(from, to)
+  local h = api.nvim_win_text_height(S.left, { start_row = from - 1, end_row = to - 1 })
+  return h.all - h.fill
+end
+
 --- 左に id の区切りを出して、そこ以外を薄くする
 local function show_chunk(id)
   local d = doc.parse(S.buf)
   local first, last = doc.chunk(d, id)
+  if id ~= S.id then S.big = nil end -- 次の区切りでは、画像は小さめから
   S.id = id
   if not first then return end
   api.nvim_buf_clear_namespace(S.buf, ns_dim, 0, -1)
+  local win = api.nvim_win_get_height(S.left)
+  local text = text_height(first, last)
+  local _, full = media.rows(S.buf, first, last)
+  local cap = not S.big and media.fit(full, win - text, LEAST) or nil
+  if cap ~= S.cap then
+    S.cap = cap
+    render(S.buf)
+  end
   -- 区切りが画面の上下の真ん中に来るように、上に見せる行を決める。入りきらない時は上から
-  local function height(from, to) return api.nvim_win_text_height(S.left, { start_row = from - 1, end_row = to - 1 }).all end
-  local room = math.floor((api.nvim_win_get_height(S.left) - height(first, last)) / 2)
+  local room = math.max(0, math.floor((win - text - (media.rows(S.buf, first, last))) / 2))
   local top, fill = first, 0
-  while top > d.journal do
-    local h = height(top - 1, top - 1)
+  while true do
+    -- 上の画像は、入る分だけ（下の方）を見せる
+    fill = math.min(room, media.gap(S.buf, top))
+    room = room - fill
+    if fill < media.gap(S.buf, top) or top <= d.journal then break end
+    local h = text_height(top - 1, top - 1)
     if h > room then break end
     top, room = top - 1, room - h
   end
   if top == d.journal and room > 0 then -- 最初の方で上に行が足りなければ、空きを足す
-    fill = room
+    fill = fill + room
     local blank = {}
-    for i = 1, fill do blank[i] = { { '' } } end
+    for i = 1, room do blank[i] = { { '' } } end
     api.nvim_buf_set_extmark(S.buf, ns_dim, d.journal - 1, 0, { virt_lines = blank, virt_lines_above = true })
   end
   api.nvim_win_call(S.left, function()
@@ -373,7 +407,12 @@ local function page(dir, first, last)
   return api.nvim_win_call(S.left, function()
     local top, bottom = fn.line('w0'), fn.line('w$')
     if dir > 0 then
-      if bottom >= last or bottom <= top then return false end
+      -- 画像の下が切れている時も、まだ続きがある
+      local h = fn.winsaveview().topfill + text_height(top, last) + (media.rows(api.nvim_get_current_buf(), top, last))
+      if h <= api.nvim_win_get_height(0) then return false end
+      bottom = math.min(bottom, last)
+      while bottom > top and doc.is_mark(fn.getline(bottom)) do bottom = bottom - 1 end
+      if bottom <= top then return false end
       fn.winrestview({ topline = bottom, lnum = bottom, col = 0 })
     else
       if top <= first then return false end
@@ -844,12 +883,13 @@ end
 --- 左に、下のファイルを出す
 local function show_child(name)
   if S.child == name or fn.filereadable(path(name)) == 0 and dates.kind(name) == 'day' then return end
-  S.child, S.back = name, nil
+  S.child, S.back, S.big = name, nil, nil
   save(api.nvim_win_get_buf(S.left))
   busy = true
   api.nvim_win_call(S.left, function()
     open(name)
     plain(S.left)
+    render(0)
     show_body(S.left)
   end)
   busy = false
@@ -910,6 +950,16 @@ function M._step_section(dir)
   end
   if api.nvim_get_current_line():match('^%s*%-%s*$') then api.nvim_buf_set_lines(S.buf, row - 1, row, false, {}) end
   write_bullet(to)
+end
+
+--- 書く画面で、左の画像の大小を切り替える
+function M._size()
+  S.big = not S.big or nil
+  render(api.nvim_win_get_buf(S.left))
+  if S.kind == 'toc' then
+    fold_journal()
+    show_chunk(S.id)
+  end
 end
 
 --- 書く画面を終えて、書き始めたファイルへ戻る。週・月・年なら、書いていた日付の見出しの所に
@@ -1306,6 +1356,9 @@ local function attach(buf)
       return len and api.nvim_win_get_cursor(0)[2] <= len and act('_indent', '1')
     end)
   end
+  for _, m in ipairs({ 'n', 'i' }) do
+    expr(m, M.config.keys.size, function() return valid() and act('_size') end)
+  end
   expr('n', '>>', function() return bullet() and act('_indent', '1') end)
   expr('n', '<lt><lt>', function() return bullet() and act('_indent', '-1') end)
   if day then
@@ -1361,7 +1414,7 @@ local function attach(buf)
   au({ 'CursorMoved', 'CursorMovedI' }, function() moved(buf) end)
   au('InsertEnter', function() vim.schedule(function() if api.nvim_get_current_buf() == buf then moved(buf) end end) end)
   au({ 'InsertLeave', 'BufLeave' }, function() if not busy then save(buf) end end)
-  au('BufWinEnter', function() if not valid() then plain(0) end end)
+  au('BufWinEnter', function() if not valid() then plain(0) render(buf) end end)
   render(buf)
   plain(0)
 end
@@ -1386,6 +1439,7 @@ function M.setup(opts)
       local b = api.nvim_win_get_buf(w)
       if name_of(b) then render(b) end
     end
+    if valid() and S.kind == 'toc' and S.id then show_chunk(S.id) end
   end)
   hook_paste()
   pick.on_leave = function() if M.config.ime then ime_off() end end
