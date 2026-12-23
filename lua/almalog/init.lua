@@ -329,10 +329,25 @@ local function show_chunk(id)
   local first, last = doc.chunk(d, id)
   S.id = id
   if not first then return end
-  api.nvim_win_call(S.left, function()
-    fn.winrestview({ topline = math.max(d.journal, first - 3), lnum = first, col = 0, leftcol = 0, skipcol = 0 })
-  end)
   api.nvim_buf_clear_namespace(S.buf, ns_dim, 0, -1)
+  -- 区切りが画面の上下の真ん中に来るように、上に見せる行を決める。入りきらない時は上から
+  local function height(from, to) return api.nvim_win_text_height(S.left, { start_row = from - 1, end_row = to - 1 }).all end
+  local room = math.floor((api.nvim_win_get_height(S.left) - height(first, last)) / 2)
+  local top, fill = first, 0
+  while top > d.journal do
+    local h = height(top - 1, top - 1)
+    if h > room then break end
+    top, room = top - 1, room - h
+  end
+  if top == d.journal and room > 0 then -- 最初の方で上に行が足りなければ、空きを足す
+    fill = room
+    local blank = {}
+    for i = 1, fill do blank[i] = { { '' } } end
+    api.nvim_buf_set_extmark(S.buf, ns_dim, d.journal - 1, 0, { virt_lines = blank, virt_lines_above = true })
+  end
+  api.nvim_win_call(S.left, function()
+    fn.winrestview({ topline = top, topfill = fill, lnum = first, col = 0, leftcol = 0, skipcol = 0 })
+  end)
   local function dim(a, b)
     if b >= a then
       api.nvim_buf_set_extmark(S.buf, ns_dim, a - 1, 0, { end_row = b, end_col = 0, hl_group = 'AlmalogDim', priority = 200, strict = false })
