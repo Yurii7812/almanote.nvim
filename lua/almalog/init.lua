@@ -10,7 +10,7 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = '<Space>j', toc = '<Space>m', up = '<Space>u', search = '<Space>s' },
+  keys = { today = 'gj', toc = 'gm', up = 'gu', search = 'gs' },
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
 

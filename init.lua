@@ -25,8 +25,12 @@ end
 local almalog = require('almalog')
 almalog.setup(conf)
 
-local k = {}
-for name, key in pairs(almalog.config.keys) do k[name] = key:gsub('<Space>', 'Space ') end
+-- gj は「今日」に使うので、折り返した行の中の上下は j / k でできるようにする
+for _, key in ipairs({ 'j', 'k' }) do
+  vim.keymap.set({ 'n', 'x' }, key, function() return vim.v.count == 0 and 'g' .. key or key end, { expr = true })
+end
+
+local k = almalog.config.keys
 o.statusline = (' %%{expand("%%:t:r")}%%=%s 今日  %s 目次  %s 上へ  %s 検索 '):format(k.today, k.toc, k.up, k.search)
 
 vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback = function()
