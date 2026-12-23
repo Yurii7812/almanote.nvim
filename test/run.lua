@@ -1,6 +1,6 @@
 -- nvim -l test/run.lua
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
-local dates, doc = require('koyomi.dates'), require('koyomi.doc')
+local dates, doc = require('almanote.dates'), require('almanote.doc')
 local function eq(a, b) assert(vim.deep_equal(a, b), ('%s ≠ %s'):format(vim.inspect(a), vim.inspect(b))) end
 
 eq(dates.parent('2026-12-23'), '2026-W52')
@@ -84,7 +84,7 @@ eq(doc.anchor(b, 6), 'r2')
 
 -- 書きかけに、外の変更を合わせる
 local function merged(base, mine, theirs)
-  local e = require('koyomi.merge').edits(base, mine, theirs)
+  local e = require('almanote.merge').edits(base, mine, theirs)
   if not e then return nil end
   local b2 = buf(mine)
   for _, x in ipairs(e) do vim.api.nvim_buf_set_lines(b2, x.first - 1, x.first - 1 + x.count, false, x.lines) end
@@ -97,10 +97,10 @@ eq(merged({ 'a', 'b', 'c' }, { 'a', 'b', 'c' }, { 'a', 'c' }), { 'a', 'c' })
 eq(merged({ 'a', 'b', 'c' }, { 'a', 'x', 'c' }, { 'a', 'y', 'c' }), nil)
 eq(merged({ 'a', 'b', 'c', 'd' }, { 'a', 'c', 'd' }, { 'a', 'b', 'c', 'D', 'e' }), { 'a', 'c', 'D', 'e' })
 
-local tree, stamp = require('koyomi.tree'), require('koyomi.stamp')
+local tree, stamp = require('almanote.tree'), require('almanote.stamp')
 -- MCP
 local dir = vim.fn.tempname()
-local m = require('koyomi.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
+local m = require('almanote.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
 eq(tree.read(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
@@ -167,7 +167,7 @@ local order = { 'index', '2026', '2026-12-23', '2027' }
 table.sort(order, dates.newer)
 eq(order, { '2027', '2026-12-23', '2026', 'index' })
 -- vault。移す時は控えを取り、中身のある所には移さない
-local vault = require('koyomi.vault')
+local vault = require('almanote.vault')
 local va, vb, vc = vim.fn.tempname(), vim.fn.tempname(), vim.fn.tempname()
 vim.fn.mkdir(va .. '/attachments', 'p')
 vim.fn.writefile({ 'x' }, va .. '/2026-12-23.md')
@@ -184,7 +184,7 @@ assert(select(2, vault.check(vc)):find('1個', 1, true)) -- 決まった行の�
 eq({ vault.check(dir .. '/new/x') }, {})
 eq(m.rpc({ id = 1, method = 'tools/call', params = { name = 'list_almalog' } }).result.isError, false) -- 前の名前
 -- 添付
-local media = require('koyomi.media')
+local media = require('almanote.media')
 local src = vim.fn.tempname()
 vim.fn.mkdir(src, 'p')
 vim.fn.writefile({ 'x' }, src .. '/請求 書(1).pdf')
@@ -203,7 +203,7 @@ eq(media.image_url(' https://x.example/a/b.png?ex=1&format=webp \n'), 'https://x
 eq(media.image_url('https://x.example/page'), nil)
 eq(media.image_url('見て https://x.example/a.png'), nil)
 -- 探す
-local pick = require('koyomi.pick')
+local pick = require('almanote.pick')
 local pd = vim.fn.tempname()
 vim.fn.mkdir(pd, 'p')
 local j = { doc.JOURNAL, '' }
@@ -223,7 +223,7 @@ local hits = pick.filter(pick.lines(pd), pick.words('紙'))
 eq(vim.tbl_map(function(h) return h.item.label .. ':' .. h.item.lnum end, hits), { '2026-W52:2', '2026-12-23:4', '2026-12-22:5', '2026-12-22:40' })
 -- MCP からのリンク
 local ld = vim.fn.tempname()
-local lm = require('koyomi.mcp').new({ dir = ld, state = ld .. '/s/a.json', today = function() return '2026-12-23' end, lines = 30 })
+local lm = require('almanote.mcp').new({ dir = ld, state = ld .. '/s/a.json', today = function() return '2026-12-23' end, lines = 30 })
 vim.fn.mkdir(ld, 'p')
 vim.fn.writefile(j, ld .. '/2026-12-22.md')
 eq(lm.search_journal({ query = '紙' }), '2026-12-22(1) 5行目: 紙でやる ABC\n2026-12-22(2) 40行目: 紙だけ')
@@ -239,7 +239,7 @@ eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '<a id="1"></a>', '�
 eq((lm.fix_journal({ old = '22(2)](2026-12-22', new = '21(2)](2026-12-21' })), nil)
 assert(lm.read_journal({}):find('［2026-12-23(1)］\n前に話した紙の話\n2026-12-22(2)\n', 1, true))
 -- 画像の空き。0（今のもの）で渡しても消えず、目印の行の上には取らない
-vim.env.KOYOMI_IMAGES = '1'
+vim.env.ALMANOTE_IMAGES = '1'
 local idir = vim.fn.tempname()
 vim.fn.mkdir(idir, 'p')
 local png = io.open(idir .. '/a.png', 'wb')
@@ -248,7 +248,7 @@ png:close()
 local il = { '![](a.png)', '', 'x', '![](a.png)', '<a id="1"></a>', 'y' }
 vim.api.nvim_buf_set_lines(0, 0, -1, false, il)
 media.reserve(0, idir, il)
-local got = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces()['koyomi.images'], 0, -1, { details = true })
+local got = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces()['almanote.images'], 0, -1, { details = true })
 eq(vim.tbl_map(function(m) return { m[2], m[4].virt_lines_above or false, #m[4].virt_lines > 0 } end, got), { { 0, false, true }, { 5, true, true } })
 -- 行ごとの時刻
 local T = '<time datetime="2026-12-23T10:00:00"></time>'
@@ -274,13 +274,13 @@ local g, d1 = {}, { doc.JOURNAL }
 local e1 = stamp.update(stamp.parse({ doc.JOURNAL, T .. 'あ' }), d1, 'zz', g)
 eq(stamp.join(stamp.update(e1, { doc.JOURNAL, 'あ' }, 'zz', g)), { doc.JOURNAL, T .. 'あ' })
 -- 画像の縮め方。低い画像は縮めず、高いものから。下限より小さくはしない
-local fit = require('koyomi.media').fit
+local fit = require('almanote.media').fit
 eq(fit({ 5, 6 }, 20, 8), nil)
 eq(fit({ 20 }, 12, 8), 12)
 eq(fit({ 20, 4, 20 }, 24, 8), 10)
 eq(fit({ 20, 20 }, 6, 8), 8)
 -- ページのタイトルとサムネイル
-local web = require('koyomi.web')
+local web = require('almanote.web')
 eq(web.url(' https://x.example/a?b=1 \n'), 'https://x.example/a?b=1')
 eq(web.url('見て https://x.example/'), nil)
 eq(web.url('https://'), nil)

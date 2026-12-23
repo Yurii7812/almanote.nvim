@@ -1,10 +1,10 @@
 #!/bin/sh
-# koyomi-note のインストールと更新（Linux / macOS）。
-#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/koyomi-note/main/install.sh | sh
-# ・動作を確かめた版の Neovim を ~/.local/share/koyomi-note/nvim/ に置く（管理者権限は不要。普段の Neovim には混ざらない）
-# ・本体を ~/.local/share/koyomi-note/app/ に、起動コマンドを ~/.local/bin/koyomi に置く（koyomi-note と、前の名前の almalog でも起動する）
+# almanote のインストールと更新（Linux / macOS）。
+#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote/main/install.sh | sh
+# ・動作を確かめた版の Neovim を ~/.local/share/almanote/nvim/ に置く（管理者権限は不要。普段の Neovim には混ざらない）
+# ・本体を ~/.local/share/almanote/app/ に、起動コマンドを ~/.local/bin/almanote に置く（前の名前の koyomi・almalog を使っていれば、それでも起動する）
 # もう一度動かすと更新する。書いたもの（vault）には触らない。
-# 前の名前（almalog）で入れてあれば、設定などを引き継ぐ。
+# 前の名前（koyomi-note・almalog）で入れてあれば、設定などを引き継ぐ。
 set -eu
 
 NVIM_VERSION=v0.12.7
@@ -17,7 +17,7 @@ sha_for() {
     nvim-macos-x86_64.tar.gz) echo 1a50e1483158dd5a12e7ebdbdef194848950e25589e948ddfa00ec02fd49c7b5 ;;
   esac
 }
-die() { printf 'koyomi-note: %s\n' "$*" >&2; exit 1; }
+die() { printf 'almanote: %s\n' "$*" >&2; exit 1; }
 
 case "$(uname -s)" in
   Linux) os=linux ;;
@@ -37,22 +37,23 @@ else
 fi
 
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-base=$data/koyomi-note
+base=$data/almanote
 bindir=$HOME/.local/bin
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-# 0. 前の名前（almalog）で入れたものを、koyomi-note に移す
-old=$data/almalog
-if [ -d "$old" ] && [ ! -e "$base" ]; then
+# 0. 前の名前（koyomi-note・almalog）で入れたものを、almanote に移す
+for name in koyomi-note almalog; do
+  old=$data/$name
+  if [ ! -d "$old" ] || [ -e "$base" ]; then continue; fi
   if command -v pgrep >/dev/null 2>&1 && pgrep -f "^$old/" >/dev/null 2>&1; then
-    die "almalog が動いています。almalog（と almalog mcp）を閉じてから、もう一度更新してください。まだ何も変えていません。"
+    die "$name が動いています。$name（と、AI アプリから使う mcp）を閉じてから、もう一度更新してください。まだ何も変えていません。"
   fi
-  echo "almalog を koyomi-note に移しています…"
+  echo "$name を almanote に移しています…"
   for d in "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_STATE_HOME:-$HOME/.local/state}" "${XDG_CACHE_HOME:-$HOME/.cache}" "$data"; do
-    if [ -d "$d/almalog" ] && [ ! -e "$d/koyomi-note" ]; then mv "$d/almalog" "$d/koyomi-note"; fi
+    if [ -d "$d/$name" ] && [ ! -e "$d/almanote" ]; then mv "$d/$name" "$d/almanote"; fi
   done
-fi
+done
 mkdir -p "$base/nvim" "$bindir"
 
 # 1. Neovim
@@ -74,44 +75,41 @@ if [ ! -x "$nvim_dir/bin/nvim" ]; then
   mv "$tmp/nvim" "$nvim_dir"
 fi
 
-# 2. 本体（KOYOMI_SRC があれば、そのフォルダから。試験用）
-echo "koyomi-note を入れています…"
+# 2. 本体（ALMANOTE_SRC があれば、そのフォルダから。試験用）
+echo "almanote を入れています…"
 mkdir "$tmp/app"
-if [ -n "${KOYOMI_SRC:-}" ]; then
-  cp -R "$KOYOMI_SRC/init.lua" "$KOYOMI_SRC/lua" "$KOYOMI_SRC/bin" "$tmp/app/"
+if [ -n "${ALMANOTE_SRC:-}" ]; then
+  cp -R "$ALMANOTE_SRC/init.lua" "$ALMANOTE_SRC/lua" "$ALMANOTE_SRC/bin" "$tmp/app/"
 else
-  # リポジトリの名前を変える前（almalog）でも取れるように
-  tarball=https://codeload.github.com/Yurii7812
-  curl -fsSL "$tarball/koyomi-note/tar.gz/refs/heads/main" -o "$tmp/app.tar.gz" 2>/dev/null ||
-    curl -fsSL "$tarball/almalog/tar.gz/refs/heads/main" -o "$tmp/app.tar.gz" || die "本体の取得に失敗しました。"
+  curl -fsSL https://codeload.github.com/Yurii7812/almanote/tar.gz/refs/heads/main -o "$tmp/app.tar.gz" || die "本体の取得に失敗しました。"
   tar -xzf "$tmp/app.tar.gz" -C "$tmp/app" --strip-components=1
 fi
-[ -f "$tmp/app/init.lua" ] && [ -f "$tmp/app/bin/koyomi" ] || die "本体の取得に失敗しました。"
-chmod +x "$tmp/app/bin/koyomi"
+[ -f "$tmp/app/init.lua" ] && [ -f "$tmp/app/bin/almanote" ] || die "本体の取得に失敗しました。"
+chmod +x "$tmp/app/bin/almanote"
 rm -rf "$base/app"
 mv "$tmp/app" "$base/app"
-for c in koyomi koyomi-note almalog; do
+for c in almanote koyomi koyomi-note almalog; do
   # 同じ名前の、別のコマンドがあれば残す
   if [ -e "$bindir/$c" ] && [ ! -L "$bindir/$c" ]; then
     echo "  $bindir/$c は別のコマンドなので、そのままにします。"
     continue
   fi
-  [ "$c" != almalog ] || [ -L "$bindir/$c" ] || continue # 前から使っている時だけ
-  ln -sf "$base/app/bin/koyomi" "$bindir/$c"
+  [ "$c" = almanote ] || [ -L "$bindir/$c" ] || continue # 前の名前は、前から使っている時だけ
+  ln -sf "$base/app/bin/almanote" "$bindir/$c"
 done
 
 # 3. PATH
 echo
 echo "できました。"
 case ":$PATH:" in
-  *":$bindir:"*) echo "  koyomi と打つと始まります。" ;;
+  *":$bindir:"*) echo "  almanote と打つと始まります。" ;;
   *)
     line='export PATH="$HOME/.local/bin:$PATH"'
     for rc in "$HOME/.profile" "$HOME/.bashrc" "$HOME/.zprofile" "$HOME/.zshrc"; do
       if [ -f "$rc" ] || [ "$rc" = "$HOME/.profile" ] || { [ "$os" = macos ] && [ "$rc" = "$HOME/.zprofile" ]; }; then
-        grep -qF "$line" "$rc" 2>/dev/null || printf '\n# koyomi-note\n%s\n' "$line" >>"$rc"
+        grep -qF "$line" "$rc" 2>/dev/null || printf '\n# almanote\n%s\n' "$line" >>"$rc"
       fi
     done
-    echo "  ターミナルを開き直してから、koyomi と打つと始まります。"
+    echo "  ターミナルを開き直してから、almanote と打つと始まります。"
     ;;
 esac

@@ -1,5 +1,5 @@
 -- ファイルの中身の形（目次・ジャーナル・見えない目印）
-local dates = require('koyomi.dates')
+local dates = require('almanote.dates')
 local M = {}
 local api = vim.api
 

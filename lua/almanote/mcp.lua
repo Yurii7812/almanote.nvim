@@ -1,12 +1,12 @@
 -- MCP の中身。AI にできるのは、読む・探すことと、話した言葉（と、前のブロックへのリンク）をジャーナルに入れること、自分が入れた言葉を直すことだけ。
 -- 消す・目次や結論を書く・手で書いた文章を直す道具は、わざと用意しない
-local dates = require('koyomi.dates')
-local doc = require('koyomi.doc')
+local dates = require('almanote.dates')
+local doc = require('almanote.doc')
 
 local M = {}
 
 local INSTRUCTIONS = [=[
-koyomi-note は、本人が自分の言葉で書くジャーナルです。あなたの役目は、本人が話した（音声入力した）言葉をそのまま今日のジャーナルに入れることと、頼まれた時に前に書いたものを読む・探すことです。考えるのも、まとめるのも本人です。
+almanote は、本人が自分の言葉で書くジャーナルです。あなたの役目は、本人が話した（音声入力した）言葉をそのまま今日のジャーナルに入れることと、頼まれた時に前に書いたものを読む・探すことです。考えるのも、まとめるのも本人です。
 
 # 入れる・直す
 
@@ -111,7 +111,7 @@ local OLD = { list_almalog = 'list_journal', read_almalog = 'read_journal', sear
 
 local LINK = '%[%[(%d%d%d%d%-%d%d%-%d%d)%((%d+)%)%]%]' -- [[2026-12-22(1)]]
 
-local tree = require('koyomi.tree')
+local tree = require('almanote.tree')
 local read, write = tree.read, tree.write
 
 --- opts = { dir = ジャーナルの置き場, state = 入れた文章の控え（json）, today = 関数, lines = 何行ごとに区切るか }
@@ -304,7 +304,7 @@ function M.new(opts)
     local old, new = a.old, a.new
     if type(old) ~= 'string' or type(new) ~= 'string' or old == '' then return nil, 'old と new が要ります' end
     if (old .. new):find('\n') then return nil, '直せるのは1行の中の言葉だけです' end
-    if not new:match('%S') then return nil, '消すことはできません。本人が koyomi-note で消してください' end
+    if not new:match('%S') then return nil, '消すことはできません。本人が almanote で消してください' end
     local n = vim.fn.strchars
     if n(old) > 100 then return nil, 'old が長すぎます。間違っている言葉だけを指定してください' end
     if n(new) > n(old) * 2 + 10 then return nil, '元より長くなりすぎます。書き足すことには使えません' end
@@ -318,7 +318,7 @@ function M.new(opts)
           local where = {}
           for j, x in ipairs(files[e.file]) do if x == l then where[#where + 1] = j end end
           if #where == 1 then hits[#hits + 1] = { e = e, i = i, line = l, at = where[1] } end
-          if #where > 1 then return nil, '同じ行が' .. #where .. 'か所にあり、どれか決められません。本人が koyomi-note で直してください' end
+          if #where > 1 then return nil, '同じ行が' .. #where .. 'か所にあり、どれか決められません。本人が almanote で直してください' end
         end
       end
     end
@@ -330,7 +330,7 @@ function M.new(opts)
     local fixed = h.line:sub(1, s - 1) .. new .. h.line:sub(e + 1)
     if fixed:match('^%s*%-%-%-+%s*$') or fixed:match('^#+%s') then return nil, '区切りや見出しにはできません' end
     local function links(x) return vim.iter(x:gmatch('%[[^%]]*%]%([^)]*%)')):totable() end
-    if not vim.deep_equal(links(h.line), links(fixed)) then return nil, 'リンクは直せません。本人が koyomi-note で直してください' end
+    if not vim.deep_equal(links(h.line), links(fixed)) then return nil, 'リンクは直せません。本人が almanote で直してください' end
     local lines = files[h.e.file]
     lines[h.at] = fixed
     tree.save(file(h.e.file), lines)
@@ -350,7 +350,7 @@ function M.new(opts)
       return ok({
         protocolVersion = m.params and m.params.protocolVersion or '2025-06-18',
         capabilities = { tools = vim.empty_dict() },
-        serverInfo = { name = 'koyomi-note', version = '1' },
+        serverInfo = { name = 'almanote', version = '1' },
         instructions = INSTRUCTIONS,
       })
     elseif m.method == 'ping' then

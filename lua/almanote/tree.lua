@@ -1,7 +1,7 @@
 -- 日を書いたら、親（週・月・年・index）のファイルも作って、互いのリンクを揃える（ほかの md アプリでも行き来できるように）
-local dates = require('koyomi.dates')
-local doc = require('koyomi.doc')
-local stamp = require('koyomi.stamp')
+local dates = require('almanote.dates')
+local doc = require('almanote.doc')
+local stamp = require('almanote.stamp')
 local M = {}
 
 --- ファイルそのままの行

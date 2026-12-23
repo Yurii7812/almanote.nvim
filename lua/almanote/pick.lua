@@ -1,13 +1,13 @@
 -- 探す画面（gs・gb）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
-local dates = require('koyomi.dates')
-local doc = require('koyomi.doc')
-local tree = require('koyomi.tree')
-local media = require('koyomi.media')
+local dates = require('almanote.dates')
+local doc = require('almanote.doc')
+local tree = require('almanote.tree')
+local media = require('almanote.media')
 
 local M = {}
 local api, fn = vim.api, vim.fn
-local ns = api.nvim_create_namespace('koyomi.pick')
-local ns_at = api.nvim_create_namespace('koyomi.pick.at')
+local ns = api.nvim_create_namespace('almanote.pick')
+local ns_at = api.nvim_create_namespace('almanote.pick.at')
 local MAX = 500 -- 一覧に出す数
 
 M.on_leave = function() end -- 入力を終えた時（日本語入力を切る）
@@ -112,7 +112,7 @@ local function paint(buf, row, text, words, from)
     while true do
       local a, b = low:find(w, at, true)
       if not a then break end
-      api.nvim_buf_set_extmark(buf, ns, row, a - 1, { end_col = b, hl_group = 'KoyomiHit', priority = 210 })
+      api.nvim_buf_set_extmark(buf, ns, row, a - 1, { end_col = b, hl_group = 'AlmanoteHit', priority = 210 })
       at = b + 1
     end
   end
@@ -135,8 +135,8 @@ function M.open(o)
     end
     local top, left = row + 1, col + 1
     local c = { frame = at_(row, col, w, h, 60, {
-      border = 'rounded', title = { { ' ' .. o.title .. ' ', 'KoyomiPrompt' } }, title_pos = 'left',
-      footer = { { (' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる '):format(o.enter), 'KoyomiDim' } }, footer_pos = 'right',
+      border = 'rounded', title = { { ' ' .. o.title .. ' ', 'AlmanotePrompt' } }, title_pos = 'left',
+      footer = { { (' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる '):format(o.enter), 'AlmanoteDim' } }, footer_pos = 'right',
     }) }
     local lw, lh, ltop = w, h, top
     if w >= 84 then
@@ -185,11 +185,11 @@ function M.open(o)
     if it.id then
       -- ブロックの外は薄く
       for _, r in ipairs({ { 1, it.first - 1 }, { it.last + 1, #it.file } }) do
-        if r[2] >= r[1] then api.nvim_buf_set_extmark(vb, ns, r[1] - 1, 0, { end_row = r[2], end_col = 0, hl_group = 'KoyomiDim', priority = 200, strict = false }) end
+        if r[2] >= r[1] then api.nvim_buf_set_extmark(vb, ns, r[1] - 1, 0, { end_row = r[2], end_col = 0, hl_group = 'AlmanoteDim', priority = 200, strict = false }) end
       end
-      if #words > 0 then hl(h.row[1], h.row[1], 'KoyomiPick') end
+      if #words > 0 then hl(h.row[1], h.row[1], 'AlmanotePick') end
     else
-      hl(it.lnum, it.lnum, 'KoyomiPick')
+      hl(it.lnum, it.lnum, 'AlmanotePick')
     end
     api.nvim_win_call(wins.view, function()
       if it.id then fn.winrestview({ topline = it.first, lnum = it.first, col = 0 }) end
@@ -207,7 +207,7 @@ function M.open(o)
     api.nvim_buf_clear_namespace(lb, ns_at, 0, -1)
     if #hits > 0 then
       local row = api.nvim_buf_line_count(lb) - at
-      api.nvim_buf_set_extmark(lb, ns_at, row, 0, { virt_text = { { '▌', 'KoyomiPointer' } }, virt_text_pos = 'overlay', line_hl_group = 'KoyomiPick', priority = 90 })
+      api.nvim_buf_set_extmark(lb, ns_at, row, 0, { virt_text = { { '▌', 'AlmanotePointer' } }, virt_text_pos = 'overlay', line_hl_group = 'AlmanotePick', priority = 90 })
       api.nvim_win_set_cursor(wins.list, { row + 1, 0 })
     end
     preview()
@@ -247,7 +247,7 @@ function M.open(o)
     api.nvim_buf_clear_namespace(lb, ns, 0, -1)
     for i, l in ipairs(rows) do
       local from = 2 + #hits[i].item.label
-      api.nvim_buf_set_extmark(lb, ns, n - i, 2, { end_col = from, hl_group = 'KoyomiLabel' })
+      api.nvim_buf_set_extmark(lb, ns, n - i, 2, { end_col = from, hl_group = 'AlmanoteLabel' })
       paint(lb, n - i, l, words, from + 1)
     end
     local info = ('  %d/%d '):format(#hits, #o.items)
@@ -255,8 +255,8 @@ function M.open(o)
     elseif #hits > MAX then info = info .. ('新しい%d件まで '):format(MAX) end
     api.nvim_buf_set_lines(bufs.info, 0, -1, false, { info .. ('─'):rep(math.max(0, api.nvim_win_get_width(wins.info) - fn.strdisplaywidth(info))) })
     api.nvim_buf_clear_namespace(bufs.info, ns, 0, -1)
-    api.nvim_buf_set_extmark(bufs.info, ns, 0, 0, { end_col = #info, hl_group = 'KoyomiInfo' })
-    api.nvim_buf_set_extmark(bufs.info, ns, 0, #info, { end_row = 1, end_col = 0, hl_group = 'KoyomiBorder', strict = false })
+    api.nvim_buf_set_extmark(bufs.info, ns, 0, 0, { end_col = #info, hl_group = 'AlmanoteInfo' })
+    api.nvim_buf_set_extmark(bufs.info, ns, 0, #info, { end_row = 1, end_col = 0, hl_group = 'AlmanoteBorder', strict = false })
     point()
   end
 
@@ -276,13 +276,13 @@ function M.open(o)
     vim.bo[b].bufhidden = 'wipe'
     local w = api.nvim_open_win(b, k == 'input', vim.tbl_extend('force', place[k], { style = 'minimal', noautocmd = true }))
     bufs[k], wins[k] = b, w
-    vim.wo[w][0].winhighlight = 'NormalFloat:Normal,FloatBorder:KoyomiBorder'
+    vim.wo[w][0].winhighlight = 'NormalFloat:Normal,FloatBorder:AlmanoteBorder'
     vim.wo[w][0].wrap, vim.wo[w][0].scrolloff = false, 0
   end
   local v = vim.wo[wins.view][0]
   v.wrap, v.linebreak, v.breakindent, v.conceallevel, v.concealcursor = true, false, true, 2, 'nvic'
   vim.wo[wins.input][0].statusline = ' '
-  api.nvim_buf_set_extmark(bufs.input, ns, 0, 0, { virt_text = { { '> ', 'KoyomiPrompt' } }, virt_text_pos = 'inline', right_gravity = false })
+  api.nvim_buf_set_extmark(bufs.input, ns, 0, 0, { virt_text = { { '> ', 'AlmanotePrompt' } }, virt_text_pos = 'inline', right_gravity = false })
 
   local function map(mode, keys, f)
     for _, k in ipairs(keys) do vim.keymap.set(mode, k, f, { buffer = bufs.input, silent = true, nowait = true }) end
@@ -297,10 +297,10 @@ function M.open(o)
   map('n', { 'k' }, function() move(1) end)
   map('n', { 'j' }, function() move(-1) end)
   map('n', { 'q' }, close)
-  -- ほかの koyomi-note のキーは、ここでは効かせない
+  -- ほかの almanote のキーは、ここでは効かせない
   map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gb', 'gm', 'gu' }, function() end)
 
-  group = api.nvim_create_augroup('koyomi.pick', { clear = true })
+  group = api.nvim_create_augroup('almanote.pick', { clear = true })
   local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end
   au({ 'TextChangedI', 'TextChanged', 'TextChangedP' }, { buffer = bufs.input }, update)
   au('VimResized', {}, function()

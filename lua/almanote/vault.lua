@@ -1,10 +1,10 @@
--- vault（書いたものを置くフォルダ）。初めて起動した時に決めて、~/.config/koyomi-note/vault に覚えておく
-local dates = require('koyomi.dates')
+-- vault（書いたものを置くフォルダ）。初めて起動した時に決めて、~/.config/almanote/vault に覚えておく
+local dates = require('almanote.dates')
 local M = {}
 local uv, fn = vim.uv, vim.fn
 
-M.DEFAULT = '~/koyomi-note'
-M.OLD = '~/almalog' -- 前の名前（almalog）の時の置き場所
+M.DEFAULT = '~/almanote'
+M.OLD = { '~/koyomi-note', '~/almalog' } -- 前の名前の時の置き場所
 
 local function full(p)
   local s = vim.fs.normalize(fn.fnamemodify(fn.expand(vim.trim(p):gsub('^(["\'])(.*)%1$', '%2')), ':p'))
@@ -29,13 +29,15 @@ end
 
 --- 前の名前の時のジャーナルがあれば、そのフォルダ
 function M.legacy()
-  local p = full(M.OLD)
-  return #notes(p) > 0 and p or nil
+  for _, o in ipairs(M.OLD) do
+    local p = full(o)
+    if #notes(p) > 0 then return p end
+  end
 end
 
 --- 決めてある vault。無ければ nil。決めてあるのにフォルダが無ければ nil とその場所
 function M.find(conf)
-  if vim.env.KOYOMI_DIR then return full(vim.env.KOYOMI_DIR) end
+  if vim.env.ALMANOTE_DIR then return full(vim.env.ALMANOTE_DIR) end
   if type(conf.dir) == 'string' then return full(conf.dir) end
   local ok, l = pcall(fn.readfile, file())
   local p = ok and l[1] and l[1]:match('%S') and l[1]
@@ -44,10 +46,16 @@ function M.find(conf)
   return nil, p
 end
 
+--- 前の名前のままの vault で、まだ「今のまま使う」と決めていないか
+function M.renamed(dir)
+  local ok, l = pcall(fn.readfile, file())
+  return ok and l[1] == dir and l[2] ~= 'keep' and dir == full(M.OLD[1]) and #notes(dir) > 0
+end
+
 function M.save(dir)
   fn.mkdir(dir, 'p')
   fn.mkdir(fn.stdpath('config'), 'p')
-  require('koyomi.tree').write(file(), dir .. '\n')
+  require('almanote.tree').write(file(), dir .. '\nkeep\n')
 end
 
 local function sh(cmd)
@@ -87,8 +95,8 @@ function M.check(dir)
   if not uv.fs_access(up, 'W') then return '書き込めない場所です' end
   local other = 0
   for _, n in ipairs(notes(dir)) do
-    local lines = require('koyomi.tree').read(dir .. '/' .. n .. '.md') or {}
-    local yaml = require('koyomi.doc').head(lines)
+    local lines = require('almanote.tree').read(dir .. '/' .. n .. '.md') or {}
+    local yaml = require('almanote.doc').head(lines)
     if not (lines[yaml + 1] or ''):find('# ' .. dates.title(n), 1, true) then other = other + 1 end
   end
   if other > 0 then
@@ -96,7 +104,7 @@ function M.check(dir)
   end
 end
 
---- 画面で決める。やめたら nil。o = { now = 今の vault, missing = 見つからなかった場所 }
+--- 画面で決める。やめたら nil。o = { now = 今の vault, missing = 見つからなかった場所, old = 前の名前のままの vault }
 function M.choose(o)
   local buf = vim.api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = 'wipe'
@@ -107,7 +115,7 @@ function M.choose(o)
   vim.o.laststatus = 0
   local note
   local function show(lines)
-    local out = { '', '  koyomi-note', '' }
+    local out = { '', '  almanote', '' }
     for _, l in ipairs(lines) do out[#out + 1] = l == '' and '' or '  ' .. l end
     if note then vim.list_extend(out, { '', '  ! ' .. note }) end
     vim.api.nvim_buf_set_lines(buf, 0, -1, false, out)
@@ -135,7 +143,7 @@ function M.choose(o)
         o.missing and '外付けのディスクなら、つないでからもう一度起動してください（Esc でやめる）。' or 'このままでよければ Enter。別の場所なら、書き換えて Enter。',
         'Tab でフォルダの名前を補えます。無いフォルダは作ります。Esc でやめます。',
         '',
-        'あとで変える時は koyomi --vault です。',
+        'あとで変える時は almanote --vault です。',
       })
       local a = ask('vault: ', default, 'dir')
       if not a then return end
@@ -153,11 +161,11 @@ function M.choose(o)
   end
 
   local function pick()
-    local old = not o.now and not o.missing and M.legacy()
+    local old = o.old or not o.now and not o.missing and M.legacy()
     if not old then return folder() end
     while true do
       show({
-        'almalog は koyomi-note という名前になりました。',
+        '名前が almanote になりました。',
         '今までのジャーナルが ' .. short(old) .. ' にあります。vault（置く場所）を決めてください。',
         '',
         '1  ' .. M.DEFAULT .. ' に移す（先に控えを取ります）',
@@ -191,7 +199,7 @@ function M.choose(o)
   if not dir then return end
   local ok, why = pcall(M.save, dir)
   if not ok then
-    vim.notify('koyomi-note: vault を決められませんでした: ' .. tostring(why), vim.log.levels.ERROR)
+    vim.notify('almanote: vault を決められませんでした: ' .. tostring(why), vim.log.levels.ERROR)
     return
   end
   return dir, 'vault: ' .. short(dir) .. (keep and '（移しました。控えもあります）' or '')

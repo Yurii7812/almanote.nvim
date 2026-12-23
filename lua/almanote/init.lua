@@ -1,20 +1,20 @@
--- koyomi-note: 書く → 目次 → 週 → 月
-local dates = require('koyomi.dates')
-local doc = require('koyomi.doc')
+-- almanote: 書く → 目次 → 週 → 月
+local dates = require('almanote.dates')
+local doc = require('almanote.doc')
 
-local tree = require('koyomi.tree')
-local media = require('koyomi.media')
-local pick = require('koyomi.pick')
-local stamp = require('koyomi.stamp')
-local web = require('koyomi.web')
+local tree = require('almanote.tree')
+local media = require('almanote.media')
+local pick = require('almanote.pick')
+local stamp = require('almanote.stamp')
+local web = require('almanote.web')
 
 local M = {}
 local api, fn = vim.api, vim.fn
-local ns = api.nvim_create_namespace('koyomi')
-local ns_dim = api.nvim_create_namespace('koyomi.dim')
+local ns = api.nvim_create_namespace('almanote')
+local ns_dim = api.nvim_create_namespace('almanote.dim')
 
 M.config = {
-  dir = '~/koyomi-note',
+  dir = '~/almanote',
   lines = 30, -- 何行ごとに区切るか
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
@@ -31,10 +31,10 @@ local S
 local busy = false
 local write_at_end
 
-local function say(msg) vim.notify('koyomi-note: ' .. msg) end
+local function say(msg) vim.notify('almanote: ' .. msg) end
 local function path(name) return M.dir .. '/' .. name .. '.md' end
 
---- このファイルの名前（2026-12-23 など）。koyomi-note のファイルでなければ nil
+--- このファイルの名前（2026-12-23 など）。almanote のファイルでなければ nil
 local function name_of(buf)
   local p = vim.fs.normalize(api.nvim_buf_get_name(buf))
   if vim.fs.dirname(p) ~= M.dir then return end
@@ -108,14 +108,14 @@ local function sync(buf)
   local mine = buf_lines(buf)
   for _, e in ipairs(track(buf)) do if e.t:match('%S') and e.c then gone[buf][e.t] = e.c end end
   if not vim.deep_equal(disk, mine) then
-    local edits = require('koyomi.merge').edits(base[buf], mine, disk)
+    local edits = require('almanote.merge').edits(base[buf], mine, disk)
     if edits then
       for _, e in ipairs(edits) do api.nvim_buf_set_lines(buf, e.first - 1, e.first - 1 + e.count, false, e.lines) end
     else
       -- 同じ所が両方で変わっていた。書いている方を残して、外の版も別に取っておく
       local keep = fn.stdpath('state') .. '/conflict-' .. os.date('%Y%m%d-%H%M%S') .. '-' .. fn.fnamemodify(p, ':t')
       fn.writefile(tree.raw(p), keep)
-      vim.notify('koyomi-note: 外でも同じ所が書き換えられていました。書いている方を残しました。外の版: ' .. keep, vim.log.levels.WARN)
+      vim.notify('almanote: 外でも同じ所が書き換えられていました。書いている方を残しました。外の版: ' .. keep, vim.log.levels.WARN)
     end
   end
   times[buf] = stamp.update(entries, buf_lines(buf), stamp.now(), gone[buf]) -- 外で書かれた行は、その時刻
@@ -131,7 +131,7 @@ local function save(buf)
   fn.mkdir(M.dir, 'p')
   -- 自動実行の中からでは BufWriteCmd が来ず、時刻なしで書かれてしまうので、:write は使わない
   local ok, err = pcall(api.nvim_buf_call, buf, function() write_file(buf, api.nvim_buf_get_name(buf)) end)
-  if not ok then return vim.notify('koyomi-note: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
+  if not ok then return vim.notify('almanote: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
   local name = name_of(buf)
   if not linked[name] then
     linked[name] = true
@@ -194,10 +194,10 @@ local function set_colors()
   for name, c in pairs(COLORS[vim.o.background] or COLORS.dark) do
     local hl = { fg = c[1], ctermfg = c[2] }
     if c[3] then hl[c[3]], hl.cterm = true, { [c[3]] = true } end
-    api.nvim_set_hl(0, 'Koyomi' .. name, hl)
+    api.nvim_set_hl(0, 'Almanote' .. name, hl)
   end
   local dark = vim.o.background ~= 'light'
-  api.nvim_set_hl(0, 'KoyomiPick', { bg = dark and '#363b54' or '#dde3f0', ctermbg = dark and 237 or 254 }) -- 探す画面で選んでいる行
+  api.nvim_set_hl(0, 'AlmanotePick', { bg = dark and '#363b54' or '#dde3f0', ctermbg = dark and 237 or 254 }) -- 探す画面で選んでいる行
 end
 
 local LINK = '()%[([^%]]*)%]%(([^)]*)%)()'
@@ -207,7 +207,7 @@ local function render(buf)
   if not api.nvim_buf_is_valid(buf) then return end
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local function mark(row, col, opts) api.nvim_buf_set_extmark(buf, ns, row, col, opts) end
-  local function color(row, s, e, hl, pri) mark(row, s, { end_col = e, hl_group = 'Koyomi' .. hl, priority = pri or 100 }) end
+  local function color(row, s, e, hl, pri) mark(row, s, { end_col = e, hl_group = 'Almanote' .. hl, priority = pri or 100 }) end
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
   local yaml = doc.head(lines)
   for i, l in ipairs(lines) do
@@ -222,7 +222,7 @@ local function render(buf)
         mark(row, 0, { end_col = #l, conceal = '' })
         -- サムネイルは、下にタイトルがあるので名前を出さない（絵を出せない時は出す）
         local bare = doc.is_thumb(l) and media.supported() and fn.filereadable(M.dir .. '/' .. image) == 1
-        if not bare then mark(row, 0, { virt_text = { { '画像 ' .. vim.fs.basename(image), 'KoyomiDim' } }, virt_text_pos = 'inline' }) end
+        if not bare then mark(row, 0, { virt_text = { { '画像 ' .. vim.fs.basename(image), 'AlmanoteDim' } }, virt_text_pos = 'inline' }) end
       end
       local a, b = l:find('<a id="r?%d+"></a>')
       if a then mark(row, a - 1, { end_col = b, conceal = '' }) end
@@ -252,7 +252,7 @@ local function render(buf)
   end
   if M.config.show_time and name_of(buf) then
     for i, t in pairs(stamp.shown(track(buf))) do
-      mark(i - 1, 0, { virt_text = { { t and t:sub(12, 16) .. ' ' or '      ', 'KoyomiDim' } }, virt_text_pos = 'inline', right_gravity = false })
+      mark(i - 1, 0, { virt_text = { { t and t:sub(12, 16) .. ' ' or '      ', 'AlmanoteDim' } }, virt_text_pos = 'inline', right_gravity = false })
     end
   end
   if name_of(buf) then media.reserve(buf, M.dir, lines) end -- 探す画面の中身では、画像は名前だけ
@@ -402,7 +402,7 @@ local function show_chunk(id)
   end)
   local function dim(a, b)
     if b >= a then
-      api.nvim_buf_set_extmark(S.buf, ns_dim, a - 1, 0, { end_row = b, end_col = 0, hl_group = 'KoyomiDim', priority = 200, strict = false })
+      api.nvim_buf_set_extmark(S.buf, ns_dim, a - 1, 0, { end_row = b, end_col = 0, hl_group = 'AlmanoteDim', priority = 200, strict = false })
     end
   end
   dim(d.journal, first - 1)
@@ -480,7 +480,7 @@ end
 
 --- 一番下の行に出す分（init.lua の statusline から）
 M._hint = ''
-function M.hint() return M._hint == '' and '' or '  %#KoyomiHit#' .. M._hint .. '%*' end
+function M.hint() return M._hint == '' and '' or '  %#AlmanoteHit#' .. M._hint .. '%*' end
 
 --- 左の first〜last 行に、まだ画面に出ていない続き（前）があれば、そこを見せて true を返す
 local function page(dir, first, last)
@@ -660,7 +660,7 @@ end
 
 --- 添付の行を、カーソルの所に入れて、その下へ
 local function put_lines(new, why)
-  if why then vim.notify('koyomi-note: ' .. why, vim.log.levels.WARN) end
+  if why then vim.notify('almanote: ' .. why, vim.log.levels.WARN) end
   if #new == 0 then return end
   local row = api.nvim_win_get_cursor(0)[1]
   local blank = not api.nvim_get_current_line():match('%S')
@@ -672,7 +672,7 @@ local function put_lines(new, why)
   for _, l in ipairs(new) do
     local src = media.image_line(l)
     if src and not src:lower():match('%.png$') and media.supported() and not media.can_convert() then
-      vim.notify('koyomi-note: PNG 以外の画像を出すには ImageMagick が要ります（sudo apt install imagemagick）', vim.log.levels.WARN)
+      vim.notify('almanote: PNG 以外の画像を出すには ImageMagick が要ります（sudo apt install imagemagick）', vim.log.levels.WARN)
     end
   end
 end
@@ -686,7 +686,7 @@ local function can_attach()
 end
 
 --- 画像の URL を貼った時: まず URL の行を入れて、取ってこられたら画像に差し替える（待たずに書き続けられる）
-local ns_fetch = api.nvim_create_namespace('koyomi.fetch')
+local ns_fetch = api.nvim_create_namespace('almanote.fetch')
 local function put_url(url)
   local buf = api.nvim_get_current_buf()
   local at = api.nvim_win_get_cursor(0)[1]
@@ -694,12 +694,12 @@ local function put_url(url)
   for i = at, at + 1 do
     if fn.getline(i) == url then at = i break end
   end
-  local id = api.nvim_buf_set_extmark(buf, ns_fetch, at - 1, 0, { virt_text = { { ' 画像を取ってきています…', 'KoyomiDim' } } })
+  local id = api.nvim_buf_set_extmark(buf, ns_fetch, at - 1, 0, { virt_text = { { ' 画像を取ってきています…', 'AlmanoteDim' } } })
   media.fetch(M.dir, url, function(line, why)
     if not api.nvim_buf_is_loaded(buf) then return end
     local row = api.nvim_buf_get_extmark_by_id(buf, ns_fetch, id, {})[1]
     api.nvim_buf_del_extmark(buf, ns_fetch, id)
-    if not line then return vim.notify('koyomi-note: ' .. why .. '。URL のまま残しました', vim.log.levels.WARN) end
+    if not line then return vim.notify('almanote: ' .. why .. '。URL のまま残しました', vim.log.levels.WARN) end
     if row and api.nvim_buf_get_lines(buf, row, row + 1, false)[1] == url then
       api.nvim_buf_set_lines(buf, row, row + 1, false, { line })
       after_sync(buf)
@@ -718,7 +718,7 @@ local function put_page(url)
   if not insert and #line > 0 then col = col + #fn.matchstr(line:sub(col + 1), '^.') end
   api.nvim_buf_set_text(buf, row - 1, col, row - 1, col, { url })
   api.nvim_win_set_cursor(win, { row, col + #url - (insert and 0 or 1) })
-  local id = api.nvim_buf_set_extmark(buf, ns_fetch, row - 1, col, { end_row = row - 1, end_col = col + #url, virt_text = { { ' タイトルを取ってきています…', 'KoyomiDim' } } })
+  local id = api.nvim_buf_set_extmark(buf, ns_fetch, row - 1, col, { end_row = row - 1, end_col = col + #url, virt_text = { { ' タイトルを取ってきています…', 'AlmanoteDim' } } })
   local function done()
     after_sync(buf)
     save_soon(buf)
@@ -843,7 +843,7 @@ function M.write(quiet, dir)
   S = nil
   local buf = api.nvim_get_current_buf()
   local name = name_of(buf)
-  if not name then return say('koyomi-note のファイルで使います') end
+  if not name then return say('almanote のファイルで使います') end
   if dates.kind(name) ~= 'day' then return M._write_section(buf, quiet) end
   if not doc.ensure_marks(buf, M.config.lines) then return say('ジャーナルにまだ何も書いてありません') end
   doc.ensure_toc(buf)
@@ -996,7 +996,7 @@ end
 function M.up()
   leave()
   local name = single()
-  if not name then return say('koyomi-note のファイルで使います') end
+  if not name then return say('almanote のファイルで使います') end
   local parent = dates.parent(name)
   if not parent then return say('ここが一番上です') end
   goto_section(open(parent), name)
@@ -1123,7 +1123,7 @@ end
 function M.sibling(dir)
   local writing = valid() and S.kind == 'up'
   local name = writing and name_of(S.buf) or name_of(0)
-  if not name then return say('koyomi-note のファイルで使います') end
+  if not name then return say('almanote のファイルで使います') end
   if valid() then close_screen(writing and S.right or nil) end
   save(0)
   local to = neighbor(name, dir)
@@ -1140,7 +1140,7 @@ end
 ---------------------------------------------------------------------------
 -- 日の行をコピーして、週・月・年・indexに貼るとリンクになる
 ---------------------------------------------------------------------------
-local ns_yank = api.nvim_create_namespace('koyomi.yank')
+local ns_yank = api.nvim_create_namespace('almanote.yank')
 local yanked
 
 local function on_yank(buf)
@@ -1231,7 +1231,7 @@ end
 --- gb: 区切り（30行）ごとに探して、カーソルの下にリンクを入れる
 function M.link_block()
   local buf = api.nvim_get_current_buf()
-  if not name_of(buf) then return say('koyomi-note のファイルで使います') end
+  if not name_of(buf) then return say('almanote のファイルで使います') end
   save_all()
   local items = fn.isdirectory(M.dir) == 1 and pick.blocks(M.dir, M.config.lines) or {}
   if #items == 0 then return say('ジャーナルにまだ何も書いてありません') end
@@ -1462,30 +1462,30 @@ end
 -- 用意
 ---------------------------------------------------------------------------
 local function attach(buf)
-  if vim.b[buf].koyomi or not name_of(buf) then return end
-  vim.b[buf].koyomi = true
+  if vim.b[buf].almanote or not name_of(buf) then return end
+  vim.b[buf].almanote = true
   local day = dates.kind(name_of(buf)) == 'day'
   local function map(mode, lhs, rhs, opts)
     vim.keymap.set(mode, lhs, rhs, vim.tbl_extend('force', { buffer = buf, silent = true }, opts or {}))
   end
-  local function act(name, arg) return ("<Cmd>lua require'koyomi'.%s(%s)<CR>"):format(name, arg or '') end
+  local function act(name, arg) return ("<Cmd>lua require'almanote'.%s(%s)<CR>"):format(name, arg or '') end
   local function expr(mode, lhs, f) map(mode, lhs, function() return f() or lhs end, { expr = true }) end
 
-  map('n', M.config.keys.write, function() M.write() end, { desc = 'koyomi-note: 書く画面' })
-  map({ 'n', 'i' }, M.config.keys.finish, M.finish, { desc = 'koyomi-note: 書く画面を終える' })
-  map('n', M.config.keys.up, M.up, { desc = 'koyomi-note: 上へ' })
-  map('n', M.config.keys.prev, function() M.sibling(-1) end, { desc = 'koyomi-note: 前へ' })
-  map('n', M.config.keys.next, function() M.sibling(1) end, { desc = 'koyomi-note: 次へ' })
+  map('n', M.config.keys.write, function() M.write() end, { desc = 'almanote: 書く画面' })
+  map({ 'n', 'i' }, M.config.keys.finish, M.finish, { desc = 'almanote: 書く画面を終える' })
+  map('n', M.config.keys.up, M.up, { desc = 'almanote: 上へ' })
+  map('n', M.config.keys.prev, function() M.sibling(-1) end, { desc = 'almanote: 前へ' })
+  map('n', M.config.keys.next, function() M.sibling(1) end, { desc = 'almanote: 次へ' })
   local function writing() return valid() and api.nvim_get_current_win() == S.right end
-  map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'koyomi-note: 次のリンク' })
-  map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'koyomi-note: 前のリンク' })
-  map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'koyomi-note: 画像・ファイル・文字を貼る' })
-  map('n', M.config.keys.block, M.link_block, { desc = 'koyomi-note: ブロックへのリンク' })
-  map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'koyomi-note: 一番下で書く・区切り' })
-  map('n', M.config.keys.media, M.open_media, { desc = 'koyomi-note: いつものアプリで開く' })
-  map('n', M.config.keys.time, M.toggle_time, { desc = 'koyomi-note: 時刻を出す・隠す' })
-  map('n', '<BS>', M.back, { desc = 'koyomi-note: 元の場所に戻る' })
-  map('n', '<CR>', M._follow, { desc = 'koyomi-note: リンクを開く' })
+  map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almanote: 次のリンク' })
+  map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
+  map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almanote: 画像・ファイル・文字を貼る' })
+  map('n', M.config.keys.block, M.link_block, { desc = 'almanote: ブロックへのリンク' })
+  map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'almanote: 一番下で書く・区切り' })
+  map('n', M.config.keys.media, M.open_media, { desc = 'almanote: いつものアプリで開く' })
+  map('n', M.config.keys.time, M.toggle_time, { desc = 'almanote: 時刻を出す・隠す' })
+  map('n', '<BS>', M.back, { desc = 'almanote: 元の場所に戻る' })
+  map('n', '<CR>', M._follow, { desc = 'almanote: リンクを開く' })
   vim.bo[buf].formatlistpat = [[^\s*-\s]]
   -- 続き（字下げ）。日では目次の行だけ
   local function bullet()
@@ -1504,7 +1504,7 @@ local function attach(buf)
   expr('n', '>>', function() return bullet() and act('_indent', '1') end)
   expr('n', '<lt><lt>', function() return bullet() and act('_indent', '-1') end)
   if day then
-    map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'koyomi-note: 区切り' })
+    map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'almanote: 区切り' })
     expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
     expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)
     expr('i', '<CR>', function() return in_toc() and act('_enter') end)
@@ -1541,7 +1541,7 @@ local function attach(buf)
     expr('n', 'o', function() return api.nvim_get_current_line():match('^# ') and 'o- ' end)
   end
 
-  local g = api.nvim_create_augroup('koyomi.buf' .. buf, { clear = true })
+  local g = api.nvim_create_augroup('almanote.buf' .. buf, { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, buffer = buf, callback = cb }) end
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function(a)
     write_file(buf, vim.fn.fnamemodify(a.match, ':p'))
@@ -1564,17 +1564,17 @@ end
 M._attach = attach
 
 local function ime_off()
-  if vim.env.KOYOMI_NO_IME then return end
+  if vim.env.ALMANOTE_NO_IME then return end
   for _, c in ipairs({ { 'fcitx5-remote', '-c' }, { 'fcitx-remote', '-c' }, { 'ibus', 'engine', 'xkb:us::eng' }, { 'im-select', 'com.apple.keylayout.ABC' } }) do
     if fn.executable(c[1]) == 1 then return pcall(vim.system, c, {}, function() end) end
   end
 end
 
 --- vault（置き場所）を決める
-function M.set_dir(dir) M.dir = require('koyomi.vault').full(dir) end
+function M.set_dir(dir) M.dir = require('almanote.vault').full(dir) end
 
 function M.setup(opts)
-  if fn.has('nvim-0.11') == 0 then return vim.notify('koyomi-note: Neovim 0.11 以上が必要です', vim.log.levels.ERROR) end
+  if fn.has('nvim-0.11') == 0 then return vim.notify('almanote: Neovim 0.11 以上が必要です', vim.log.levels.ERROR) end
   M.config = vim.tbl_deep_extend('force', M.config, opts or {})
   M.set_dir(M.config.dir)
   set_colors()
@@ -1590,7 +1590,7 @@ function M.setup(opts)
   hook_paste()
   pick.on_leave = function() if M.config.ime then ime_off() end end
 
-  local g = api.nvim_create_augroup('koyomi', { clear = true })
+  local g = api.nvim_create_augroup('almanote', { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end
   au({ 'BufReadPost', 'BufNewFile' }, function(a)
     if a.event == 'BufReadPost' and name_of(a.buf) then load(a.buf) end
@@ -1625,10 +1625,10 @@ function M.setup(opts)
   end)
   if M.config.ime then au('InsertLeave', function(a) if name_of(a.buf) then ime_off() end end) end
 
-  vim.keymap.set('n', M.config.keys.today, M.today, { desc = 'koyomi-note: 今日' })
-  vim.keymap.set('n', M.config.keys.top, M.top, { desc = 'koyomi-note: 一番上へ' })
-  vim.keymap.set('n', M.config.keys.search, M.search, { desc = 'koyomi-note: 検索' })
-  api.nvim_create_user_command('Koyomi', M.today, {})
+  vim.keymap.set('n', M.config.keys.today, M.today, { desc = 'almanote: 今日' })
+  vim.keymap.set('n', M.config.keys.top, M.top, { desc = 'almanote: 一番上へ' })
+  vim.keymap.set('n', M.config.keys.search, M.search, { desc = 'almanote: 検索' })
+  api.nvim_create_user_command('Almanote', M.today, {})
 end
 
 return M
