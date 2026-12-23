@@ -15,6 +15,7 @@ local dir = vim.env.ALMALOG_DIR or conf.dir or '~/almalog'
 local srv = require('almalog.mcp').new({
   dir = (vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(dir), ':p')):gsub('/$', '')),
   state = vim.fn.stdpath('state') .. '/mcp-added.json',
+  lines = conf.lines,
   today = function() return os.date('%Y-%m-%d') end,
 })
 

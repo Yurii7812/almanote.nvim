@@ -128,6 +128,28 @@ end
 
 local PARENT = '^%[.-%]%(%d%d%d%d[%w%-]*%.md%)$'
 
+--- 日のファイルの中身に目印を付けたら、どの行からが何番のブロックになるか。
+--- 返すのは { {lnum = 元の行, id} } と、目印を付けた後の中身
+function M.blocks(lines, size)
+  if not vim.list_contains(lines, M.JOURNAL) then return {}, lines end
+  local b = api.nvim_create_buf(false, true)
+  api.nvim_buf_set_lines(b, 0, -1, false, lines)
+  M.ensure_marks(b, size)
+  local new, d = lines_of(b), M.parse(b)
+  api.nvim_buf_delete(b, { force = true })
+  local out, n, k = {}, 0, 1
+  local at = {}
+  for _, m in ipairs(d.marks) do at[m.lnum] = m.id end
+  for i, l in ipairs(new) do
+    if lines[k] == l then k = k + 1 end -- 足した目印の行は、元の中身には無い
+    if at[i] then
+      n = n + 1
+      out[n] = { lnum = M.is_mark(l) and k or k - 1, id = at[i] }
+    end
+  end
+  return out, new
+end
+
 --- 一番上の決まった行（YAML・名前・親へのリンク）の、YAML の終わりと、全体の終わりの行
 function M.head(lines)
   local yaml = 0
