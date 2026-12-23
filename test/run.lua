@@ -54,6 +54,15 @@ eq(vim.tbl_map(function(i) return i.id end, doc.parse(b).items), { 1, 2 })
 doc.clean(b)
 eq(get(b)[1], doc.JOURNAL)
 
+-- 字下げは、すぐ上の行より一段深い所まで
+local at
+b = buf({ doc.TOC, '', '- [1](#1) a', '', doc.JOURNAL, '', '<a id="1"></a>', 'a', '<a id="2"></a>', 'b' })
+at = doc.add_item(b, 2, '    ')
+eq(get(b)[at], '  - [2](#2) ')
+b = buf({ doc.TOC, '', doc.JOURNAL, '', '<a id="1"></a>', 'a' })
+at = doc.add_item(b, 1, '  ')
+eq(get(b)[at], '- [1](#1) ')
+
 -- 上のファイルの見出しは名前の順
 b = buf({ '' })
 for _, n in ipairs({ '2026-12-23', '2026-12-21', '2026-12-22', '2026-12-21' }) do doc.add_section(b, n, n:sub(6)) end

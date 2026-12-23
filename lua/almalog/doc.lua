@@ -209,14 +209,17 @@ function M.ensure_toc(buf)
   if not d.toc then put(buf, d.journal, d.journal - 1, { M.TOC, '' }) end
 end
 
---- 目次の id の所に空の行を足して、その行番号を返す（番号の順に並ぶ）
-function M.add_item(buf, id)
+--- 目次の id の所に空の行を足して、その行番号を返す（番号の順に並ぶ）。
+--- ind は字下げ。すぐ上の行より一段深い所までにする
+function M.add_item(buf, id, ind)
   local d = M.parse(buf)
   local after = d.toc
   for _, it in ipairs(d.items) do
     if it.id <= id then after = it.lnum end
   end
-  put(buf, after + 1, after, { M.prefix(id) })
+  local _, _, above = M.item(d.lines[after] or '')
+  ind = (ind or ''):sub(1, above and #above + #M.INDENT or 0)
+  put(buf, after + 1, after, { M.prefix(id, ind) })
   return after + 1
 end
 

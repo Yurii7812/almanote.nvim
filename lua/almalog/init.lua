@@ -343,14 +343,14 @@ local function show_chunk(id)
 end
 
 --- 目次に id の行を用意して、そこで書き始める
-local function write_item(id)
-  local lnum = doc.add_item(S.buf, id)
+local function write_item(id, ind)
+  local lnum = doc.add_item(S.buf, id, ind)
   render(S.buf)
   fold_journal()
   api.nvim_win_set_cursor(S.right, { lnum, 0 })
   show_chunk(id)
   vim.cmd('startinsert!')
-  api.nvim_win_set_cursor(S.right, { lnum, #doc.prefix(id) })
+  api.nvim_win_set_cursor(S.right, { lnum, #api.nvim_buf_get_lines(S.buf, lnum - 1, lnum, false)[1] })
 end
 
 --- 左の first〜last 行に、まだ画面に出ていない続き（前）があれば、そこを見せて true を返す
@@ -402,11 +402,19 @@ local function next_file(dir)
   end
 end
 
---- ノーマルモードで、左を id の区切りにする。目次にその行があれば、そこへ
-local function look(id)
+--- ノーマルモードで、左を id の区切りにする。目次にその行があれば、そこへ。
+--- 無くて、空の行を持ってきていれば（ind はその字下げ）、それを id の行にする
+local function look(id, ind)
+  local at
   for _, it in ipairs(doc.parse(S.buf).items) do
-    if it.id == id then api.nvim_win_set_cursor(S.right, { it.lnum, 0 }) break end
+    if it.id == id then at = it.lnum break end
   end
+  if not at and ind then
+    at = doc.add_item(S.buf, id, ind)
+    render(S.buf)
+    fold_journal()
+  end
+  if at then api.nvim_win_set_cursor(S.right, { at, 0 }) end
   show_chunk(id)
 end
 
@@ -419,11 +427,16 @@ function M._step(dir)
   if first and page(dir, first, last) then return end
   local to = d.marks[(i or 0) + dir]
   if not to then return next_file(dir) end
-  if fn.mode() ~= 'i' then return look(to.id) end
+  -- まだ何も書いていない「-」は、どの区切りのものでもない。字下げごと、次の区切りへ持っていく
   local row = api.nvim_win_get_cursor(S.right)[1]
-  local id, len = doc.item(d.lines[row])
-  if id and not d.lines[row]:sub(len + 1):match('%S') then api.nvim_buf_set_lines(S.buf, row - 1, row, false, {}) end
-  write_item(to.id)
+  local id, len, ind = doc.item(d.lines[row])
+  if id and not d.lines[row]:sub(len + 1):match('%S') then
+    api.nvim_buf_set_lines(S.buf, row - 1, row, false, {})
+  else
+    ind = nil
+  end
+  if fn.mode() ~= 'i' then return look(to.id, ind) end
+  write_item(to.id, ind)
 end
 
 --- 目次で Enter: 同じ区切り、同じ段の行をもう一つ
@@ -432,6 +445,7 @@ function M._enter()
   local line = api.nvim_get_current_line()
   local id, len, ind = doc.item(line)
   if id and not line:sub(len + 1):match('%S') then return end
+  if id and id ~= S.id and col == #line then return write_item(S.id, ind) end -- 左を先へ進めていたら、その区切りの行
   local new = doc.prefix(id or S.id, ind)
   api.nvim_buf_set_lines(0, row - 1, row, false, { line:sub(1, col), new .. line:sub(col + 1) })
   api.nvim_win_set_cursor(0, { row + 1, #new })
