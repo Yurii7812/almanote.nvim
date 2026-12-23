@@ -938,6 +938,8 @@ local function attach(buf)
         if len and col <= len then return act('_bs') end
       elseif col == 0 and row > 1 and doc.is_mark(fn.getline(row - 1)) then
         return act('_bs_mark')
+      elseif col == 0 and row > 1 and fn.getline(row - 1) == doc.JOURNAL then
+        return '' -- 見出しとはつなげない
       end
     end)
     expr('n', 'o', function() return in_toc() and act('_open') end)
