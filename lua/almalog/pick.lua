@@ -288,7 +288,7 @@ function M.open(o)
   end
   local both = { 'n', 'i' }
   map(both, { '<CR>' }, choose)
-  map(both, { '<Esc>', '<C-x>', '<C-c>' }, close)
+  map(both, { '<Esc>', '<C-x>', '<C-c>', '<C-q>' }, close)
   map(both, { '<Up>', '<C-p>', '<C-k>', '<Tab>' }, function() move(1) end)
   map(both, { '<Down>', '<C-n>', '<C-j>', '<S-Tab>' }, function() move(-1) end)
   map(both, { '<C-d>' }, function() scroll('\4') end)

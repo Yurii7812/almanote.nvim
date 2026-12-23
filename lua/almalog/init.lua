@@ -15,7 +15,7 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
@@ -388,12 +388,13 @@ end
 local function next_file(dir)
   local to = neighbor(name_of(S.buf), dir)
   if not to then return say(dir > 0 and 'ここが最後です' or 'ここが最初です') end
-  local insert = fn.mode() == 'i'
+  local insert, from = fn.mode() == 'i', S.from
   close_screen()
   M._open_name(to)
   if dates.kind(to) ~= 'day' then vim.cmd('normal! ' .. (dir > 0 and 'gg' or 'G')) end
   M.write(true, dir)
   if not valid() then return end
+  S.from = from -- 終える時は、書き始めた所へ戻る
   if S.kind == 'up' then
     if insert then M._write_here() end
   elseif insert then
@@ -627,7 +628,7 @@ end
 
 --- 書く画面: 右に今いる所、左にその一つ下を出す。もう一度で閉じる
 function M.write(quiet, dir)
-  if valid() then return close_screen() end
+  if valid() then return M.finish() end
   S = nil
   local buf = api.nvim_get_current_buf()
   local name = name_of(buf)
@@ -642,7 +643,7 @@ function M.write(quiet, dir)
   local right = api.nvim_get_current_win()
   plain(left)
   plain(right)
-  S = { kind = 'toc', left = left, right = right, buf = buf }
+  S = { kind = 'toc', left = left, right = right, buf = buf, from = { name = name } }
   local o = vim.wo[right][0]
   o.foldmethod, o.foldenable, o.foldtext = 'manual', true, '""'
   o.concealcursor = 'nvic'
@@ -848,7 +849,7 @@ function M._write_section(buf, quiet)
   local left = api.nvim_get_current_win()
   api.nvim_set_current_win(right)
   plain(right)
-  S = { kind = 'up', left = left, right = right, buf = buf }
+  S = { kind = 'up', left = left, right = right, buf = buf, from = { name = name_of(buf), section = name } }
   busy = false
   show_child(name)
   local head, last = doc.section(buf, name)
@@ -866,9 +867,9 @@ function M._step_section(dir)
     if n and n == name then at = #all end
   end
   local to = at and all[at + dir]
-  -- 左が長ければ、先に続きを見せる（日は目次の所まで。目次が無い日は本文）
+  -- 先に、左の続きを終わりまで見せる（日ならジャーナルの本文も）
   local d = doc.parse(api.nvim_win_get_buf(S.left))
-  local stop = d.toc and d.journal and d.journal - 1 or #d.lines
+  local stop = #d.lines
   while stop > 1 and not d.lines[stop]:match('%S') do stop = stop - 1 end
   local _, top = doc.head(d.lines)
   if page(dir, top + 1, stop) then return end
@@ -880,6 +881,21 @@ function M._step_section(dir)
   end
   if api.nvim_get_current_line():match('^%s*%-%s*$') then api.nvim_buf_set_lines(S.buf, row - 1, row, false, {}) end
   write_bullet(to)
+end
+
+--- 書く画面を終えて、書き始めたファイルへ戻る。週・月・年なら、書いていた日付の見出しの所に
+function M.finish()
+  if not valid() then return end
+  if fn.mode() == 'i' then vim.cmd('stopinsert') end
+  local from, up = S.from, S.kind == 'up'
+  local section = up and section_at(S.buf, api.nvim_win_get_cursor(S.right)[1])
+  close_screen()
+  if name_of(0) ~= from.name then
+    open(from.name)
+    plain(0)
+    section = from.section
+  end
+  if section then goto_section(api.nvim_get_current_buf(), section) end
 end
 
 --- 同じ段の、次（前）へ。書いていない日は飛ばす
@@ -1235,6 +1251,7 @@ local function attach(buf)
   local function expr(mode, lhs, f) map(mode, lhs, function() return f() or lhs end, { expr = true }) end
 
   map('n', M.config.keys.write, function() M.write() end, { desc = 'almalog: 書く画面' })
+  map({ 'n', 'i' }, M.config.keys.finish, M.finish, { desc = 'almalog: 書く画面を終える' })
   map('n', M.config.keys.up, M.up, { desc = 'almalog: 上へ' })
   map('n', M.config.keys.prev, function() M.sibling(-1) end, { desc = 'almalog: 前へ' })
   map('n', M.config.keys.next, function() M.sibling(1) end, { desc = 'almalog: 次へ' })
