@@ -157,4 +157,23 @@ eq(media.image_line('![](attachments/a.png)'), 'attachments/a.png')
 eq(media.image_url(' https://x.example/a/b.png?ex=1&format=webp \n'), 'https://x.example/a/b.png?ex=1&format=webp')
 eq(media.image_url('https://x.example/page'), nil)
 eq(media.image_url('見て https://x.example/a.png'), nil)
+-- 探す
+local pick = require('almalog.pick')
+local pd = vim.fn.tempname()
+vim.fn.mkdir(pd, 'p')
+local j = { doc.JOURNAL, '' }
+for i = 1, 65 do j[#j + 1] = 'x' .. i end
+j[5], j[20], j[40] = '紙でやる ABC', '[区切り](2026-12-01.md#1) の話', '紙だけ'
+vim.fn.writefile(j, pd .. '/2026-12-22.md')
+vim.fn.writefile({ doc.JOURNAL, '', '<a id="1"></a>', '紙', '', '---', '', '続き' }, pd .. '/2026-12-23.md')
+vim.fn.writefile({ '# [12-23](2026-12-23.md)', '- 紙の結論' }, pd .. '/2026-W52.md')
+local blocks = pick.blocks(pd, 30)
+local function labels(q) return vim.tbl_map(function(h) return h.item.label end, pick.filter(blocks, pick.words(q))) end
+eq(labels(''), { '2026-12-23(1)', '2026-12-22(3)', '2026-12-22(2)', '2026-12-22(1)' })
+eq(labels('紙'), { '2026-12-23(1)', '2026-12-22(2)', '2026-12-22(1)' })
+eq(labels('区切り　abc'), { '2026-12-22(1)' }) -- 別々の行でも、同じブロックなら当たる
+eq(labels('2026-12-01'), {}) -- リンクの飛び先は探さない
+eq(vim.fn.readfile(pd .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
+local hits = pick.filter(pick.lines(pd), pick.words('紙'))
+eq(vim.tbl_map(function(h) return h.item.label .. ':' .. h.item.lnum end, hits), { '2026-W52:2', '2026-12-23:4', '2026-12-22:5', '2026-12-22:40' })
 print('ok')

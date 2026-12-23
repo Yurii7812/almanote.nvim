@@ -4,6 +4,7 @@ local doc = require('almalog.doc')
 
 local tree = require('almalog.tree')
 local media = require('almalog.media')
+local pick = require('almalog.pick')
 
 local M = {}
 local api, fn = vim.api, vim.fn
@@ -13,7 +14,7 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', rule = '<C-l>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
@@ -121,13 +122,13 @@ local COLORS = {
     H1 = { '#ffb454', 215, 'bold' }, H2 = { '#7dcfff', 117, 'bold' }, H3 = { '#9ece6a', 149, 'bold' },
     Rule = { '#c792ea', 176 }, B1 = { '#ff7a93', 204, 'bold' }, B2 = { '#7aa2f7', 111, 'bold' }, B3 = { '#9ece6a', 149, 'bold' }, B4 = { '#ffb454', 215, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
     Quote = { '#a9b1d6', 146, 'italic' }, Code = { '#ff9e64', 209 }, Bold = { '#ffffff', 231, 'bold' },
-    Dim = { '#5c6370', 241 },
+    Dim = { '#5c6370', 241 }, Hit = { '#ffd866', 221, 'bold' },
   },
   light = {
     H1 = { '#a85b00', 130, 'bold' }, H2 = { '#0068a8', 25, 'bold' }, H3 = { '#3d7a14', 64, 'bold' },
     Rule = { '#8a3fb0', 97 }, B1 = { '#c2295a', 161, 'bold' }, B2 = { '#2f5fd0', 26, 'bold' }, B3 = { '#3d7a14', 64, 'bold' }, B4 = { '#a85b00', 130, 'bold' }, Link = { '#007a6c', 30, 'underline' },
     Quote = { '#5a6080', 60, 'italic' }, Code = { '#b04a00', 130 }, Bold = { '#000000', 16, 'bold' },
-    Dim = { '#a8adb8', 248 },
+    Dim = { '#a8adb8', 248 }, Hit = { '#c2295a', 161, 'bold' },
   },
 }
 
@@ -867,40 +868,76 @@ function M._paste_link(above)
   api.nvim_win_set_cursor(0, { at + 1, 3 })
 end
 
+---------------------------------------------------------------------------
+-- 探す
+---------------------------------------------------------------------------
+--- gs: 行で探して、そこへ飛ぶ
 function M.search()
-  vim.ui.input({ prompt = '検索: ' }, function(q)
-    if not q or q == '' then return end
-    close_screen()
-    save_all()
-    local out = {}
-    local files = {}
-    for f in vim.fs.dir(M.dir) do
-      local n = f:match('^(.*)%.md$')
-      if n and dates.kind(n) then files[#files + 1] = n end
-    end
-    table.sort(files, function(a, b) return a > b end) -- 新しい順
-    for _, n in ipairs(files) do
-      for i, l in ipairs(fn.readfile(path(n))) do
-        local c = l:lower():find(q:lower(), 1, true)
-        if c and not doc.is_mark(l) then
-          local text = l:gsub('^(%s*%- )%[%d+%]%(#%d+%) ?', '%1')
-          out[#out + 1] = { filename = path(n), lnum = i, col = c, text = text }
-        end
+  save_all()
+  if fn.isdirectory(M.dir) == 0 then return say('まだ何も書いてありません') end
+  pick.open({
+    title = '検索', enter = 'そこへ飛ぶ', items = pick.lines(M.dir), render = render,
+    choose = function(it)
+      leave()
+      single()
+      open(it.name)
+      plain(0)
+      -- 開いた時に一番上の行が揃えられて、ずれることがある
+      local lines, at = api.nvim_buf_get_lines(0, 0, -1, false), nil
+      for i, l in ipairs(lines) do
+        if l == it.raw and (not at or math.abs(i - it.lnum) < math.abs(at - it.lnum)) then at = i end
       end
-    end
-    if #out == 0 then return say('「' .. q .. '」は見つかりませんでした') end
-    fn.setqflist({}, ' ', { title = '検索: ' .. q, items = out, quickfixtextfunc = "v:lua.require'almalog'._qf" })
-    vim.cmd('botright copen')
-  end)
+      api.nvim_win_set_cursor(0, { at or math.min(it.lnum, #lines), 0 })
+      vim.cmd('normal! zz')
+    end,
+  })
 end
 
-function M._qf(info)
-  local r = {}
-  local items = fn.getqflist({ id = info.id, items = 1 }).items
-  for i = info.start_idx, info.end_idx do
-    r[#r + 1] = fn.fnamemodify(fn.bufname(items[i].bufnr), ':t:r') .. '  ' .. items[i].text
-  end
-  return r
+--- 日のファイルに、区切りの目印 id を付ける（もうあれば何もしない）
+local function mark_block(name, id)
+  for _, l in ipairs(fn.readfile(path(name))) do if doc.mark_id(l) == id then return end end
+  local buf = fn.bufadd(path(name))
+  fn.bufload(buf)
+  if not base[buf] then base[buf] = fn.readfile(path(name)) end
+  doc.ensure_marks(buf, M.config.lines)
+  after_sync(buf)
+  save(buf)
+end
+
+--- gb: 区切り（30行）ごとに探して、カーソルの下にリンクを入れる
+function M.link_block()
+  local buf = api.nvim_get_current_buf()
+  if not name_of(buf) then return say('almalog のファイルで使います') end
+  save_all()
+  local items = fn.isdirectory(M.dir) == 1 and pick.blocks(M.dir, M.config.lines) or {}
+  if #items == 0 then return say('ジャーナルにまだ何も書いてありません') end
+  pick.open({
+    title = 'リンク', enter = '下に入れる', items = items, all = true, render = render,
+    choose = function(it)
+      mark_block(it.name, it.id)
+      local link = ('[%s](%s.md#%d)'):format(it.label, it.name, it.id)
+      local row = api.nvim_win_get_cursor(0)[1]
+      local d = doc.parse(buf)
+      local line = d.lines[row]
+      local first = row
+      if dates.kind(name_of(buf)) == 'day' then
+        local id, _, ind = doc.item(line)
+        if id then link = doc.prefix(id, ind) .. link
+        elseif d.journal and row < d.journal then row = d.journal end
+      else
+        local _, top = doc.head(d.lines)
+        row = math.max(row, top)
+        local _, ind = doc.bullet(line)
+        link = (ind or '') .. '- ' .. link
+      end
+      -- 空の行（空の箇条書き）にいたら、その行に入れる
+      if row == first and not line:sub((doc.bullet(line) or 0) + 1):match('%S') then first = row - 1 else first = row end
+      api.nvim_buf_set_lines(buf, first, row, false, { link })
+      after_sync(buf)
+      api.nvim_win_set_cursor(0, { first + 1, math.max(0, link:find('%[%d%d%d%d%-') - 1) + 1 })
+      save_soon(buf)
+    end,
+  })
 end
 
 ---------------------------------------------------------------------------
@@ -1088,6 +1125,7 @@ local function attach(buf)
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almalog: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almalog: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almalog: 画像・ファイル・文字を貼る' })
+  map('n', M.config.keys.block, M.link_block, { desc = 'almalog: ブロックへのリンク' })
   map('n', '<BS>', M.back, { desc = 'almalog: 元の場所に戻る' })
   map('n', '<CR>', M._follow, { desc = 'almalog: リンクを開く' })
   vim.bo[buf].formatlistpat = [[^\s*-\s]]
@@ -1179,6 +1217,7 @@ function M.setup(opts)
     end
   end)
   hook_paste()
+  pick.on_leave = function() if M.config.ime then ime_off() end end
 
   local g = api.nvim_create_augroup('almalog', { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end

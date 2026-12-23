@@ -31,7 +31,7 @@ for _, key in ipairs({ 'j', 'k' }) do
 end
 
 local k = almalog.config.keys
-o.statusline = (' %%{expand("%%:t:r")}%%=%s 今日  %s 書く  %s 上  %s/%s 前後  %s 年  %s 検索 '):format(k.today, k.write, k.up, k.prev, k.next, k.top, k.search)
+o.statusline = (' %%{expand("%%:t:r")}%%=%s 今日  %s 書く  %s 上  %s/%s 前後  %s 年  %s 検索  %s リンク '):format(k.today, k.write, k.up, k.prev, k.next, k.top, k.search, k.block)
 
 vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback = function()
   if vim.fn.argc() == 0 then almalog.today() end
