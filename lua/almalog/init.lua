@@ -236,12 +236,21 @@ function M._change()
   vim.cmd('startinsert!')
 end
 
+--- 今のファイルをまとめる: 日なら目次、週なら月のファイル、月なら年のファイルを右に出す
 function M.toc()
-  if valid() then return close_screen() end
+  if valid() then
+    if S.kind == 'toc' or S.by_toc then return close_screen() end
+    close_screen(api.nvim_get_current_win()) -- gu で開いた画面では、カーソルのある方をまとめる
+  end
   S = nil
   local buf = api.nvim_get_current_buf()
   local name = name_of(buf)
-  if not name or dates.kind(name) ~= 'day' then return say('目次は、日のファイルで使います') end
+  if not name then return say('almalog のファイルで使います') end
+  if dates.kind(name) ~= 'day' then
+    M.up()
+    if S then S.by_toc = true end
+    return
+  end
   if not doc.ensure_marks(buf, M.config.lines) then return say('ジャーナルにまだ何も書いてありません') end
   doc.ensure_toc(buf)
   busy = true
