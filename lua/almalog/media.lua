@@ -324,7 +324,7 @@ end
 
 local function draw(force)
   local out = {}
-  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+  for _, win in ipairs(M.hidden and {} or api.nvim_tabpage_list_wins(0)) do
     local lay = layout[api.nvim_win_get_buf(win)]
     if lay and next(lay) and api.nvim_win_get_config(win).relative == '' then
       local _, info = text_width(win)

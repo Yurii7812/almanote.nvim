@@ -1,10 +1,12 @@
--- 探す画面（gs・gb）。上で言葉を打つと、左の一覧がその場で絞られ、右に中身が出る
+-- 探す画面（gs・gb）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
 local dates = require('almalog.dates')
 local doc = require('almalog.doc')
+local media = require('almalog.media')
 
 local M = {}
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace('almalog.pick')
+local ns_at = api.nvim_create_namespace('almalog.pick.at')
 local MAX = 500 -- 一覧に出す数
 
 M.on_leave = function() end -- 入力を終えた時（日本語入力を切る）
@@ -114,59 +116,60 @@ local function paint(buf, row, text, words, from)
   end
 end
 
+--- fzf と同じ並び。下に入力、その上に件数、一覧は下から上へ、右に中身
 --- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, choose }
 function M.open(o)
   local origin = api.nvim_get_current_win()
-  vim.cmd('stopinsert')
-  local tabline = vim.o.showtabline
-  vim.o.showtabline = 0
-  vim.cmd('tab split')
-  local tab = api.nvim_get_current_tabpage()
-  local function scratch(win)
-    local b = api.nvim_create_buf(false, true)
-    api.nvim_win_set_buf(win, b)
-    vim.bo[b].bufhidden = 'wipe'
-    local w = vim.wo[win][0]
-    w.number, w.relativenumber, w.signcolumn, w.foldenable, w.list, w.spell = false, false, 'no', false, false, false
-    w.scrolloff, w.cursorline = 0, false
-    return b
-  end
-  local input = api.nvim_get_current_win()
-  vim.cmd('belowright split')
-  local list = api.nvim_get_current_win()
-  vim.cmd(vim.o.columns >= 90 and 'belowright vsplit' or 'belowright split')
-  local view = api.nvim_get_current_win()
-  local ib, lb, vb = scratch(input), scratch(list), scratch(view)
-  if vim.o.columns >= 90 then api.nvim_win_set_width(list, math.floor(vim.o.columns * 0.45)) end
-  api.nvim_win_set_height(input, 1)
-  vim.wo[input].winfixheight = true
-  vim.wo[list][0].wrap = false
-  vim.wo[list][0].cursorline = true
-  local v = vim.wo[view][0]
-  v.wrap, v.linebreak, v.breakindent, v.conceallevel, v.concealcursor = true, false, true, 2, 'nvic'
-  for _, w in ipairs({ input, list, view }) do
-    vim.wo[w][0].statusline = (' %%<%s   ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Ctrl+X 閉じる '):format(o.title, o.enter)
-  end
-
+  local wins, bufs = {}, {}
   local hits, words, at, shown, group = {}, {}, 1, nil, nil
+
+  --- それぞれの窓の場所
+  local function layout()
+    local W, H = vim.o.columns, vim.o.lines - vim.o.cmdheight - 1
+    local w, h = math.max(20, math.floor(W * 0.94) - 2), math.max(8, math.floor(H * 0.94) - 2)
+    local row, col = math.max(0, math.floor((H - h - 2) / 2)), math.max(0, math.floor((W - w - 2) / 2))
+    local function at_(r, c, ww, hh, z, extra)
+      return vim.tbl_extend('force', { relative = 'editor', row = r, col = c, width = math.max(1, ww), height = math.max(1, hh), zindex = z, focusable = false }, extra or {})
+    end
+    local top, left = row + 1, col + 1
+    local c = { frame = at_(row, col, w, h, 60, {
+      border = 'rounded', title = { { ' ' .. o.title .. ' ', 'AlmalogPrompt' } }, title_pos = 'left',
+      footer = { { (' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる '):format(o.enter), 'AlmalogDim' } }, footer_pos = 'right',
+    }) }
+    local lw, lh, ltop = w, h, top
+    if w >= 84 then
+      lw = math.floor(w / 2)
+      c.view = at_(top, left + lw, w - lw - 2, h - 2, 61, { border = 'rounded' })
+    else
+      local vh = math.floor(h / 2)
+      c.view = at_(top, left, w - 2, vh - 2, 61, { border = 'rounded' })
+      lh, ltop = h - vh, top + vh
+    end
+    c.list = at_(ltop, left, lw - 1, lh - 2, 61)
+    c.info = at_(ltop + lh - 2, left, lw - 1, 1, 61)
+    c.input = at_(ltop + lh - 1, left, lw - 1, 1, 62, { focusable = true })
+    return c
+  end
 
   local function close()
     if not group then return end
     api.nvim_del_augroup_by_id(group)
     group = nil
     vim.cmd('stopinsert')
-    if api.nvim_tabpage_is_valid(tab) then vim.cmd('tabclose ' .. api.nvim_tabpage_get_number(tab)) end
-    vim.o.showtabline = tabline
     if api.nvim_win_is_valid(origin) then api.nvim_set_current_win(origin) end
+    for _, w in pairs(wins) do if api.nvim_win_is_valid(w) then api.nvim_win_close(w, true) end end
+    media.hidden = false
+    media.schedule(true)
+    M.on_leave()
   end
 
   local function preview()
     local h = hits[at]
     if not h then
       shown = nil
-      return api.nvim_buf_set_lines(vb, 0, -1, false, {})
+      return api.nvim_buf_set_lines(bufs.view, 0, -1, false, {})
     end
-    local it = h.item
+    local it, vb = h.item, bufs.view
     if shown ~= it.file then
       shown = it.file
       api.nvim_buf_set_lines(vb, 0, -1, false, it.file)
@@ -174,120 +177,141 @@ function M.open(o)
     end
     api.nvim_buf_clear_namespace(vb, ns, 0, -1)
     for i, l in ipairs(it.file) do if not doc.is_mark(l) then paint(vb, i - 1, l, words) end end
-    local function hl(a, b, group_name)
-      if b >= a then api.nvim_buf_set_extmark(vb, ns, a - 1, 0, { end_row = b, end_col = 0, hl_group = group_name, hl_eol = true, priority = 200, strict = false }) end
+    local function hl(a, b, name)
+      if b >= a then api.nvim_buf_set_extmark(vb, ns, a - 1, 0, { end_row = b, end_col = 0, hl_group = name, hl_eol = true, priority = 90, strict = false }) end
     end
     if it.id then
-      hl(1, it.first - 1, 'AlmalogDim')
-      hl(it.last + 1, #it.file, 'AlmalogDim')
+      -- ブロックの外は薄く
+      for _, r in ipairs({ { 1, it.first - 1 }, { it.last + 1, #it.file } }) do
+        if r[2] >= r[1] then api.nvim_buf_set_extmark(vb, ns, r[1] - 1, 0, { end_row = r[2], end_col = 0, hl_group = 'AlmalogDim', priority = 200, strict = false }) end
+      end
+      if #words > 0 then hl(h.row[1], h.row[1], 'AlmalogPick') end
     else
-      hl(it.lnum, it.lnum, 'CursorLine')
+      hl(it.lnum, it.lnum, 'AlmalogPick')
     end
-    api.nvim_win_call(view, function()
-      if it.id then
-        fn.winrestview({ topline = it.first, lnum = it.first, col = 0 })
-        -- 長いブロックで、当たった行が下に隠れるなら、そこまで送る
-        if h.row[1] > fn.line('w$') then
-          api.nvim_win_set_cursor(view, { h.row[1], 0 })
-          vim.cmd('normal! zz')
-        end
-      else
-        api.nvim_win_set_cursor(view, { it.lnum, 0 })
+    api.nvim_win_call(wins.view, function()
+      if it.id then fn.winrestview({ topline = it.first, lnum = it.first, col = 0 }) end
+      -- 当たった行が見えていなければ、真ん中に
+      if not it.id or h.row[1] > fn.line('w$') then
+        api.nvim_win_set_cursor(0, { h.row[1], 0 })
         vim.cmd('normal! zz')
       end
     end)
   end
 
-  local function move(n)
-    local shown_n = math.min(#hits, MAX)
-    if shown_n == 0 then return end
-    at = math.max(1, math.min(shown_n, at + n))
-    api.nvim_win_set_cursor(list, { at, 0 })
+  --- 選んでいる行。一覧は下から上へ並ぶので、1番目が一番下
+  local function point()
+    local lb = bufs.list
+    api.nvim_buf_clear_namespace(lb, ns_at, 0, -1)
+    if #hits > 0 then
+      local row = api.nvim_buf_line_count(lb) - at
+      api.nvim_buf_set_extmark(lb, ns_at, row, 0, { virt_text = { { '▌', 'AlmalogPointer' } }, virt_text_pos = 'overlay', line_hl_group = 'AlmalogPick', priority = 90 })
+      api.nvim_win_set_cursor(wins.list, { row + 1, 0 })
+    end
     preview()
   end
 
+  local function move(n)
+    if #hits == 0 then return end
+    at = math.max(1, math.min(#hits, MAX, at + n))
+    point()
+  end
+
   local function update()
-    words = M.words(api.nvim_buf_get_lines(ib, 0, 1, false)[1] or '')
+    words = M.words(api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1] or '')
     hits = (#words > 0 or o.all) and M.filter(o.items, words) or {}
     at = 1
-    local out, from = {}, {}
+    local rows, height = {}, api.nvim_win_get_height(wins.list)
     for i = 1, math.min(#hits, MAX) do
       local h = hits[i]
       local text = vim.trim(h.row[2])
       -- 当たった所が右に隠れないように、長い行は途中から見せる
-      if #words > 0 then
-        local a
-        for _, w in ipairs(words) do
-          local x = text:lower():find(w, 1, true)
-          if x and (not a or x < a) then a = x end
-        end
-        local before = a and fn.strchars(text:sub(1, a - 1)) or 0
-        if before > 12 then text = '…' .. fn.strcharpart(text, before - 8) end
+      local a
+      for _, w in ipairs(words) do
+        local x = text:lower():find(w, 1, true)
+        if x and (not a or x < a) then a = x end
       end
-      out[i] = h.item.label .. '  ' .. text
-      from[i] = #h.item.label + 2
+      local before = a and fn.strdisplaywidth(text:sub(1, a - 1)) or 0
+      if before > api.nvim_win_get_width(wins.list) - #h.item.label - 24 then
+        text = '…' .. fn.strcharpart(text, fn.strchars(text:sub(1, a - 1)) - 6)
+      end
+      rows[i] = '  ' .. h.item.label .. '  ' .. text
     end
-    if #hits > MAX then out[#out + 1] = ('（全部で%d件。言葉を足すと絞れます）'):format(#hits) end
-    if #hits == 0 then out[1] = #words > 0 and '見つかりませんでした' or '言葉を打ってください。空白で区切ると、全部含むものだけになります' end
+    local out, n = {}, math.max(#rows, height)
+    for i = 1, n do out[i] = rows[n - i + 1] or '' end
+    local lb = bufs.list
     api.nvim_buf_set_lines(lb, 0, -1, false, out)
+    api.nvim_win_call(wins.list, function() fn.winrestview({ topline = n - height + 1, lnum = n, col = 0 }) end)
     api.nvim_buf_clear_namespace(lb, ns, 0, -1)
-    for i, l in ipairs(out) do
-      if from[i] then
-        api.nvim_buf_set_extmark(lb, ns, i - 1, 0, { end_col = from[i], hl_group = 'AlmalogLink' })
-        paint(lb, i - 1, l, words, from[i] + 1)
-      else
-        api.nvim_buf_set_extmark(lb, ns, i - 1, 0, { end_col = #l, hl_group = 'AlmalogDim' })
-      end
+    for i, l in ipairs(rows) do
+      local from = 2 + #hits[i].item.label
+      api.nvim_buf_set_extmark(lb, ns, n - i, 2, { end_col = from, hl_group = 'AlmalogLabel' })
+      paint(lb, n - i, l, words, from + 1)
     end
-    api.nvim_win_set_cursor(list, { 1, 0 })
-    preview()
+    local info = ('  %d/%d '):format(#hits, #o.items)
+    if #words == 0 and not o.all then info = '  言葉を打つと探す。空白で区切ると、全部含むものだけ '
+    elseif #hits > MAX then info = info .. ('新しい%d件まで '):format(MAX) end
+    api.nvim_buf_set_lines(bufs.info, 0, -1, false, { info .. ('─'):rep(math.max(0, api.nvim_win_get_width(wins.info) - fn.strdisplaywidth(info))) })
+    api.nvim_buf_clear_namespace(bufs.info, ns, 0, -1)
+    api.nvim_buf_set_extmark(bufs.info, ns, 0, 0, { end_col = #info, hl_group = 'AlmalogInfo' })
+    api.nvim_buf_set_extmark(bufs.info, ns, 0, #info, { end_row = 1, end_col = 0, hl_group = 'AlmalogBorder', strict = false })
+    point()
   end
 
   local function choose()
     local h = hits[at]
-    if not h or at > MAX then return end
+    if not h then return end
     close()
     o.choose(h.item)
   end
-  local function scroll(key)
-    api.nvim_win_call(view, function() vim.cmd('normal! ' .. key) end)
-  end
-  local function focus()
-    api.nvim_set_current_win(input)
-    vim.cmd('startinsert!')
-  end
+  local function scroll(key) api.nvim_win_call(wins.view, function() vim.cmd('normal! ' .. key) end) end
 
-  for _, b in ipairs({ ib, lb, vb }) do
-    local function map(mode, keys, f)
-      for _, k in ipairs(keys) do vim.keymap.set(mode, k, f, { buffer = b, silent = true, nowait = true }) end
-    end
-    local both = { 'n', 'i' }
-    map(both, { '<CR>' }, choose)
-    map(both, { '<C-x>' }, close)
-    map(both, { '<Down>', '<C-n>', '<C-j>', '<Tab>' }, function() move(1) end)
-    map(both, { '<Up>', '<C-p>', '<C-k>', '<S-Tab>' }, function() move(-1) end)
-    map(both, { '<C-d>' }, function() scroll('\4') end)
-    map(both, { '<C-u>' }, function() scroll('\21') end)
-    map('n', { '<Esc>', 'q', 'Q' }, close)
-    map('n', { 'j' }, function() move(1) end)
-    map('n', { 'k' }, function() move(-1) end)
-    map('n', { 'gg' }, function() move(-MAX) end)
-    map('n', { 'G' }, function() move(MAX) end)
-    map('n', { 'i', 'a', 'I', 'A', '/' }, focus)
-    -- ほかの almalog のキーは、ここでは効かせない
-    map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gb', 'gm', 'gu' }, function() end)
+  media.hidden = true -- 画像は文字の上に出てしまうので、探している間は消す
+  media.schedule(true)
+  local place = layout()
+  for _, k in ipairs({ 'frame', 'view', 'list', 'info', 'input' }) do
+    local b = api.nvim_create_buf(false, true)
+    vim.bo[b].bufhidden = 'wipe'
+    local w = api.nvim_open_win(b, k == 'input', vim.tbl_extend('force', place[k], { style = 'minimal', noautocmd = true }))
+    bufs[k], wins[k] = b, w
+    vim.wo[w][0].winhighlight = 'NormalFloat:Normal,FloatBorder:AlmalogBorder'
+    vim.wo[w][0].wrap, vim.wo[w][0].scrolloff = false, 0
   end
+  local v = vim.wo[wins.view][0]
+  v.wrap, v.linebreak, v.breakindent, v.conceallevel, v.concealcursor = true, false, true, 2, 'nvic'
+  vim.wo[wins.input][0].statusline = ' '
+  api.nvim_buf_set_extmark(bufs.input, ns, 0, 0, { virt_text = { { '> ', 'AlmalogPrompt' } }, virt_text_pos = 'inline', right_gravity = false })
+
+  local function map(mode, keys, f)
+    for _, k in ipairs(keys) do vim.keymap.set(mode, k, f, { buffer = bufs.input, silent = true, nowait = true }) end
+  end
+  local both = { 'n', 'i' }
+  map(both, { '<CR>' }, choose)
+  map(both, { '<Esc>', '<C-x>', '<C-c>' }, close)
+  map(both, { '<Up>', '<C-p>', '<C-k>', '<Tab>' }, function() move(1) end)
+  map(both, { '<Down>', '<C-n>', '<C-j>', '<S-Tab>' }, function() move(-1) end)
+  map(both, { '<C-d>' }, function() scroll('\4') end)
+  map(both, { '<C-u>' }, function() scroll('\21') end)
+  map('n', { 'k' }, function() move(1) end)
+  map('n', { 'j' }, function() move(-1) end)
+  map('n', { 'q' }, close)
+  -- ほかの almalog のキーは、ここでは効かせない
+  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gb', 'gm', 'gu' }, function() end)
 
   group = api.nvim_create_augroup('almalog.pick', { clear = true })
-  api.nvim_create_autocmd({ 'TextChangedI', 'TextChanged', 'TextChangedP' }, { group = group, buffer = ib, callback = update })
-  api.nvim_create_autocmd('InsertLeave', { group = group, buffer = ib, callback = function() M.on_leave() end })
-  api.nvim_create_autocmd('WinClosed', { group = group, callback = function(a)
-    local w = tonumber(a.match)
-    if w == input or w == list or w == view then vim.schedule(close) end
-  end })
+  local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end
+  au({ 'TextChangedI', 'TextChanged', 'TextChangedP' }, { buffer = bufs.input }, update)
+  au('VimResized', {}, function()
+    for k, c in pairs(layout()) do api.nvim_win_set_config(wins[k], c) end
+    update()
+  end)
+  -- ほかの窓へ移ったら終わる
+  au('WinLeave', { buffer = bufs.input }, function() vim.schedule(function()
+    if group and api.nvim_get_current_win() ~= wins.input then origin = api.nvim_get_current_win() close() end
+  end) end)
 
   update()
-  focus()
+  vim.cmd('startinsert!')
 end
 
 return M

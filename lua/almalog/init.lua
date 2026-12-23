@@ -122,13 +122,15 @@ local COLORS = {
     H1 = { '#ffb454', 215, 'bold' }, H2 = { '#7dcfff', 117, 'bold' }, H3 = { '#9ece6a', 149, 'bold' },
     Rule = { '#c792ea', 176 }, B1 = { '#ff7a93', 204, 'bold' }, B2 = { '#7aa2f7', 111, 'bold' }, B3 = { '#9ece6a', 149, 'bold' }, B4 = { '#ffb454', 215, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
     Quote = { '#a9b1d6', 146, 'italic' }, Code = { '#ff9e64', 209 }, Bold = { '#ffffff', 231, 'bold' },
-    Dim = { '#5c6370', 241 }, Hit = { '#ffd866', 221, 'bold' },
+    Dim = { '#5c6370', 241 }, Hit = { '#ff5f5f', 203, 'bold' },
+    Label = { '#87afd7', 110 }, Prompt = { '#87afd7', 110, 'bold' }, Info = { '#afaf87', 144 }, Pointer = { '#ff5f87', 204 }, Border = { '#6b7089', 60 },
   },
   light = {
     H1 = { '#a85b00', 130, 'bold' }, H2 = { '#0068a8', 25, 'bold' }, H3 = { '#3d7a14', 64, 'bold' },
     Rule = { '#8a3fb0', 97 }, B1 = { '#c2295a', 161, 'bold' }, B2 = { '#2f5fd0', 26, 'bold' }, B3 = { '#3d7a14', 64, 'bold' }, B4 = { '#a85b00', 130, 'bold' }, Link = { '#007a6c', 30, 'underline' },
     Quote = { '#5a6080', 60, 'italic' }, Code = { '#b04a00', 130 }, Bold = { '#000000', 16, 'bold' },
-    Dim = { '#a8adb8', 248 }, Hit = { '#c2295a', 161, 'bold' },
+    Dim = { '#a8adb8', 248 }, Hit = { '#d70000', 160, 'bold' },
+    Label = { '#0068a8', 25 }, Prompt = { '#0068a8', 25, 'bold' }, Info = { '#7a6a00', 94 }, Pointer = { '#d7005f', 161 }, Border = { '#a0a4b0', 247 },
   },
 }
 
@@ -138,6 +140,8 @@ local function set_colors()
     if c[3] then hl[c[3]], hl.cterm = true, { [c[3]] = true } end
     api.nvim_set_hl(0, 'Almalog' .. name, hl)
   end
+  local dark = vim.o.background ~= 'light'
+  api.nvim_set_hl(0, 'AlmalogPick', { bg = dark and '#363b54' or '#dde3f0', ctermbg = dark and 237 or 254 }) -- 探す画面で選んでいる行
 end
 
 local LINK = '()%[([^%]]*)%]%(([^)]*)%)()'
@@ -187,7 +191,7 @@ local function render(buf)
     for a, b in l:gmatch('()%*%*[^*]+%*%*()') do color(row, a - 1, b - 1, 'Bold', 105) end
     for a, b in l:gmatch('()`[^`]+`()') do color(row, a - 1, b - 1, 'Code', 106) end
   end
-  media.reserve(buf, M.dir, lines)
+  if name_of(buf) then media.reserve(buf, M.dir, lines) end -- 探す画面の中身では、画像は名前だけ
 end
 
 --- 1画面の時の、窓の設定
