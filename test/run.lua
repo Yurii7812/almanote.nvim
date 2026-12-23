@@ -64,4 +64,43 @@ eq(doc.anchor(b, 5), 'r1')
 eq(doc.target(get(b), 'r1'), 5)
 eq(doc.target(get(b), '1'), 5)
 eq(doc.anchor(b, 6), 'r2')
+
+-- 書きかけに、外の変更を合わせる
+local function merged(base, mine, theirs)
+  local e = require('almalog.merge').edits(base, mine, theirs)
+  if not e then return nil end
+  local b2 = buf(mine)
+  for _, x in ipairs(e) do vim.api.nvim_buf_set_lines(b2, x.first - 1, x.first - 1 + x.count, false, x.lines) end
+  return get(b2)
+end
+eq(merged({ 'a', 'b' }, { 'a', 'b!', 'c' }, { 'a', 'b', '', 'X' }), { 'a', 'b!', 'c', '', 'X' })
+eq(merged({ 'a', 'b' }, { 'a', 'b', 'c' }, { 'a', 'b', 'X' }), { 'a', 'b', 'c', 'X' })
+eq(merged({ 'a', 'b', 'c' }, { '0', 'a', 'b', 'c', 'd' }, { 'a', 'B', 'c' }), { '0', 'a', 'B', 'c', 'd' })
+eq(merged({ 'a', 'b', 'c' }, { 'a', 'b', 'c' }, { 'a', 'c' }), { 'a', 'c' })
+eq(merged({ 'a', 'b', 'c' }, { 'a', 'x', 'c' }, { 'a', 'y', 'c' }), nil)
+eq(merged({ 'a', 'b', 'c', 'd' }, { 'a', 'c', 'd' }, { 'a', 'b', 'c', 'D', 'e' }), { 'a', 'c', 'D', 'e' })
+
+-- MCP
+local dir = vim.fn.tempname()
+local m = require('almalog.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
+local f = dir .. '/2026-12-23.md'
+assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
+eq(vim.fn.readfile(f), { doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
+assert(m.add_journal({ topics = { '続き' }, continue = true }))
+assert(m.add_journal({ topics = { '新しい話' } }))
+eq(vim.list_slice(vim.fn.readfile(f), 9), { '別の話', '', '続き', '', '---', '', '新しい話' })
+assert(m.fix_journal({ old = '樹種', new = '数珠' }))
+eq(vim.fn.readfile(f)[3], '数珠の話')
+eq((m.fix_journal({ old = '話', new = 'x' })), nil) -- どれか決まらない
+eq((m.fix_journal({ old = '続き', new = '' })), nil) -- 消せない
+eq((m.fix_journal({ old = '続き', new = ('長い'):rep(20) })), nil) -- 書き足せない
+eq((m.add_journal({ topics = { '# 目次' } })), nil)
+eq((m.add_journal({ topics = { 'a\n---\nb' } })), nil)
+local hand = vim.fn.readfile(f)
+hand[#hand + 1] = '手で書いた'
+hand[11] = '続きを書き換えた'
+vim.fn.writefile(hand, f)
+eq((m.fix_journal({ old = '手で', new = 'x' })), nil) -- 手で書いた行
+eq((m.fix_journal({ old = '続き', new = 'x' })), nil) -- 後から書き換えた行
+eq(vim.fn.readfile(f), hand)
 print('ok')

@@ -32,10 +32,41 @@ end
 ---------------------------------------------------------------------------
 -- 保存（自動）
 ---------------------------------------------------------------------------
+local base = {} -- 最後にファイルと同じだった時の中身
+local after_sync = function() end
+
+local function buf_lines(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
+
+--- 外（MCP など）でファイルが変わっていたら、書きかけのものに合わせる
+local function sync(buf)
+  if not (api.nvim_buf_is_valid(buf) and api.nvim_buf_is_loaded(buf)) then return end
+  local p = api.nvim_buf_get_name(buf)
+  if not base[buf] or fn.filereadable(p) == 0 then return end
+  local disk = fn.readfile(p)
+  if vim.deep_equal(disk, base[buf]) then return end
+  local mine = buf_lines(buf)
+  if not vim.deep_equal(disk, mine) then
+    local edits = require('almalog.merge').edits(base[buf], mine, disk)
+    if edits then
+      for _, e in ipairs(edits) do api.nvim_buf_set_lines(buf, e.first - 1, e.first - 1 + e.count, false, e.lines) end
+    else
+      -- 同じ所が両方で変わっていた。書いている方を残して、外の版も別に取っておく
+      local keep = fn.stdpath('state') .. '/conflict-' .. os.date('%Y%m%d-%H%M%S') .. '-' .. fn.fnamemodify(p, ':t')
+      fn.writefile(disk, keep)
+      vim.notify('almalog: 外でも同じ所が書き換えられていました。書いている方を残しました。外の版: ' .. keep, vim.log.levels.WARN)
+    end
+  end
+  base[buf] = disk
+  vim.bo[buf].modified = not vim.deep_equal(buf_lines(buf), disk)
+  after_sync(buf)
+end
+
 local function save(buf)
-  if not (api.nvim_buf_is_valid(buf) and vim.bo[buf].modified and name_of(buf)) then return end
+  if not (api.nvim_buf_is_valid(buf) and name_of(buf)) then return end
+  sync(buf)
+  if not vim.bo[buf].modified then return end
   fn.mkdir(M.dir, 'p')
-  local ok, err = pcall(api.nvim_buf_call, buf, function() vim.cmd('silent write') end)
+  local ok, err = pcall(api.nvim_buf_call, buf, function() vim.cmd('silent write!') end)
   if not ok then vim.notify('almalog: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
 end
 
@@ -43,6 +74,24 @@ local timer = vim.uv.new_timer()
 local function save_soon(buf)
   timer:stop()
   timer:start(1000, 0, vim.schedule_wrap(function() save(buf) end))
+end
+
+local watcher
+--- 置き場を見張って、外で変わったらすぐ画面に出す
+local function watch()
+  if watcher or fn.isdirectory(M.dir) == 0 then return end
+  watcher = vim.uv.new_fs_event()
+  local t = vim.uv.new_timer()
+  watcher:start(M.dir, {}, function()
+    t:start(200, 0, vim.schedule_wrap(function()
+      for _, b in ipairs(api.nvim_list_bufs()) do
+        if api.nvim_buf_is_loaded(b) and name_of(b) then
+          sync(b)
+          if vim.bo[b].modified then save_soon(b) end
+        end
+      end
+    end))
+  end)
 end
 
 local function save_all()
@@ -144,6 +193,11 @@ end
 ---------------------------------------------------------------------------
 local function valid() return S and api.nvim_win_is_valid(S.left) and api.nvim_win_is_valid(S.right) end
 local function in_toc() return valid() and S.kind == 'toc' and api.nvim_get_current_win() == S.right end
+
+after_sync = function(buf)
+  render(buf)
+  if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() end
+end
 
 --- 2画面を終える。keep の窓だけを残す
 local function close_screen(keep)
@@ -426,11 +480,14 @@ function M.today()
   if valid() then close_screen() end
   S = nil
   save_all()
+  fn.mkdir(M.dir, 'p')
+  watch()
   local new = fn.filereadable(path(dates.today())) == 0
   edit(path(dates.today()))
   if new and api.nvim_buf_line_count(0) == 1 and api.nvim_get_current_line() == '' then
     api.nvim_buf_set_lines(0, 0, -1, false, { doc.JOURNAL, '', '' })
     vim.bo.modified = false -- 何も書かなければ、ファイルは作らない
+    base[api.nvim_get_current_buf()] = { doc.JOURNAL, '' }
   end
   render(0)
   vim.cmd('normal! G')
@@ -936,7 +993,18 @@ function M.setup(opts)
   local g = api.nvim_create_augroup('almalog', { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end
   au({ 'BufReadPost', 'BufNewFile' }, function(a) attach(a.buf) end)
-  au('BufReadPost', function(a) if name_of(a.buf) then render(a.buf) end end)
+  au({ 'BufReadPost', 'BufWritePost' }, function(a)
+    if not name_of(a.buf) then return end
+    base[a.buf] = buf_lines(a.buf)
+    watch()
+    render(a.buf)
+  end)
+  au('BufNewFile', function(a) if name_of(a.buf) then base[a.buf] = {} end end)
+  -- 外で変わった時の Neovim の確認は出さず、こちらで合わせる
+  au('FileChangedShell', function(a)
+    vim.v.fcs_choice = name_of(a.buf) and '' or 'ask'
+    if name_of(a.buf) then vim.schedule(function() sync(a.buf) end) end
+  end)
   au('ColorScheme', set_colors)
   api.nvim_create_autocmd('OptionSet', { group = g, pattern = 'background', callback = set_colors })
   au('TextYankPost', function(a) on_yank(a.buf) end)

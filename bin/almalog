@@ -19,4 +19,8 @@ if [ ! -x "$nvim" ]; then
   exit 1
 fi
 export NVIM_APPNAME=almalog
+if [ "${1:-}" = "mcp" ]; then
+  shift
+  exec "$nvim" --headless -l "$base/app/lua/almalog/mcp_server.lua" "$@"
+fi
 exec "$nvim" -u "$base/app/init.lua" "$@"
