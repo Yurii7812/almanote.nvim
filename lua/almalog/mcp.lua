@@ -98,23 +98,8 @@ local TOOLS = {
   },
 }
 
-local function read(path)
-  local f = io.open(path, 'r')
-  if not f then return end
-  local s = f:read('*a')
-  f:close()
-  return vim.split((s:gsub('\n$', '')), '\n', { plain = true })
-end
-
-local function write(path, text)
-  vim.fn.mkdir(vim.fs.dirname(path), 'p')
-  local real = vim.uv.fs_realpath(path) or path
-  local tmp = real .. '.tmp' .. vim.uv.os_getpid()
-  local f = assert(io.open(tmp, 'w'))
-  assert(f:write(text))
-  assert(f:close())
-  assert(vim.uv.fs_rename(tmp, real))
-end
+local tree = require('almalog.tree')
+local read, write = tree.read, tree.write
 
 --- opts = { dir = ジャーナルの置き場, state = 入れた文章の控え（json）, today = 関数 }
 function M.new(opts)
@@ -240,7 +225,7 @@ function M.new(opts)
     local name = opts.today()
     local lines = read(file(name))
     if not lines then
-      lines = { doc.JOURNAL, '' }
+      lines = doc.new_day(name)
     elseif not vim.tbl_contains(lines, doc.JOURNAL) then
       return nil, name .. '.md に「' .. doc.JOURNAL .. '」がありません'
     end
@@ -258,6 +243,7 @@ function M.new(opts)
     end
     vim.list_extend(lines, added)
     write(file(name), table.concat(lines, '\n') .. '\n')
+    tree.link(opts.dir, name)
     local t = log()
     for _, p in ipairs(parts) do t[#t + 1] = { file = name, lines = p } end
     save_log(t)

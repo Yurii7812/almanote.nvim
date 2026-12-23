@@ -91,12 +91,14 @@ local dir = vim.fn.tempname()
 local m = require('almalog.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
-eq(vim.fn.readfile(f), { doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
+eq(vim.fn.readfile(f), { '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
 assert(m.add_journal({ topics = { '続き' }, continue = true }))
 assert(m.add_journal({ topics = { '新しい話' } }))
-eq(vim.list_slice(vim.fn.readfile(f), 9), { '別の話', '', '続き', '', '---', '', '新しい話' })
+eq(vim.list_slice(vim.fn.readfile(f), 11), { '別の話', '', '続き', '', '---', '', '新しい話' })
 assert(m.fix_journal({ old = '樹種', new = '数珠' }))
-eq(vim.fn.readfile(f)[3], '数珠の話')
+eq(vim.fn.readfile(f)[5], '数珠の話')
+eq(vim.fn.readfile(dir .. '/2026-W52.md'), { '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
+eq(vim.fn.readfile(dir .. '/2026.md'), { '# [12月](2026-12.md)' })
 eq((m.fix_journal({ old = '話', new = 'x' })), nil) -- どれか決まらない
 eq((m.fix_journal({ old = '続き', new = '' })), nil) -- 消せない
 eq((m.fix_journal({ old = '続き', new = ('長い'):rep(20) })), nil) -- 書き足せない
@@ -104,7 +106,7 @@ eq((m.add_journal({ topics = { '# 目次' } })), nil)
 eq((m.add_journal({ topics = { 'a\n---\nb' } })), nil)
 local hand = vim.fn.readfile(f)
 hand[#hand + 1] = '手で書いた'
-hand[11] = '続きを書き換えた'
+hand[13] = '続きを書き換えた'
 vim.fn.writefile(hand, f)
 eq((m.fix_journal({ old = '手で', new = 'x' })), nil) -- 手で書いた行
 eq((m.fix_journal({ old = '続き', new = 'x' })), nil) -- 後から書き換えた行
@@ -120,7 +122,7 @@ eq((m.read_almalog({ name = 'note' })), nil)
 eq((m.read_almalog({ name = '../note' })), nil)
 eq((m.read_almalog({ name = '2026-12-01' })), nil)
 eq(m.search_almalog({ query = '本文　index' }), '2026-12-22 7行目: 本文 Index')
-eq(m.list_almalog({}), '年: なし\n月: なし\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
+eq(m.list_almalog({}), '年: 2026\n月: 2026-12\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
 vim.fn.writefile({ doc.JOURNAL, '', ('あ'):rep(15000), ('い'):rep(15000), 'う' }, dir .. '/2026-12-20.md')
 assert(m.read_almalog({ name = '2026-12-20' }):find('from = 4', 1, true))
 assert(m.read_almalog({ name = '2026-12-20', from = 4 }):find('う', 1, true))

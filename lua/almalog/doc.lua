@@ -1,4 +1,5 @@
 -- ファイルの中身の形（目次・ジャーナル・見えない目印）
+local dates = require('almalog.dates')
 local M = {}
 local api = vim.api
 
@@ -91,7 +92,8 @@ end
 function M.ensure_marks(buf, size)
   local d = M.parse(buf)
   if not d.journal then
-    put(buf, 1, 0, { M.JOURNAL, '' })
+    local at = d.lines[1]:match(PARENT) and 2 or 1
+    put(buf, at, at - 1, at == 2 and { '', M.JOURNAL, '' } or { M.JOURNAL, '' })
     d = M.parse(buf)
   end
   local maxid, last_text = 0, 0
@@ -124,10 +126,33 @@ function M.ensure_marks(buf, size)
   return true
 end
 
+local PARENT = '^%[.-%]%(%d%d%d%d[%w%-]*%.md%)$'
+
+--- 一番上に置く、親へのリンク（年には無い）
+function M.parent_line(name)
+  local p = dates.parent(name)
+  return p and ('[%s](%s.md)'):format(dates.label(p), p)
+end
+
+--- 新しい日のファイルの中身
+function M.new_day(name) return { M.parent_line(name), '', M.JOURNAL, '' } end
+
+function M.ensure_parent(buf, name)
+  local want = M.parent_line(name)
+  if not want then return end
+  local first = api.nvim_buf_get_lines(buf, 0, 1, false)[1]
+  if first == want then return end
+  if first:match(PARENT) then
+    put(buf, 1, 1, { want })
+  else
+    put(buf, 1, 0, first:match('%S') and { want, '' } or { want })
+  end
+end
+
 --- 目次の見出しが無ければ作る
 function M.ensure_toc(buf)
   local d = M.parse(buf)
-  if not d.toc then put(buf, 1, 0, { M.TOC, '' }) end
+  if not d.toc then put(buf, d.journal, d.journal - 1, { M.TOC, '' }) end
 end
 
 --- 目次の id の所に空の行を足して、その行番号を返す（番号の順に並ぶ）

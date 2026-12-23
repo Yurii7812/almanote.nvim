@@ -2,6 +2,8 @@
 local dates = require('almalog.dates')
 local doc = require('almalog.doc')
 
+local tree = require('almalog.tree')
+
 local M = {}
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace('almalog')
@@ -35,6 +37,7 @@ end
 ---------------------------------------------------------------------------
 local base = {} -- 最後にファイルと同じだった時の中身
 local after_sync = function() end
+local linked = {} -- 親のファイルと、もうつないだもの
 
 local function buf_lines(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
 
@@ -68,7 +71,12 @@ local function save(buf)
   if not vim.bo[buf].modified then return end
   fn.mkdir(M.dir, 'p')
   local ok, err = pcall(api.nvim_buf_call, buf, function() vim.cmd('silent write!') end)
-  if not ok then vim.notify('almalog: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
+  if not ok then return vim.notify('almalog: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
+  local name = name_of(buf)
+  if not linked[name] then
+    linked[name] = true
+    tree.link(M.dir, name)
+  end
 end
 
 local timer = vim.uv.new_timer()
@@ -486,9 +494,12 @@ function M.today()
   local new = fn.filereadable(path(dates.today())) == 0
   edit(path(dates.today()))
   if new and api.nvim_buf_line_count(0) == 1 and api.nvim_get_current_line() == '' then
-    api.nvim_buf_set_lines(0, 0, -1, false, { doc.JOURNAL, '', '' })
+    local lines = doc.new_day(dates.today())
+    api.nvim_buf_set_lines(0, 0, -1, false, vim.list_extend(vim.deepcopy(lines), { '' }))
     vim.bo.modified = false -- 何も書かなければ、ファイルは作らない
-    base[api.nvim_get_current_buf()] = { doc.JOURNAL, '' }
+    base[api.nvim_get_current_buf()] = lines
+  else
+    doc.ensure_parent(0, dates.today())
   end
   render(0)
   vim.cmd('normal! G')
@@ -499,10 +510,9 @@ end
 local function open(name)
   edit(path(name))
   local buf = api.nvim_get_current_buf()
-  if dates.kind(name) ~= 'day' then
-    fill(buf, name)
-    render(buf)
-  end
+  if dates.kind(name) ~= 'day' then fill(buf, name) end
+  if dates.kind(name) ~= 'day' or fn.filereadable(path(name)) == 1 then doc.ensure_parent(buf, name) end
+  render(buf)
   return buf
 end
 
@@ -848,7 +858,14 @@ function M._follow()
   else
     save(0)
     local n = hit.to:match('^(.*)%.md$')
-    if n and dates.kind(n) then open(n) else edit(vim.fs.normalize(M.dir .. '/' .. hit.to)) end
+    if n and dates.kind(n) then
+      local from = name_of(0)
+      if valid() then
+        if S.kind == 'up' and n == name_of(S.buf) then return api.nvim_set_current_win(S.right) end -- もう右に出ている
+        if S.kind == 'toc' or api.nvim_get_current_win() == S.right then close_screen(api.nvim_get_current_win()) end
+      end
+      goto_section(open(n), from)
+    else edit(vim.fs.normalize(M.dir .. '/' .. hit.to)) end
     if not valid() then plain(0) end
   end
 end
