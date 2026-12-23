@@ -58,13 +58,13 @@ end
 local COLORS = {
   dark = {
     H1 = { '#ffb454', 215, 'bold' }, H2 = { '#7dcfff', 117, 'bold' }, H3 = { '#9ece6a', 149, 'bold' },
-    Rule = { '#c792ea', 176 }, Bullet = { '#ff7a93', 204, 'bold' }, Cont = { '#7aa2f7', 111, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
+    Rule = { '#c792ea', 176 }, B1 = { '#ff7a93', 204, 'bold' }, B2 = { '#7aa2f7', 111, 'bold' }, B3 = { '#9ece6a', 149, 'bold' }, B4 = { '#ffb454', 215, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
     Quote = { '#a9b1d6', 146, 'italic' }, Code = { '#ff9e64', 209 }, Bold = { '#ffffff', 231, 'bold' },
     Dim = { '#5c6370', 241 },
   },
   light = {
     H1 = { '#a85b00', 130, 'bold' }, H2 = { '#0068a8', 25, 'bold' }, H3 = { '#3d7a14', 64, 'bold' },
-    Rule = { '#8a3fb0', 97 }, Bullet = { '#c2295a', 161, 'bold' }, Cont = { '#2f5fd0', 26, 'bold' }, Link = { '#007a6c', 30, 'underline' },
+    Rule = { '#8a3fb0', 97 }, B1 = { '#c2295a', 161, 'bold' }, B2 = { '#2f5fd0', 26, 'bold' }, B3 = { '#3d7a14', 64, 'bold' }, B4 = { '#a85b00', 130, 'bold' }, Link = { '#007a6c', 30, 'underline' },
     Quote = { '#5a6080', 60, 'italic' }, Code = { '#b04a00', 130 }, Bold = { '#000000', 16, 'bold' },
     Dim = { '#a8adb8', 248 },
   },
@@ -109,9 +109,8 @@ local function render(buf)
     elseif l:match('^%s*%-%-%-+%s*$') or l:match('^%s*%*%*%*+%s*$') then color(row, 0, #l, 'Rule')
     elseif quote then color(row, 0, #l, 'Quote')
     elseif dash then
-      -- ファイルの中身は「-」のまま、画面では ▸ と ↳（続き）で見せる
-      local top = dash == 2
-      mark(row, dash - 2, { virt_text = { { top and '▸' or '↳', top and 'AlmalogBullet' or 'AlmalogCont' } }, virt_text_pos = 'overlay', hl_mode = 'combine' })
+      local depth = math.floor((dash - 2) / #doc.INDENT) + 1
+      color(row, dash - 2, dash - 1, 'B' .. math.min(depth, doc.DEPTH))
     end
     for a, b in l:gmatch('()%*%*[^*]+%*%*()') do color(row, a - 1, b - 1, 'Bold', 105) end
     for a, b in l:gmatch('()`[^`]+`()') do color(row, a - 1, b - 1, 'Code', 106) end
@@ -286,24 +285,27 @@ function M._enter()
   api.nvim_win_set_cursor(0, { row + 1, #new })
 end
 
---- 箇条書きの行を、すぐ上の続きにする（dir = 1）、戻す（-1）。1段だけ
+--- 箇条書きの行を、一段下げる（dir = 1）、戻す（-1）。すぐ上の行より一段だけ深くできる
 function M._indent(dir)
   local row, col = unpack(api.nvim_win_get_cursor(0))
   local line = api.nvim_get_current_line()
   local _, ind = doc.bullet(line)
   if not ind then return end
+  local step = #doc.INDENT
   local new
   if dir < 0 then
-    new = line:sub(#ind + 1)
-  elseif ind == '' and row > 1 and doc.bullet(fn.getline(row - 1)) then
+    new = line:sub(math.min(step, #ind) + 1)
+  else
+    local _, above = doc.bullet(row > 1 and fn.getline(row - 1) or '')
+    if not above or #ind > #above or #ind >= step * (doc.DEPTH - 1) then return end
     new = doc.INDENT .. line
   end
-  if not new or new == line then return end
+  if new == line then return end
   api.nvim_set_current_line(new)
   api.nvim_win_set_cursor(0, { row, math.max(0, col + #new - #line) })
 end
 
---- 箇条書きの行の先頭で Backspace: 続きなら戻す。空なら行ごと消し、文字があれば上の行につなぐ
+--- 箇条書きの行の先頭で Backspace: 下がっていれば一段戻す。空なら行ごと消し、文字があれば上の行につなぐ
 function M._bs()
   local row = api.nvim_win_get_cursor(0)[1]
   local line, prev = api.nvim_get_current_line(), fn.getline(row - 1)
