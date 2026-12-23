@@ -130,7 +130,11 @@ function M.ensure_marks(buf, size)
   return true
 end
 
-local PARENT = '^%[.-%]%(%d%d%d%d[%w%-]*%.md%)$'
+--- 親へのリンクだけの行か
+local function is_parent(line)
+  local n = line:match('^%[.-%]%(([%w%-]+)%.md%)$')
+  return n ~= nil and dates.kind(n) ~= nil
+end
 
 --- 日のファイルの中身に目印を付けたら、どの行からが何番のブロックになるか。
 --- 返すのは { {lnum = 元の行, id} } と、目印を付けた後の中身
@@ -163,8 +167,9 @@ function M.head(lines)
     end
   end
   local last = yaml
-  if (lines[last + 1] or ''):match('^# %d%d%d%d') then last = last + 1 end
-  if (lines[last + 1] or ''):match(PARENT) then last = last + 1 end
+  local title = lines[last + 1] or ''
+  if title:match('^# %d%d%d%d') or title:match('^# ' .. dates.INDEX .. '%f[^%w]') then last = last + 1 end
+  if is_parent(lines[last + 1] or '') then last = last + 1 end
   return yaml, last
 end
 

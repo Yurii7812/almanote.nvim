@@ -1,4 +1,4 @@
--- 日を書いたら、親（週・月・年）のファイルも作って、互いのリンクを揃える（ほかの md アプリでも行き来できるように）
+-- 日を書いたら、親（週・月・年・index）のファイルも作って、互いのリンクを揃える（ほかの md アプリでも行き来できるように）
 local dates = require('almalog.dates')
 local doc = require('almalog.doc')
 local stamp = require('almalog.stamp')

@@ -26,7 +26,7 @@ M.config = {
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
 
--- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年）
+-- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
 local S
 local busy = false
 local write_at_end
@@ -430,7 +430,7 @@ local function below(last)
   end)
 end
 
---- 左で読む範囲。日なら今の区切り、週・月・年なら下のファイルの本文
+--- 左で読む範囲。日なら今の区切り、週・月・年・indexなら下のファイルの本文
 local function span()
   local d = doc.parse(api.nvim_win_get_buf(S.left))
   if S.kind == 'toc' then
@@ -641,7 +641,7 @@ function M._rule()
   api.nvim_win_set_cursor(0, { first + 4, 0 })
 end
 
---- Ctrl+J: その日のジャーナルの一番下で書く（週・月・年にいれば今日の）。もう一番下で書いていれば、区切り（---）を入れる
+--- Ctrl+J: その日のジャーナルの一番下で書く（週・月・年・indexにいれば今日の）。もう一番下で書いていれば、区切り（---）を入れる
 function M._bottom()
   local name = name_of(0)
   local day = name and dates.kind(name) == 'day'
@@ -905,7 +905,7 @@ local function edit(p)
   if name_of(buf) and not base[buf] then if fn.filereadable(p) == 1 then load(buf) render(buf) else base[buf] = {} end end
 end
 
---- 週・月・年のファイルに、下にあるものへのリンクを揃える
+--- 週・月・年・indexのファイルに、下にあるものへのリンクを揃える
 local function fill(buf, name)
   local seen = {}
   for f in vim.fs.dir(M.dir) do
@@ -941,7 +941,7 @@ function M.today()
   write_at_end()
 end
 
---- 名前で開く。週・月・年なら、下へのリンクを揃える
+--- 名前で開く。週・月・年・indexなら、下へのリンクを揃える
 local function open(name)
   edit(path(name))
   local buf = api.nvim_get_current_buf()
@@ -1002,7 +1002,7 @@ function M.up()
   goto_section(open(parent), name)
 end
 
---- 一番上（年）へ移動
+--- 一番上（index）へ移動
 function M.top()
   leave()
   local name = single() or dates.today()
@@ -1070,7 +1070,7 @@ function M._write_section(buf, quiet)
   if head == last and not quiet then write_bullet(name) end
 end
 
---- 週・月・年の書く画面で Tab: 書く所と左を、次（前）の日・週・月へ
+--- 週・月・年・indexの書く画面で Tab: 書く所と左を、次（前）の日・週・月へ
 function M._step_section(dir)
   local row = api.nvim_win_get_cursor(S.right)[1]
   local name = section_at(S.buf, row)
@@ -1104,7 +1104,7 @@ function M._size()
   tell_soon()
 end
 
---- 書く画面を終えて、書き始めたファイルへ戻る。週・月・年なら、書いていた日付の見出しの所に
+--- 書く画面を終えて、書き始めたファイルへ戻る。週・月・年・indexなら、書いていた日付の見出しの所に
 function M.finish()
   if not valid() then return end
   if fn.mode() == 'i' then vim.cmd('stopinsert') end
@@ -1138,7 +1138,7 @@ function M.sibling(dir)
 end
 
 ---------------------------------------------------------------------------
--- 日の行をコピーして、週・月・年に貼るとリンクになる
+-- 日の行をコピーして、週・月・年・indexに貼るとリンクになる
 ---------------------------------------------------------------------------
 local ns_yank = api.nvim_create_namespace('almalog.yank')
 local yanked

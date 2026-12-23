@@ -38,7 +38,7 @@ local function files(dir)
     local n = f:match('^(.*)%.md$')
     if n and dates.kind(n) then out[#out + 1] = n end
   end
-  table.sort(out, function(a, b) return a > b end)
+  table.sort(out, dates.newer)
   return vim.tbl_map(function(n) return { name = n, lines = tree.read(dir .. '/' .. n .. '.md') or {} } end, out)
 end
 

@@ -15,6 +15,8 @@ eq(dates.parent('2027-01-01'), '2026-W53')
 eq(dates.parent('2026-W53'), '2026-12') -- 12/27 の日曜
 eq(dates.parent('2026-W01'), '2025-12')
 eq(dates.parent('2026-12'), '2026')
+eq(dates.parent('2026'), 'index')
+eq(dates.parent('index'), nil)
 eq(dates.label('2026-W52'), 'W52（12/20〜26）')
 eq(dates.label('2026-W53'), 'W53（12/27〜1/2）')
 
@@ -109,7 +111,10 @@ eq(vim.list_slice(tree.read(f), 15), { '別の話', '', '続き', '', '---', '',
 assert(m.fix_journal({ old = '樹種', new = '数珠' }))
 eq(tree.read(f)[9], '数珠の話')
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-W52.md'), 4), { '# 2026年 W52（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
-eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '', '# [12月](2026-12.md)' })
+eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '[index](index.md)', '', '# [12月](2026-12.md)' })
+eq(vim.list_slice(vim.fn.readfile(dir .. '/index.md'), 4), { '# index', '', '# [2026年](2026.md)' })
+eq(m.read_almalog({ name = 'index' }):match('# index.*'), '# index\n\n# 2026')
+assert(m.read_almalog({ name = '2026' }):find('# 2026年\nindex\n', 1, true))
 eq((m.fix_journal({ old = '話', new = 'x' })), nil) -- どれか決まらない
 eq((m.fix_journal({ old = '続き', new = '' })), nil) -- 消せない
 eq((m.fix_journal({ old = '続き', new = ('長い'):rep(20) })), nil) -- 書き足せない
@@ -133,7 +138,7 @@ eq((m.read_almalog({ name = 'note' })), nil)
 eq((m.read_almalog({ name = '../note' })), nil)
 eq((m.read_almalog({ name = '2026-12-01' })), nil)
 eq(m.search_almalog({ query = '本文　index' }), '2026-12-22(1) 7行目: 本文 Index')
-eq(m.list_almalog({}), '年: 2026\n月: 2026-12\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
+eq(m.list_almalog({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
 vim.fn.writefile({ doc.JOURNAL, '', ('あ'):rep(15000), ('い'):rep(15000), 'う' }, dir .. '/2026-12-20.md')
 assert(m.read_almalog({ name = '2026-12-20' }):find('from = 4', 1, true))
 assert(m.read_almalog({ name = '2026-12-20', from = 4 }):find('う', 1, true))
@@ -148,6 +153,19 @@ b = buf({ '---', 'mood: x', '---', '# 2026-12-20（日） 大掃除', doc.JOURNA
 doc.ensure_head(b, '2026-12-20', '2026-12-20')
 doc.ensure_head(b, '2026-12-20', 'z')
 eq(get(b), { '---', 'created: 2026-12-20', 'mood: x', '---', '# 2026-12-20（日） 大掃除', '[W52（12/20〜26）](2026-W52.md)', doc.JOURNAL })
+-- index。前からある中身は残し、年は順に並び、二度やっても変わらない
+local xd = vim.fn.tempname()
+vim.fn.mkdir(xd, 'p')
+vim.fn.writefile({ 'メモ' }, xd .. '/index.md')
+tree.link(xd, '2027-01-03')
+tree.link(xd, '2026-12-23')
+local xi = vim.fn.readfile(xd .. '/index.md')
+eq(vim.list_slice(xi, 4), { '# index', '', 'メモ', '', '# [2026年](2026.md)', '', '# [2027年](2027.md)' })
+tree.link(xd, '2026-12-23')
+eq(vim.fn.readfile(xd .. '/index.md'), xi)
+local order = { 'index', '2026', '2026-12-23', '2027' }
+table.sort(order, dates.newer)
+eq(order, { '2027', '2026-12-23', '2026', 'index' })
 -- 添付
 local media = require('almalog.media')
 local src = vim.fn.tempname()

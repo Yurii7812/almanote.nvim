@@ -1,5 +1,7 @@
--- 日・週・月・年のファイル名と、その上下の関係
+-- 日・週・月・年・index のファイル名と、その上下の関係
 local M = {}
+
+M.INDEX = 'index' -- 一番上。年ごとの結論を並べる
 
 local function time(y, m, d) return os.time({ year = y, month = m, day = d, hour = 12 }) end
 
@@ -19,12 +21,19 @@ local function week_start(name)
   return time(d.year, d.month, d.day + 7 * (tonumber(w) - 1) - 1)
 end
 
---- 'day' | 'week' | 'month' | 'year' | nil
+--- 'day' | 'week' | 'month' | 'year' | 'index' | nil
 function M.kind(name)
   if name:match('^%d%d%d%d%-%d%d%-%d%d$') then return 'day' end
   if name:match('^%d%d%d%d%-W%d%d$') then return 'week' end
   if name:match('^%d%d%d%d%-%d%d$') then return 'month' end
   if name:match('^%d%d%d%d$') then return 'year' end
+  if name == M.INDEX then return 'index' end
+end
+
+--- 新しい順に並べる時の比べ方。index はいつも最後（年より上なので）
+function M.newer(a, b)
+  if a == M.INDEX or b == M.INDEX then return a ~= M.INDEX end
+  return a > b
 end
 
 --- 一つ上の名前。月をまたぐ週は、始まりの日曜がある月に入れる
@@ -38,6 +47,8 @@ function M.parent(name)
     return os.date('%Y-%m', week_start(name))
   elseif kind == 'month' then
     return name:sub(1, 4)
+  elseif kind == 'year' then
+    return M.INDEX
   end
 end
 
@@ -54,6 +65,7 @@ function M.title(name)
   end
   if kind == 'week' then return name:sub(1, 4) .. '年 ' .. M.label(name) end
   if kind == 'month' then return name:sub(1, 4) .. '年' .. M.label(name) end
+  if kind == 'index' then return name end
   return name .. '年'
 end
 
@@ -68,6 +80,7 @@ function M.label(name)
     local to = a.month == b.month and tostring(b.day) or (b.month .. '/' .. b.day)
     return ('%s（%d/%d〜%s）'):format(name:sub(6), a.month, a.day, to)
   end
+  if kind == 'year' then return name .. '年' end
   return name
 end
 
