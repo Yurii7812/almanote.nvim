@@ -193,4 +193,16 @@ assert(lm.add_journal({ topics = { '[[2026-12-23(1)]]' }, continue = true })) --
 eq(vim.list_slice(vim.fn.readfile(ld .. '/2026-12-23.md'), 9), { '<a id="1"></a>', '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)', '', '[2026-12-23(1)](2026-12-23.md#1)' })
 eq((lm.fix_journal({ old = '22(2)](2026-12-22', new = '21(2)](2026-12-21' })), nil)
 assert(lm.read_almalog({}):find('［2026-12-23(1)］\n前に話した紙の話\n2026-12-22(2)\n', 1, true))
+-- 画像の空き。0（今のもの）で渡しても消えず、目印の行の上には取らない
+vim.env.ALMALOG_IMAGES = '1'
+local idir = vim.fn.tempname()
+vim.fn.mkdir(idir, 'p')
+local png = io.open(idir .. '/a.png', 'wb')
+png:write('\137PNG\r\n\26\n\0\0\0\rIHDR\0\0\1\0\0\0\1\0')
+png:close()
+local il = { '![](a.png)', '', 'x', '![](a.png)', '<a id="1"></a>', 'y' }
+vim.api.nvim_buf_set_lines(0, 0, -1, false, il)
+media.reserve(0, idir, il)
+local got = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces()['almalog.images'], 0, -1, { details = true })
+eq(vim.tbl_map(function(m) return { m[2], m[4].virt_lines_above or false, #m[4].virt_lines > 0 } end, got), { { 0, false, true }, { 5, true, true } })
 print('ok')

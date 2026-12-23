@@ -147,6 +147,7 @@ end
 local LINK = '()%[([^%]]*)%]%(([^)]*)%)()'
 
 local function render(buf)
+  if buf == 0 then buf = api.nvim_get_current_buf() end -- 0 のままだと、画像の場所が別のものとして数えられる
   if not api.nvim_buf_is_valid(buf) then return end
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local function mark(row, col, opts) api.nvim_buf_set_extmark(buf, ns, row, col, opts) end

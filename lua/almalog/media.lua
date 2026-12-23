@@ -2,6 +2,7 @@
 --   ・ファイルは <置き場>/attachments/ に写す。本文には普通の md（![](…)・[名前](…)）を1行入れる
 --   ・画像は、その行のすぐ下に高さ分の空きを取り、kitty の画像の決まりで端末に直接描く
 --     （Konsole・kitty・WezTerm・Ghostty）。ほかの端末では名前だけを出す
+local doc = require('almalog.doc')
 local M = {}
 local api, fn, uv = vim.api, vim.fn, vim.uv
 local ns = api.nvim_create_namespace('almalog.images')
@@ -262,7 +263,7 @@ end
 ---------------------------------------------------------------------------
 -- 場所取りと描画
 ---------------------------------------------------------------------------
-local layout = {} -- buf → { [行] = { rows, cols, img } }
+local layout = {} -- buf → { [行] = { rows, cols, img, after } }。after は空きのすぐ下に見える行
 
 local function text_width(win)
   local i = fn.getwininfo(win)[1]
@@ -271,6 +272,7 @@ end
 
 --- 画像の行の下に、高さ分の空きを取る
 function M.reserve(buf, root, lines)
+  if buf == 0 then buf = api.nvim_get_current_buf() end
   local wins = fn.win_findbuf(buf)
   local lay = {}
   if M.supported() and #wins > 0 then
@@ -289,7 +291,10 @@ function M.reserve(buf, root, lines)
           rows = most
           cols = math.max(1, math.floor(rows * img.w / img.h / M.cell + 0.5))
         end
-        lay[i] = { rows = rows, cols = cols, img = img }
+        -- 隠れている目印の行がすぐ下にあると、Neovim が空きの高さを数え違えるので、その次の行の上に空きを取る
+        local after = i + 1
+        while lines[after] and doc.is_mark(lines[after]) do after = after + 1 end
+        lay[i] = { rows = rows, cols = cols, img = img, after = lines[after] and after or i + 1 }
       end
     end
   end
@@ -298,7 +303,8 @@ function M.reserve(buf, root, lines)
   for i, L in pairs(lay) do
     local blank = {}
     for n = 1, L.rows do blank[n] = { { '', 'Normal' } } end
-    api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { virt_lines = blank })
+    local above = L.after > i + 1
+    api.nvim_buf_set_extmark(buf, ns, (above and L.after or i) - 1, 0, { virt_lines = blank, virt_lines_above = above })
   end
   M.schedule()
 end
@@ -337,8 +343,8 @@ local function draw(force)
           local len = #(api.nvim_buf_get_lines(info.bufnr, lnum - 1, lnum, false)[1] or '')
           local pos = fn.screenpos(win, lnum, math.max(1, len))
           if pos.row > 0 then first = pos.row + 1 end
-        elseif not folded and lnum == info.topline - 1 then
-          local pos = fn.screenpos(win, lnum + 1, 1)
+        elseif not folded and lnum < info.topline and info.topline <= L.after then
+          local pos = fn.screenpos(win, L.after, 1)
           if pos.row > 0 then first = pos.row - L.rows end
         end
         if first then
@@ -416,6 +422,22 @@ function M.setup(redo)
   end })
   api.nvim_create_autocmd({ 'WinScrolled', 'BufWinEnter', 'WinEnter', 'FocusGained' }, { group = g, callback = function() M.schedule(true) end })
   api.nvim_create_autocmd({ 'CursorMoved', 'CursorMovedI', 'ModeChanged' }, { group = g, callback = function() M.schedule() end })
+  -- 長いお知らせで画面が押し上がると、端末の中で画像も一緒に動く（押し上がると v:scrollstart に印が残る）
+  api.nvim_create_autocmd('SafeState', { group = g, callback = function()
+    if vim.v.scrollstart ~= '' then
+      vim.v.scrollstart = ''
+      M.schedule(true)
+    end
+  end })
+  -- 画面が何行も書き直された時（消えていることがある）も描き直す
+  local n = 0
+  api.nvim_set_decoration_provider(api.nvim_create_namespace('almalog.images.watch'), {
+    on_start = function() n = 0 end,
+    on_win = function(_, _, buf) return layout[buf] ~= nil and next(layout[buf]) ~= nil end,
+    on_line = function() n = n + 1 end,
+    on_end = function() if n > 1 then vim.schedule(function() M.schedule(true) end) end end,
+  })
+  api.nvim_create_autocmd('BufWipeout', { group = g, callback = function(a) layout[a.buf] = nil end })
   api.nvim_create_autocmd('VimLeavePre', { group = g, callback = function()
     if next(ids) then send('\27_Ga=d,d=A,q=2\27\\') end
   end })
