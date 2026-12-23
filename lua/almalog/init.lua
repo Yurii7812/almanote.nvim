@@ -15,7 +15,7 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
@@ -25,6 +25,7 @@ M.config = {
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年）
 local S
 local busy = false
+local write_at_end
 
 local function say(msg) vim.notify('almalog: ' .. msg) end
 local function path(name) return M.dir .. '/' .. name .. '.md' end
@@ -487,8 +488,26 @@ function M._rule()
   if not table.concat(d.lines, '', d.journal + 1):match('%S') then return end -- まだ何も書いていない
   local first = row -- この行までは残す
   while first > d.journal and not d.lines[first]:match('%S') do first = first - 1 end
+  if d.lines[first] == '---' then return end -- もう区切ってある
   api.nvim_buf_set_lines(0, first, row, false, { '', '---', '', '' })
   api.nvim_win_set_cursor(0, { first + 4, 0 })
+end
+
+--- Ctrl+J: その日のジャーナルの一番下で書く（週・月・年にいれば今日の）。もう一番下で書いていれば、区切り（---）を入れる
+function M._bottom()
+  local name = name_of(0)
+  local day = name and dates.kind(name) == 'day'
+  if day and not in_toc() and fn.mode() == 'i' then
+    local row, col = unpack(api.nvim_win_get_cursor(0))
+    local rest = api.nvim_buf_get_lines(0, row - 1, -1, false)
+    rest[1] = rest[1]:sub(col + 1)
+    if not table.concat(rest):match('%S') then return M._rule() end
+  end
+  if not day then return M.today() end
+  M._leave()
+  if valid() then close_screen(in_toc() and S.left or api.nvim_get_current_win()) end
+  if not doc.parse(0).journal then return say('「' .. doc.JOURNAL .. '」がありません') end
+  write_at_end()
 end
 
 --- 添付の行を、カーソルの所に入れて、その下へ
@@ -654,6 +673,14 @@ function M.write(quiet, dir)
   api.nvim_win_call(right, function() fn.winrestview({ topline = toc }) end)
 end
 
+--- 一番下の行の、最後の字の後ろで書き始める
+write_at_end = function()
+  local n = api.nvim_buf_line_count(0)
+  local len = #fn.getline(n)
+  if fn.mode() ~= 'i' then vim.cmd('startinsert!') end
+  api.nvim_win_set_cursor(0, { n, len })
+end
+
 ---------------------------------------------------------------------------
 -- ファイルを開く
 ---------------------------------------------------------------------------
@@ -698,8 +725,7 @@ function M.today()
     doc.ensure_head(0, dates.today(), dates.today())
   end
   render(0)
-  vim.cmd('normal! G')
-  vim.cmd('startinsert!')
+  write_at_end()
 end
 
 --- 名前で開く。週・月・年なら、下へのリンクを揃える
@@ -1114,23 +1140,21 @@ function M._follow()
   end
 end
 
---- gM: 画像・PDF などを、いつものアプリで開く。カーソルの行に無ければ、画面に見えている一番近いもの
+--- gM: いつものアプリで開く。カーソルの行に画像・ファイル・リンクがあればそれを、無ければ今の md を
 function M.open_media()
   local row, col = unpack(api.nvim_win_get_cursor(0))
-  local hit, far
-  local top, bottom = fn.line('w0'), fn.line('w$')
+  local hit
   for _, l in ipairs(links()) do
-    -- 画像の行が上に隠れていても、画像の下の方が見えていることがある
-    local seen = l.lnum >= top and l.lnum <= bottom or l.lnum == top - 1 and fn.winsaveview().topfill > 0
-    if l.to:match('^attachments/') and (seen or l.lnum == row) then
-      local d = math.abs(l.lnum - row) * 10000 + math.abs(l.col - col)
-      if not far or d < far then hit, far = l, d end
-    end
+    if l.lnum == row and not l.to:match('^#') and (not hit or (col >= l.s and col < l.e)) then hit = l end
   end
-  if not hit then return say('見えている所に、画像やファイルはありません') end
-  local p = M.dir .. '/' .. hit.to
-  if fn.filereadable(p) == 0 then return say(hit.to .. ' がありません') end
-  local _, err = vim.ui.open(p)
+  save_all() -- 外のアプリで、今の中身が見えるように
+  local to = hit and hit.to or name_of(0) .. '.md'
+  if not to:match('^%a+://') then
+    to = to:gsub('#r?%d+$', '')
+    if fn.filereadable(M.dir .. '/' .. to) == 0 then return say(to .. ' がまだありません') end
+    to = M.dir .. '/' .. to
+  end
+  local _, err = vim.ui.open(to)
   if err then say(err) end
 end
 
@@ -1152,12 +1176,15 @@ local last_row = {}
 local function lift()
   if fn.mode() ~= 'i' or fn.line('w$') < fn.line('$') then return end
   local target = math.max(1, math.ceil(api.nvim_win_get_height(0) * M.config.write_at))
+  local pos = api.nvim_win_get_cursor(0)
   for _ = 1, 200 do
     local at = fn.winline()
-    if at <= target or fn.line('w0') >= fn.line('.') then return end
+    if at <= target or fn.line('w0') >= fn.line('.') then break end
     vim.cmd('normal! \5')
-    if fn.winline() >= at then return end
+    if fn.winline() >= at then break end
   end
+  -- normal! を通ると、行末にいたカーソルが1文字左へずれる
+  if not vim.deep_equal(pos, api.nvim_win_get_cursor(0)) then api.nvim_win_set_cursor(0, pos) end
 end
 
 local function moved(buf)
@@ -1216,7 +1243,8 @@ local function attach(buf)
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almalog: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almalog: 画像・ファイル・文字を貼る' })
   map('n', M.config.keys.block, M.link_block, { desc = 'almalog: ブロックへのリンク' })
-  map('n', M.config.keys.media, M.open_media, { desc = 'almalog: 画像・ファイルを開く' })
+  map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'almalog: 一番下で書く・区切り' })
+  map('n', M.config.keys.media, M.open_media, { desc = 'almalog: いつものアプリで開く' })
   map('n', M.config.keys.time, M.toggle_time, { desc = 'almalog: 時刻を出す・隠す' })
   map('n', '<BS>', M.back, { desc = 'almalog: 元の場所に戻る' })
   map('n', '<CR>', M._follow, { desc = 'almalog: リンクを開く' })
