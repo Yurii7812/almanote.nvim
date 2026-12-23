@@ -1,0 +1,56 @@
+-- 日・週・月・年のファイル名と、その上下の関係
+local M = {}
+
+local function time(y, m, d) return os.time({ year = y, month = m, day = d, hour = 12 }) end
+
+function M.today() return os.date('%Y-%m-%d') end
+
+--- その日を含む週の月曜（時刻）
+local function monday(t)
+  local d = os.date('*t', t)
+  return time(d.year, d.month, d.day - (d.wday + 5) % 7)
+end
+
+--- 週の名前（2026-W52）から月曜の時刻
+local function week_monday(name)
+  local y, w = name:match('^(%d%d%d%d)%-W(%d%d)$')
+  local d = os.date('*t', monday(time(tonumber(y), 1, 4))) -- 1/4 はいつも第1週に入る
+  return time(d.year, d.month, d.day + 7 * (tonumber(w) - 1))
+end
+
+--- 'day' | 'week' | 'month' | 'year' | nil
+function M.kind(name)
+  if name:match('^%d%d%d%d%-%d%d%-%d%d$') then return 'day' end
+  if name:match('^%d%d%d%d%-W%d%d$') then return 'week' end
+  if name:match('^%d%d%d%d%-%d%d$') then return 'month' end
+  if name:match('^%d%d%d%d$') then return 'year' end
+end
+
+--- 一つ上の名前。月をまたぐ週は、月曜がある月に入れる
+function M.parent(name)
+  local kind = M.kind(name)
+  if kind == 'day' then
+    local y, m, d = name:match('(%d+)%-(%d+)%-(%d+)')
+    return os.date('%G-W%V', time(tonumber(y), tonumber(m), tonumber(d)))
+  elseif kind == 'week' then
+    return os.date('%Y-%m', week_monday(name))
+  elseif kind == 'month' then
+    return name:sub(1, 4)
+  end
+end
+
+--- 上のファイルの見出しに出す文字
+function M.label(name)
+  local kind = M.kind(name)
+  if kind == 'day' then return name:sub(6) end
+  if kind == 'month' then return tonumber(name:sub(6)) .. '月' end
+  if kind == 'week' then
+    local a = os.date('*t', week_monday(name))
+    local b = os.date('*t', time(a.year, a.month, a.day + 6))
+    local to = a.month == b.month and tostring(b.day) or (b.month .. '/' .. b.day)
+    return ('%s（%d/%d〜%s）'):format(name:sub(6), a.month, a.day, to)
+  end
+  return name
+end
+
+return M

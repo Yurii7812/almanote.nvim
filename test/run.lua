@@ -1,0 +1,55 @@
+-- nvim -l test/run.lua
+vim.opt.runtimepath:prepend(vim.fn.getcwd())
+local dates, doc = require('almalog.dates'), require('almalog.doc')
+local function eq(a, b) assert(vim.deep_equal(a, b), ('%s ≠ %s'):format(vim.inspect(a), vim.inspect(b))) end
+
+eq(dates.parent('2026-12-23'), '2026-W52')
+eq(dates.parent('2026-W52'), '2026-12')
+eq(dates.parent('2027-01-01'), '2026-W53')
+eq(dates.parent('2026-W53'), '2026-12') -- 12/28 の月曜
+eq(dates.parent('2026-W01'), '2025-12')
+eq(dates.parent('2026-12'), '2026')
+eq(dates.label('2026-W52'), 'W52（12/21〜27）')
+eq(dates.label('2026-W53'), 'W53（12/28〜1/3）')
+
+local function buf(lines)
+  local b = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
+  return b
+end
+local function get(b) return vim.api.nvim_buf_get_lines(b, 0, -1, false) end
+
+-- 区切り。二度やっても増えず、書き足した分だけ後ろに付く
+local l = { doc.JOURNAL, '' }
+for i = 1, 65 do l[#l + 1] = 'x' .. i end
+local b = buf(l)
+doc.ensure_marks(b, 30)
+eq(#doc.parse(b).marks, 3)
+local before = get(b)
+doc.ensure_marks(b, 30)
+eq(get(b), before)
+eq({ doc.chunk(doc.parse(b), 2) }, { 35, 64, 2 })
+local more = {}
+for i = 66, 95 do more[#more + 1] = 'x' .. i end
+vim.api.nvim_buf_set_lines(b, -1, -1, false, more)
+doc.ensure_marks(b, 30)
+eq(vim.tbl_map(function(m) return m.id end, doc.parse(b).marks), { 1, 2, 3, 4 })
+
+-- 「---」のすぐ上には目印を置かない
+b = buf({ doc.JOURNAL, '', 'a', 'b', '---', 'c' })
+doc.ensure_marks(b, 2)
+eq(get(b), { doc.JOURNAL, '', '<a id="1"></a>', 'a', 'b', '---', '<a id="2"></a>', 'c' })
+
+-- 目次は番号の順に入り、書かなければ見出しごと消える
+doc.ensure_toc(b)
+doc.add_item(b, 2)
+doc.add_item(b, 1)
+eq(vim.tbl_map(function(i) return i.id end, doc.parse(b).items), { 1, 2 })
+doc.clean(b)
+eq(get(b)[1], doc.JOURNAL)
+
+-- 上のファイルの見出しは名前の順
+b = buf({ '' })
+for _, n in ipairs({ '2026-12-23', '2026-12-21', '2026-12-22', '2026-12-21' }) do doc.add_section(b, n, n:sub(6)) end
+eq(get(b), { '# [12-21](2026-12-21.md)', '', '# [12-22](2026-12-22.md)', '', '# [12-23](2026-12-23.md)' })
+print('ok')

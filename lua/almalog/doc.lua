@@ -1,0 +1,159 @@
+-- ファイルの中身の形（目次・ジャーナル・見えない目印）
+local M = {}
+local api = vim.api
+
+M.TOC = '# 目次'
+M.JOURNAL = '# ジャーナル'
+
+local ITEM = '^%- %[(%d+)%]%(#%d+%) ?' -- 目次の行の、隠しておくリンクの部分
+
+local function lines_of(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
+local function put(buf, first, last, new) api.nvim_buf_set_lines(buf, first - 1, last, false, new) end
+
+--- 目次の行なら、番号と、リンク部分の長さ
+function M.item(line)
+  local _, e, id = line:find(ITEM)
+  if e then return tonumber(id), e end
+end
+
+function M.prefix(id) return ('- [%d](#%d) '):format(id, id) end
+
+function M.mark_id(line) return tonumber(line:match('<a id="(%d+)"></a>')) end
+function M.is_mark(line) return line:match('^<a id="%d+"></a>$') ~= nil end
+
+--- { lines, toc = 目次の見出しの行, journal = ジャーナルの見出しの行, items = {{lnum,id,empty}}, marks = {{lnum,id}} }
+function M.parse(buf)
+  local d = { lines = lines_of(buf), items = {}, marks = {} }
+  for i, l in ipairs(d.lines) do
+    if l == M.JOURNAL then d.journal = i break end
+    if l == M.TOC and not d.toc then d.toc = i end
+  end
+  for i = (d.toc or #d.lines) + 1, (d.journal or #d.lines + 1) - 1 do
+    local id, len = M.item(d.lines[i])
+    if id then d.items[#d.items + 1] = { lnum = i, id = id, empty = not d.lines[i]:sub(len + 1):match('%S') } end
+  end
+  for i = (d.journal or #d.lines) + 1, #d.lines do
+    local id = M.mark_id(d.lines[i])
+    if id then d.marks[#d.marks + 1] = { lnum = i, id = id } end
+  end
+  return d
+end
+
+--- 目印の区切り n 番目の、最初と最後の行（最後の空行は除く）
+function M.chunk(d, id)
+  for i, m in ipairs(d.marks) do
+    if m.id == id then
+      local first = M.is_mark(d.lines[m.lnum]) and m.lnum + 1 or m.lnum
+      local last = d.marks[i + 1] and d.marks[i + 1].lnum - 1 or #d.lines
+      while last > first and not d.lines[last]:match('%S') do last = last - 1 end
+      return first, last, i
+    end
+  end
+end
+
+--- ジャーナルに、size 行ごとの目印を入れる。一度入れた目印は動かさず、最後の目印より後ろにだけ足す
+function M.ensure_marks(buf, size)
+  local d = M.parse(buf)
+  if not d.journal then
+    put(buf, 1, 0, { M.JOURNAL, '' })
+    d = M.parse(buf)
+  end
+  local maxid, last_text = 0, 0
+  for _, t in ipairs({ d.items, d.marks }) do
+    for _, x in ipairs(t) do maxid = math.max(maxid, x.id) end
+  end
+  for i = #d.lines, d.journal + 1, -1 do
+    if d.lines[i]:match('%S') and not M.is_mark(d.lines[i]) then last_text = i break end
+  end
+  if last_text == 0 then return false end
+  local at = {}
+  local pos
+  if #d.marks > 0 then
+    local l = d.marks[#d.marks].lnum
+    pos = (M.is_mark(d.lines[l]) and l + 1 or l) + size
+  else
+    pos = d.journal + 1
+    while not d.lines[pos]:match('%S') do pos = pos + 1 end
+  end
+  while pos <= last_text do
+    -- 「---」のすぐ上に目印を置くと、md では見出しの印になってしまうので避ける
+    while pos <= last_text and d.lines[pos]:match('^%s*[-=]+%s*$') and pos > d.journal + 1 do pos = pos + 1 end
+    if pos > last_text then break end
+    at[#at + 1] = pos
+    pos = pos + size
+  end
+  for i = #at, 1, -1 do
+    put(buf, at[i], at[i] - 1, { ('<a id="%d"></a>'):format(maxid + i) })
+  end
+  return true
+end
+
+--- 目次の見出しが無ければ作る
+function M.ensure_toc(buf)
+  local d = M.parse(buf)
+  if not d.toc then put(buf, 1, 0, { M.TOC, '' }) end
+end
+
+--- 目次の id の所に空の行を足して、その行番号を返す（番号の順に並ぶ）
+function M.add_item(buf, id)
+  local d = M.parse(buf)
+  local after = d.toc
+  for _, it in ipairs(d.items) do
+    if it.id <= id then after = it.lnum end
+  end
+  put(buf, after + 1, after, { M.prefix(id) })
+  return after + 1
+end
+
+--- 書かなかった行を片付ける。目次が空なら見出しごと消す
+function M.clean(buf)
+  local d = M.parse(buf)
+  if d.journal then
+    for i = #d.items, 1, -1 do
+      if d.items[i].empty then put(buf, d.items[i].lnum, d.items[i].lnum, {}) end
+    end
+    d = M.parse(buf)
+    if d.toc then
+      local any = false
+      for i = d.toc + 1, d.journal - 1 do any = any or d.lines[i]:match('%S') end
+      if not any then put(buf, d.toc, d.journal - 1, {}) end
+    end
+  else
+    for i = #d.lines, 1, -1 do
+      if d.lines[i]:match('^%-%s*$') then put(buf, i, i, {}) end
+    end
+  end
+end
+
+--- 上のファイルに、下のファイルへのリンクの見出しを足す（もうあれば何もしない。名前の順に並べる）
+function M.add_section(buf, name, label)
+  local lines = lines_of(buf)
+  local before
+  for i, l in ipairs(lines) do
+    local t = l:match('^# %[.-%]%(([^)]+)%.md%)')
+    if t == name then return end
+    if t and t > name and not before then before = i end
+  end
+  local head = ('# [%s](%s.md)'):format(label, name)
+  if before then
+    put(buf, before, before - 1, { head, '' })
+  else
+    while #lines > 0 and not lines[#lines]:match('%S') do lines[#lines] = nil end
+    if #lines > 0 then lines[#lines + 1] = '' end
+    lines[#lines + 1] = head
+    put(buf, 1, -1 + 1 + api.nvim_buf_line_count(buf), lines)
+  end
+end
+
+--- 見出しの行と、その中で最後に書いてある行
+function M.section(buf, name)
+  local lines, head, last = lines_of(buf), nil, nil
+  for i, l in ipairs(lines) do
+    if head and l:match('^# ') then break end
+    if l:match('^# %[.-%]%(([^)]+)%.md%)') == name then head, last = i, i end
+    if head and l:match('%S') then last = i end
+  end
+  return head, last
+end
+
+return M

@@ -1,0 +1,591 @@
+-- almalog: 書く → 目次 → 週 → 月
+local dates = require('almalog.dates')
+local doc = require('almalog.doc')
+
+local M = {}
+local api, fn = vim.api, vim.fn
+local ns = api.nvim_create_namespace('almalog')
+local ns_dim = api.nvim_create_namespace('almalog.dim')
+
+M.config = {
+  dir = '~/almalog',
+  lines = 30, -- 何行ごとに区切るか
+  keys = { today = '<Space>j', toc = '<Space>m', up = '<Space>u', search = '<Space>s' },
+  ime = true, -- ノーマルモードに戻ったら日本語入力を切る
+}
+
+-- 2画面の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下｜上）
+local S
+local busy = false
+
+local function say(msg) vim.notify('almalog: ' .. msg) end
+local function path(name) return M.dir .. '/' .. name .. '.md' end
+
+--- このファイルの名前（2026-12-23 など）。almalog のファイルでなければ nil
+local function name_of(buf)
+  local p = vim.fs.normalize(api.nvim_buf_get_name(buf))
+  if vim.fs.dirname(p) ~= M.dir then return end
+  local n = vim.fs.basename(p):match('^(.*)%.md$')
+  return n and dates.kind(n) and n or nil
+end
+
+---------------------------------------------------------------------------
+-- 保存（自動）
+---------------------------------------------------------------------------
+local function save(buf)
+  if not (api.nvim_buf_is_valid(buf) and vim.bo[buf].modified and name_of(buf)) then return end
+  fn.mkdir(M.dir, 'p')
+  local ok, err = pcall(api.nvim_buf_call, buf, function() vim.cmd('silent write') end)
+  if not ok then vim.notify('almalog: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
+end
+
+local timer = vim.uv.new_timer()
+local function save_soon(buf)
+  timer:stop()
+  timer:start(1000, 0, vim.schedule_wrap(function() save(buf) end))
+end
+
+local function save_all()
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_is_loaded(b) then save(b) end
+  end
+end
+
+---------------------------------------------------------------------------
+-- 見た目
+---------------------------------------------------------------------------
+local LINK = '()%[([^%]]*)%]%(([^)]*)%)()'
+
+local function render(buf)
+  if not api.nvim_buf_is_valid(buf) then return end
+  api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  local function mark(row, col, opts) api.nvim_buf_set_extmark(buf, ns, row, col, opts) end
+  for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    local row = i - 1
+    if doc.is_mark(l) then
+      mark(row, 0, { conceal_lines = '' })
+    else
+      local a, b = l:find('<a id="%d+"></a>')
+      if a then mark(row, a - 1, { end_col = b, conceal = '' }) end
+      local id, len = doc.item(l)
+      if id then mark(row, 2, { end_col = len, conceal = '' }) end
+      for s, text, _, e in l:gmatch(LINK) do
+        if not (id and s <= len) then
+          mark(row, s - 1, { end_col = s, conceal = '' })
+          mark(row, s, { end_col = s + #text, hl_group = 'AlmalogLink' })
+          mark(row, s + #text, { end_col = e - 1, conceal = '' })
+        end
+      end
+    end
+    if l:match('^#+ ') then mark(row, 0, { end_col = #l, hl_group = 'AlmalogHeading', priority = 100 }) end
+  end
+end
+
+--- 1画面の時の、窓の設定
+local function plain(win)
+  local o = vim.wo[win][0]
+  o.wrap, o.linebreak, o.breakindent = true, false, true
+  o.conceallevel, o.concealcursor = 2, 'nc'
+  o.foldenable, o.spell, o.list = false, false, false
+end
+
+--- 右の目次では、ジャーナルの所を畳んで見えなくする
+local function fold_journal()
+  local d = doc.parse(S.buf)
+  if not d.journal then return end
+  api.nvim_win_call(S.right, function()
+    if fn.foldclosed(d.journal) == d.journal and fn.foldclosedend(d.journal) == #d.lines then return end
+    local view = fn.winsaveview()
+    vim.cmd('silent! normal! zE')
+    vim.cmd(('%d,%dfold'):format(d.journal, #d.lines))
+    fn.winrestview(view)
+  end)
+end
+
+---------------------------------------------------------------------------
+-- 2画面
+---------------------------------------------------------------------------
+local function valid() return S and api.nvim_win_is_valid(S.left) and api.nvim_win_is_valid(S.right) end
+local function in_toc() return valid() and S.kind == 'toc' and api.nvim_get_current_win() == S.right end
+
+--- 2画面を終える。keep の窓だけを残す
+local function close_screen(keep)
+  if not S then return end
+  local s = S
+  S, busy = nil, true
+  for _, w in ipairs({ s.left, s.right }) do
+    if api.nvim_win_is_valid(w) then
+      local b = api.nvim_win_get_buf(w)
+      if name_of(b) then
+        doc.clean(b)
+        api.nvim_buf_clear_namespace(b, ns_dim, 0, -1)
+        render(b)
+        save(b)
+      end
+    end
+  end
+  keep = keep or s.left
+  for _, w in ipairs({ s.left, s.right }) do
+    if w ~= keep and api.nvim_win_is_valid(w) and #api.nvim_tabpage_list_wins(0) > 1 then api.nvim_win_close(w, true) end
+  end
+  if api.nvim_win_is_valid(keep) then
+    api.nvim_set_current_win(keep)
+    plain(keep)
+  end
+  busy = false
+end
+
+--- 左に id の区切りを出して、そこ以外を薄くする
+local function show_chunk(id)
+  local d = doc.parse(S.buf)
+  local first, last = doc.chunk(d, id)
+  S.id = id
+  if not first then return end
+  api.nvim_win_call(S.left, function()
+    fn.winrestview({ topline = math.max(d.journal, first - 3), lnum = first, col = 0, leftcol = 0, skipcol = 0 })
+  end)
+  api.nvim_buf_clear_namespace(S.buf, ns_dim, 0, -1)
+  local function dim(a, b)
+    if b >= a then
+      api.nvim_buf_set_extmark(S.buf, ns_dim, a - 1, 0, { end_row = b, end_col = 0, hl_group = 'AlmalogDim', priority = 200, strict = false })
+    end
+  end
+  dim(d.journal, first - 1)
+  dim(last + 1, #d.lines)
+end
+
+--- 目次に id の行を用意して、そこで書き始める
+local function write_item(id)
+  local lnum = doc.add_item(S.buf, id)
+  render(S.buf)
+  fold_journal()
+  api.nvim_win_set_cursor(S.right, { lnum, 0 })
+  show_chunk(id)
+  vim.cmd('startinsert!')
+  api.nvim_win_set_cursor(S.right, { lnum, #doc.prefix(id) })
+end
+
+--- Tab / Shift+Tab: 左を次（前）の区切りへ
+function M._step(dir)
+  doc.ensure_marks(S.buf, M.config.lines)
+  local d = doc.parse(S.buf)
+  local _, last, i = doc.chunk(d, S.id)
+  if dir > 0 and last then
+    -- 区切りが画面に入りきっていなければ、先に続きを見せる
+    local moved = api.nvim_win_call(S.left, function()
+      local bottom, top = fn.line('w$'), fn.line('w0')
+      if bottom >= last or bottom <= top then return false end
+      fn.winrestview({ topline = bottom, lnum = bottom })
+      return true
+    end)
+    if moved then return end
+  end
+  local to = d.marks[(i or 0) + dir]
+  if not to then return say(dir > 0 and 'ここが最後です' or 'ここが最初です') end
+  local row = api.nvim_win_get_cursor(S.right)[1]
+  local id, len = doc.item(d.lines[row])
+  if id and not d.lines[row]:sub(len + 1):match('%S') then api.nvim_buf_set_lines(S.buf, row - 1, row, false, {}) end
+  write_item(to.id)
+end
+
+--- 目次で Enter: 同じ区切りの行をもう一つ
+function M._enter()
+  local row, col = unpack(api.nvim_win_get_cursor(0))
+  local line = api.nvim_get_current_line()
+  local id, len = doc.item(line)
+  if id and not line:sub(len + 1):match('%S') then return end
+  id = id or S.id
+  api.nvim_buf_set_lines(0, row - 1, row, false, { line:sub(1, col), doc.prefix(id) .. line:sub(col + 1) })
+  api.nvim_win_set_cursor(0, { row + 1, #doc.prefix(id) })
+end
+
+--- 目次の行の先頭で Backspace: 空なら行ごと消し、文字があれば上の行につなぐ
+function M._bs()
+  local row = api.nvim_win_get_cursor(0)[1]
+  local line, prev = api.nvim_get_current_line(), fn.getline(row - 1)
+  local _, len = doc.item(line)
+  if not doc.item(prev) then return end
+  api.nvim_buf_set_lines(0, row - 2, row, false, { prev .. line:sub(len + 1) })
+  api.nvim_win_set_cursor(0, { row - 1, #prev })
+end
+
+--- 本文で、隠れた目印のすぐ下の行頭で Backspace: 目印を残して上の行につなぐ
+function M._bs_mark()
+  local row = api.nvim_win_get_cursor(0)[1]
+  local l = api.nvim_buf_get_lines(0, row - 3, row, false)
+  if #l < 3 or l[1] == doc.JOURNAL then return end
+  api.nvim_buf_set_lines(0, row - 3, row, false, { l[1] .. l[3], l[2] })
+  api.nvim_win_set_cursor(0, { row - 2, #l[1] })
+end
+
+--- o / O（目次の中）
+function M._open(above)
+  local row = api.nvim_win_get_cursor(0)[1]
+  local id = doc.item(api.nvim_get_current_line()) or S.id
+  local at = (above and doc.item(api.nvim_get_current_line())) and row - 1 or row
+  api.nvim_buf_set_lines(0, at, at, false, { doc.prefix(id) })
+  api.nvim_win_set_cursor(0, { at + 1, 0 })
+  vim.cmd('startinsert!')
+end
+
+--- cc / S（目次の中）: 隠れたリンクは残して書き直す
+function M._change()
+  local id = doc.item(api.nvim_get_current_line())
+  fn.setreg('"', api.nvim_get_current_line():gsub('^%- %[%d+%]%(#%d+%) ?', ''), 'l')
+  api.nvim_set_current_line(doc.prefix(id))
+  vim.cmd('startinsert!')
+end
+
+function M.toc()
+  if valid() then return close_screen() end
+  S = nil
+  local buf = api.nvim_get_current_buf()
+  local name = name_of(buf)
+  if not name or dates.kind(name) ~= 'day' then return say('目次は、日のファイルで使います') end
+  if not doc.ensure_marks(buf, M.config.lines) then return say('ジャーナルにまだ何も書いてありません') end
+  doc.ensure_toc(buf)
+  busy = true
+  vim.cmd('silent! only')
+  local left = api.nvim_get_current_win()
+  vim.cmd('rightbelow vsplit')
+  local right = api.nvim_get_current_win()
+  plain(left)
+  plain(right)
+  S = { kind = 'toc', left = left, right = right, buf = buf }
+  local o = vim.wo[right][0]
+  o.foldmethod, o.foldenable, o.foldtext = 'manual', true, '""'
+  o.concealcursor = 'nvic'
+  o.fillchars, o.number, o.relativenumber = 'fold: ', false, false
+  vim.wo[left][0].scrolloff, o.scrolloff = 0, 0
+  render(buf)
+  fold_journal()
+  busy = false
+  -- 続きから。全部終わっていれば、読み返せるように最初の行へ
+  local d = doc.parse(buf)
+  local done = 0
+  for _, it in ipairs(d.items) do
+    local _, _, i = doc.chunk(d, it.id)
+    done = math.max(done, i or 0)
+  end
+  if d.marks[done + 1] then
+    write_item(d.marks[done + 1].id)
+  else
+    api.nvim_win_set_cursor(right, { d.items[1].lnum, 0 })
+    show_chunk(d.items[1].id)
+  end
+  api.nvim_win_call(right, function() fn.winrestview({ topline = 1 }) end)
+end
+
+---------------------------------------------------------------------------
+-- ファイルを開く
+---------------------------------------------------------------------------
+local function edit(p) vim.cmd('keepalt edit ' .. fn.fnameescape(p)) end
+
+--- 週・月・年のファイルに、下にあるものへのリンクを揃える
+local function fill(buf, name)
+  local seen = {}
+  for f in vim.fs.dir(M.dir) do
+    local n = f:match('^(.*)%.md$')
+    while n and dates.kind(n) do
+      local p = dates.parent(n)
+      if p == name then seen[n] = true end
+      n = p
+    end
+  end
+  for n in vim.spairs(seen) do doc.add_section(buf, n, dates.label(n)) end
+end
+
+function M.today()
+  close_screen()
+  save_all()
+  local new = fn.filereadable(path(dates.today())) == 0
+  edit(path(dates.today()))
+  if new and api.nvim_buf_line_count(0) == 1 and api.nvim_get_current_line() == '' then
+    api.nvim_buf_set_lines(0, 0, -1, false, { doc.JOURNAL, '', '' })
+    vim.bo.modified = false -- 何も書かなければ、ファイルは作らない
+  end
+  render(0)
+  vim.cmd('normal! G')
+  vim.cmd('startinsert!')
+end
+
+--- 上へ: 右（1画面なら今のファイル）を左に置いて、一つ上のファイルを右に開く
+function M.up()
+  if valid() then close_screen(S.right) end
+  S = nil
+  local buf = api.nvim_get_current_buf()
+  local name = name_of(buf)
+  if not name then return say('almalog のファイルで使います') end
+  local parent = dates.parent(name)
+  if not parent then return say('ここが一番上です') end
+  if dates.kind(name) == 'day' and vim.bo[buf].modified == false and fn.filereadable(path(name)) == 0 then
+    return say('まだ何も書いてありません')
+  end
+  save(buf)
+  busy = true
+  vim.cmd('silent! only')
+  local left = api.nvim_get_current_win()
+  if dates.kind(name) == 'day' then vim.cmd('normal! gg') end
+  vim.cmd('rightbelow vsplit')
+  local right = api.nvim_get_current_win()
+  edit(path(parent))
+  local up = api.nvim_get_current_buf()
+  fill(up, parent)
+  render(up)
+  plain(left)
+  plain(right)
+  S = { kind = 'up', left = left, right = right, buf = up }
+  busy = false
+  local head, last = doc.section(up, name)
+  if last == head then
+    api.nvim_buf_set_lines(up, head, head, false, { '- ' })
+    api.nvim_win_set_cursor(right, { head + 1, 0 })
+    vim.cmd('startinsert!')
+  else
+    api.nvim_win_set_cursor(right, { last, 0 })
+  end
+end
+
+function M.search()
+  vim.ui.input({ prompt = '検索: ' }, function(q)
+    if not q or q == '' then return end
+    close_screen()
+    save_all()
+    local out = {}
+    local files = {}
+    for f in vim.fs.dir(M.dir) do
+      local n = f:match('^(.*)%.md$')
+      if n and dates.kind(n) then files[#files + 1] = n end
+    end
+    table.sort(files, function(a, b) return a > b end) -- 新しい順
+    for _, n in ipairs(files) do
+      for i, l in ipairs(fn.readfile(path(n))) do
+        local c = l:lower():find(q:lower(), 1, true)
+        if c and not doc.is_mark(l) then
+          local text = l:gsub('^%- %[%d+%]%(#%d+%) ?', '- ')
+          out[#out + 1] = { filename = path(n), lnum = i, col = c, text = text }
+        end
+      end
+    end
+    if #out == 0 then return say('「' .. q .. '」は見つかりませんでした') end
+    fn.setqflist({}, ' ', { title = '検索: ' .. q, items = out, quickfixtextfunc = "v:lua.require'almalog'._qf" })
+    vim.cmd('botright copen')
+  end)
+end
+
+function M._qf(info)
+  local r = {}
+  local items = fn.getqflist({ id = info.id, items = 1 }).items
+  for i = info.start_idx, info.end_idx do
+    r[#r + 1] = fn.fnamemodify(fn.bufname(items[i].bufnr), ':t:r') .. '  ' .. items[i].text
+  end
+  return r
+end
+
+---------------------------------------------------------------------------
+-- リンク
+---------------------------------------------------------------------------
+--- このファイルのリンク { lnum, col（カーソルを置く所）, to, s, e }
+local function links()
+  local out = {}
+  local lines = api.nvim_buf_get_lines(0, 0, -1, false)
+  for i, l in ipairs(lines) do
+    if in_toc() and l == doc.JOURNAL then break end
+    local id, len = doc.item(l)
+    for s, _, to, e in l:gmatch(LINK) do
+      if id and s <= len then
+        out[#out + 1] = { lnum = i, col = math.min(len, #l - 1), to = to, s = 0, e = #l + 1 }
+      else
+        out[#out + 1] = { lnum = i, col = s, to = to, s = s - 1, e = e - 1 }
+      end
+    end
+  end
+  return out
+end
+
+function M._link(dir)
+  local row, col = unpack(api.nvim_win_get_cursor(0))
+  local all = links()
+  if #all == 0 then return end
+  local hit
+  if dir > 0 then
+    for _, l in ipairs(all) do
+      if l.lnum > row or (l.lnum == row and l.col > col) then hit = l break end
+    end
+  else
+    for i = #all, 1, -1 do
+      local l = all[i]
+      if l.lnum < row or (l.lnum == row and l.col < col) then hit = l break end
+    end
+    -- 目次の行では、行の途中にいても一つ前の行へ
+    if hit and hit.lnum == row and hit.s == 0 then
+      for i = #all, 1, -1 do if all[i].lnum < row then hit = all[i] break end end
+    end
+  end
+  hit = hit or (dir > 0 and all[1] or all[#all])
+  vim.cmd("normal! m'")
+  api.nvim_win_set_cursor(0, { hit.lnum, hit.col })
+end
+
+--- Enter: リンクを開く
+function M._follow()
+  local row, col = unpack(api.nvim_win_get_cursor(0))
+  local hit
+  for _, l in ipairs(links()) do
+    if l.lnum == row and col >= l.s and col < l.e then hit = l break end
+  end
+  if not hit then
+    -- 左で本文を見ていたら、目次に戻る
+    local d = doc.parse(0)
+    if valid() and S.kind == 'up' and api.nvim_get_current_win() == S.left and d.journal and row >= d.journal and S.back then
+      api.nvim_win_set_cursor(0, { math.min(S.back, #d.lines), 0 })
+      S.back = nil
+    else
+      vim.cmd('normal! +')
+    end
+    return
+  end
+  vim.cmd("normal! m'")
+  local id = tonumber(hit.to:match('^#(%d+)$'))
+  if id then
+    local d = doc.parse(0)
+    local first = doc.chunk(d, id)
+    if not first then return say('本文のその場所が見つかりません') end
+    if in_toc() then api.nvim_set_current_win(S.left) end
+    if valid() then S.back = row end
+    api.nvim_win_set_cursor(0, { first, 0 })
+    vim.cmd('normal! zt')
+  elseif hit.to:match('^%a+://') then
+    vim.ui.open(hit.to)
+  else
+    save(0)
+    edit(vim.fs.normalize(M.dir .. '/' .. hit.to))
+  end
+end
+
+---------------------------------------------------------------------------
+-- カーソル
+---------------------------------------------------------------------------
+local last_row = {}
+
+local function moved(buf)
+  if busy then return end
+  local win = api.nvim_get_current_win()
+  local row, col = unpack(api.nvim_win_get_cursor(win))
+  local line = api.nvim_get_current_line()
+  if doc.is_mark(line) then
+    -- 隠れている目印の行には止まらない
+    local up = row < (last_row[win] or 0) and row > 1
+    row = (up or row == api.nvim_buf_line_count(buf)) and row - 1 or row + 1
+    api.nvim_win_set_cursor(win, { row, col })
+  elseif in_toc() then
+    local d = doc.parse(buf)
+    if d.journal and row >= d.journal then
+      local it = d.items[#d.items]
+      row = it and it.lnum or d.toc
+      api.nvim_win_set_cursor(win, { row, col })
+      line = d.lines[row]
+    end
+    local id, len = doc.item(line)
+    if id then
+      if col < len then pcall(api.nvim_win_set_cursor, win, { row, len }) end
+      if id ~= S.id then show_chunk(id) end
+    end
+  end
+  last_row[win] = row
+end
+
+---------------------------------------------------------------------------
+-- 用意
+---------------------------------------------------------------------------
+local function attach(buf)
+  if vim.b[buf].almalog or not name_of(buf) then return end
+  vim.b[buf].almalog = true
+  local day = dates.kind(name_of(buf)) == 'day'
+  local function map(mode, lhs, rhs, opts)
+    vim.keymap.set(mode, lhs, rhs, vim.tbl_extend('force', { buffer = buf, silent = true }, opts or {}))
+  end
+  local function act(name, arg) return ("<Cmd>lua require'almalog'.%s(%s)<CR>"):format(name, arg or '') end
+  local function expr(mode, lhs, f) map(mode, lhs, function() return f() or lhs end, { expr = true }) end
+
+  map('n', M.config.keys.toc, M.toc, { desc = 'almalog: 目次' })
+  map('n', M.config.keys.up, M.up, { desc = 'almalog: 上へ' })
+  map('n', '<Tab>', function() M._link(1) end, { desc = 'almalog: 次のリンク' })
+  map('n', '<S-Tab>', function() M._link(-1) end, { desc = 'almalog: 前のリンク' })
+  map('n', '<CR>', M._follow, { desc = 'almalog: リンクを開く' })
+  if day then
+    expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
+    expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)
+    expr('i', '<CR>', function() return in_toc() and act('_enter') end)
+    expr('i', '<BS>', function()
+      local row, col = unpack(api.nvim_win_get_cursor(0))
+      if in_toc() then
+        local _, len = doc.item(api.nvim_get_current_line())
+        if len and col <= len then return act('_bs') end
+      elseif col == 0 and row > 1 and doc.is_mark(fn.getline(row - 1)) then
+        return act('_bs_mark')
+      end
+    end)
+    expr('n', 'o', function() return in_toc() and act('_open') end)
+    expr('n', 'O', function() return in_toc() and act('_open', 'true') end)
+    for _, k in ipairs({ 'cc', 'S' }) do
+      expr('n', k, function() return in_toc() and doc.item(api.nvim_get_current_line()) and act('_change') end)
+    end
+  else
+    -- 週・月では、箇条書きの続きを Enter で
+    vim.bo[buf].comments = 'b:-'
+    vim.bo[buf].formatoptions = 'roqj'
+  end
+
+  local g = api.nvim_create_augroup('almalog.buf' .. buf, { clear = true })
+  local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, buffer = buf, callback = cb }) end
+  au({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, function()
+    render(buf)
+    if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() end
+    save_soon(buf)
+  end)
+  au({ 'CursorMoved', 'CursorMovedI' }, function() moved(buf) end)
+  au('InsertEnter', function() vim.schedule(function() if api.nvim_get_current_buf() == buf then moved(buf) end end) end)
+  au({ 'InsertLeave', 'BufLeave' }, function() if not busy then save(buf) end end)
+  au('BufWinEnter', function() if not valid() then plain(0) end end)
+  render(buf)
+  plain(0)
+end
+
+local function ime_off()
+  if vim.env.ALMALOG_NO_IME then return end
+  for _, c in ipairs({ { 'fcitx5-remote', '-c' }, { 'fcitx-remote', '-c' }, { 'ibus', 'engine', 'xkb:us::eng' }, { 'im-select', 'com.apple.keylayout.ABC' } }) do
+    if fn.executable(c[1]) == 1 then return pcall(vim.system, c, {}, function() end) end
+  end
+end
+
+function M.setup(opts)
+  if fn.has('nvim-0.11') == 0 then return vim.notify('almalog: Neovim 0.11 以上が必要です', vim.log.levels.ERROR) end
+  M.config = vim.tbl_deep_extend('force', M.config, opts or {})
+  M.dir = vim.fs.normalize(fn.fnamemodify(fn.expand(vim.env.ALMALOG_DIR or M.config.dir), ':p')):gsub('/$', '')
+  api.nvim_set_hl(0, 'AlmalogDim', { link = 'NonText', default = true })
+  api.nvim_set_hl(0, 'AlmalogLink', { link = 'Underlined', default = true })
+  api.nvim_set_hl(0, 'AlmalogHeading', { link = 'Title', default = true })
+
+  local g = api.nvim_create_augroup('almalog', { clear = true })
+  local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end
+  au({ 'BufReadPost', 'BufNewFile' }, function(a) attach(a.buf) end)
+  au('BufReadPost', function(a) if name_of(a.buf) then render(a.buf) end end)
+  au('FocusLost', save_all)
+  au('FocusGained', function() vim.cmd('silent! checktime') end)
+  au('ExitPre', function() if valid() then for _, w in ipairs({ S.left, S.right }) do doc.clean(api.nvim_win_get_buf(w)) end end save_all() end)
+  au('WinClosed', function(a)
+    if busy or not S then return end
+    local w = tonumber(a.match)
+    if w ~= S.left and w ~= S.right then return end
+    local keep = w == S.left and S.right or S.left
+    vim.schedule(function() if S then close_screen(keep) end end)
+  end)
+  if M.config.ime then au('InsertLeave', function(a) if name_of(a.buf) then ime_off() end end) end
+
+  vim.keymap.set('n', M.config.keys.today, M.today, { desc = 'almalog: 今日' })
+  vim.keymap.set('n', M.config.keys.search, M.search, { desc = 'almalog: 検索' })
+  api.nvim_create_user_command('Almalog', M.today, {})
+end
+
+return M
