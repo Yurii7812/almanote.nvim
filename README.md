@@ -43,6 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh |
 |---|---|
 | `gm` | 書く画面を開く。もう一度押すと閉じる |
 | `Tab` / `Shift+Tab`（書く画面の右で） | 次／前へ進む。日は30行ずつ、週は1日ずつ、月は1週ずつ、年は1か月ずつ。左が長ければ先に続きを見せ、端まで来たら次の日・週・月のファイルへ |
+| `Ctrl+L` | ジャーナルに区切り（`---`）を入れて、その下から続ける |
 | 行の頭で `Space` | 一段下げて、すぐ上の行の続きにする（4段まで。段ごとに色が変わる） |
 | 行の頭で `Backspace` | 一段戻す |
 | `>>` / `<<` | 一段下げる／戻す（ノーマルモード） |
@@ -76,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh |
 return {
   dir = '~/almalog',
   lines = 30,
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
 }
 ```
 

@@ -10,7 +10,7 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
 
@@ -323,6 +323,17 @@ function M._bs_mark()
   if #l < 3 or l[1] == doc.JOURNAL or doc.is_mark(l[1]) then return end
   api.nvim_buf_set_lines(0, row - 3, row, false, { l[1] .. l[3], l[2] })
   api.nvim_win_set_cursor(0, { row - 2, #l[1] })
+end
+
+--- ジャーナルに区切り（---）を入れて、その下へ。すぐ上が文だと md では見出しになるので、空行を挟む
+function M._rule()
+  local row = api.nvim_win_get_cursor(0)[1]
+  local d = doc.parse(0)
+  if in_toc() or not d.journal or row < d.journal then return say('区切りは、ジャーナルの中で使います') end
+  local first = row -- この行までは残す
+  while first > d.journal and not d.lines[first]:match('%S') do first = first - 1 end
+  api.nvim_buf_set_lines(0, first, row, false, { '', '---', '', '' })
+  api.nvim_win_set_cursor(0, { first + 4, 0 })
 end
 
 --- o / O（目次の中）
@@ -859,6 +870,7 @@ local function attach(buf)
   expr('n', '>>', function() return bullet() and act('_indent', '1') end)
   expr('n', '<lt><lt>', function() return bullet() and act('_indent', '-1') end)
   if day then
+    map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'almalog: 区切り' })
     expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
     expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)
     expr('i', '<CR>', function() return in_toc() and act('_enter') end)
