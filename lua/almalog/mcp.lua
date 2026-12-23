@@ -223,7 +223,7 @@ function M.new(opts)
       lines[i] = l:gsub('%s+$', '')
       if l:match('^%s*%-%-%-+%s*$') then return nil, '--- は書けません。話題が変わる所で topics を分けてください' end
       if l:match('^#+%s') then return nil, '見出しは付けられません。話した言葉だけを入れてください' end
-      if l:find('<a id=', 1, true) then return nil, '<a id= は使えません' end
+      if l:find('<a id=', 1, true) or l:find('<time ', 1, true) then return nil, '<a id= や <time は使えません（時刻は自動で付きます）' end
     end
     while lines[1] == '' do table.remove(lines, 1) end
     while lines[#lines] == '' do lines[#lines] = nil end
@@ -249,7 +249,7 @@ function M.new(opts)
         if l:gsub(LINK, ''):find('%[%[') then return 'リンクは [[2026-12-22(1)]] の形で書いてください' end
       end
     end
-    for name, new in pairs(marked) do write(file(name), table.concat(new, '\n') .. '\n') end
+    for name, new in pairs(marked) do tree.save(file(name), new) end
     for _, p in ipairs(parts) do
       for i, l in ipairs(p) do p[i] = l:gsub(LINK, '[%1(%2)](%1.md#%2)') end
     end
@@ -287,7 +287,7 @@ function M.new(opts)
       vim.list_extend(added, p)
     end
     vim.list_extend(lines, added)
-    write(file(name), table.concat(lines, '\n') .. '\n')
+    tree.save(file(name), lines)
     tree.link(opts.dir, name)
     local t = log()
     for _, p in ipairs(parts) do t[#t + 1] = { file = name, lines = p } end
@@ -304,7 +304,7 @@ function M.new(opts)
     local n = vim.fn.strchars
     if n(old) > 100 then return nil, 'old が長すぎます。間違っている言葉だけを指定してください' end
     if n(new) > n(old) * 2 + 10 then return nil, '元より長くなりすぎます。書き足すことには使えません' end
-    if new:match('^#+%s') or new:find('<a id=', 1, true) then return nil, '見出しや目印は書けません' end
+    if new:match('^#+%s') or new:find('<a id=', 1, true) or new:find('<time ', 1, true) then return nil, '見出しや目印は書けません' end
     local t, hits = log(), {}
     local files = {}
     for _, e in ipairs(t) do
@@ -329,7 +329,7 @@ function M.new(opts)
     if not vim.deep_equal(links(h.line), links(fixed)) then return nil, 'リンクは直せません。本人が almalog で直してください' end
     local lines = files[h.e.file]
     lines[h.at] = fixed
-    write(file(h.e.file), table.concat(lines, '\n') .. '\n')
+    tree.save(file(h.e.file), lines)
     h.e.lines[h.i] = fixed
     save_log(t)
     return ('%s を直しました。\n\n前: %s\n後: %s'):format(h.e.file, h.line, fixed)

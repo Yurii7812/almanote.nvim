@@ -1,6 +1,7 @@
 -- 探す画面（gs・gb）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
 local dates = require('almalog.dates')
 local doc = require('almalog.doc')
+local tree = require('almalog.tree')
 local media = require('almalog.media')
 
 local M = {}
@@ -37,7 +38,7 @@ local function files(dir)
     if n and dates.kind(n) then out[#out + 1] = n end
   end
   table.sort(out, function(a, b) return a > b end)
-  return vim.tbl_map(function(n) return { name = n, lines = fn.readfile(dir .. '/' .. n .. '.md') } end, out)
+  return vim.tbl_map(function(n) return { name = n, lines = tree.read(dir .. '/' .. n .. '.md') or {} } end, out)
 end
 
 --- 全部のファイルの、1行ずつ

@@ -86,18 +86,19 @@ eq(merged({ 'a', 'b', 'c' }, { 'a', 'b', 'c' }, { 'a', 'c' }), { 'a', 'c' })
 eq(merged({ 'a', 'b', 'c' }, { 'a', 'x', 'c' }, { 'a', 'y', 'c' }), nil)
 eq(merged({ 'a', 'b', 'c', 'd' }, { 'a', 'c', 'd' }, { 'a', 'b', 'c', 'D', 'e' }), { 'a', 'c', 'D', 'e' })
 
+local tree, stamp = require('almalog.tree'), require('almalog.stamp')
 -- MCP
 local dir = vim.fn.tempname()
 local m = require('almalog.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
-eq(vim.fn.readfile(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
-eq(vim.list_slice(vim.fn.readfile(f), 4), { '# 2026-12-23（水）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
+eq(tree.read(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
+eq(vim.list_slice(tree.read(f), 4), { '# 2026-12-23（水）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
 assert(m.add_journal({ topics = { '続き' }, continue = true }))
 assert(m.add_journal({ topics = { '新しい話' } }))
-eq(vim.list_slice(vim.fn.readfile(f), 15), { '別の話', '', '続き', '', '---', '', '新しい話' })
+eq(vim.list_slice(tree.read(f), 15), { '別の話', '', '続き', '', '---', '', '新しい話' })
 assert(m.fix_journal({ old = '樹種', new = '数珠' }))
-eq(vim.fn.readfile(f)[9], '数珠の話')
+eq(tree.read(f)[9], '数珠の話')
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-W52.md'), 4), { '# 2026年 W52（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '', '# [12月](2026-12.md)' })
 eq((m.fix_journal({ old = '話', new = 'x' })), nil) -- どれか決まらない
@@ -105,13 +106,13 @@ eq((m.fix_journal({ old = '続き', new = '' })), nil) -- 消せない
 eq((m.fix_journal({ old = '続き', new = ('長い'):rep(20) })), nil) -- 書き足せない
 eq((m.add_journal({ topics = { '# 目次' } })), nil)
 eq((m.add_journal({ topics = { 'a\n---\nb' } })), nil)
-local hand = vim.fn.readfile(f)
+local hand = tree.read(f)
 hand[#hand + 1] = '手で書いた'
 hand[17] = '続きを書き換えた'
 vim.fn.writefile(hand, f)
 eq((m.fix_journal({ old = '手で', new = 'x' })), nil) -- 手で書いた行
 eq((m.fix_journal({ old = '続き', new = 'x' })), nil) -- 後から書き換えた行
-eq(vim.fn.readfile(f), hand)
+eq(tree.read(f), hand)
 -- 読む・探す
 vim.fn.writefile({ '# 目次', '  - [1](#1) 見出し', '', doc.JOURNAL, '', '<a id="1"></a>', '本文 Index', '<a id="r1"></a>', '大事' }, dir .. '/2026-12-22.md')
 vim.fn.writefile({ '# [12-22](2026-12-22.md)', '- [大事](2026-12-22.md#r1)' }, dir .. '/2026-W52.md')
@@ -182,15 +183,15 @@ local lm = require('almalog.mcp').new({ dir = ld, state = ld .. '/s/a.json', tod
 vim.fn.mkdir(ld, 'p')
 vim.fn.writefile(j, ld .. '/2026-12-22.md')
 eq(lm.search_almalog({ query = '紙' }), '2026-12-22(1) 5行目: 紙でやる ABC\n2026-12-22(2) 40行目: 紙だけ')
-eq(vim.fn.readfile(ld .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
+eq(tree.read(ld .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
 for _, t in ipairs({ '話\n[[2026-12-22(9)]]', '[[2026-12-01(1)]]', '話 [[紙]]' }) do eq((lm.add_journal({ topics = { t } })), nil) end
 eq(vim.fn.filereadable(ld .. '/2026-12-23.md'), 0)
 assert(lm.add_journal({ topics = { '前に話した紙の話\n[[2026-12-22(2)]]' } }))
-eq(vim.list_slice(vim.fn.readfile(ld .. '/2026-12-23.md'), 9), { '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)' })
-eq(doc.target(vim.fn.readfile(ld .. '/2026-12-22.md'), '2'), 35)
+eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)' })
+eq(doc.target(tree.read(ld .. '/2026-12-22.md'), '2'), 35)
 assert(lm.search_almalog({ query = '紙だけ' }):find('^2026%-12%-22%(2%)'))
 assert(lm.add_journal({ topics = { '[[2026-12-23(1)]]' }, continue = true })) -- 今日の中へも
-eq(vim.list_slice(vim.fn.readfile(ld .. '/2026-12-23.md'), 9), { '<a id="1"></a>', '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)', '', '[2026-12-23(1)](2026-12-23.md#1)' })
+eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '<a id="1"></a>', '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)', '', '[2026-12-23(1)](2026-12-23.md#1)' })
 eq((lm.fix_journal({ old = '22(2)](2026-12-22', new = '21(2)](2026-12-21' })), nil)
 assert(lm.read_almalog({}):find('［2026-12-23(1)］\n前に話した紙の話\n2026-12-22(2)\n', 1, true))
 -- 画像の空き。0（今のもの）で渡しても消えず、目印の行の上には取らない
@@ -205,4 +206,27 @@ vim.api.nvim_buf_set_lines(0, 0, -1, false, il)
 media.reserve(0, idir, il)
 local got = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces()['almalog.images'], 0, -1, { details = true })
 eq(vim.tbl_map(function(m) return { m[2], m[4].virt_lines_above or false, #m[4].virt_lines > 0 } end, got), { { 0, false, true }, { 5, true, true } })
+-- 行ごとの時刻
+local T = '<time datetime="2026-12-23T10:00:00"></time>'
+local raw = { '# 2026-12-23', doc.JOURNAL, '', T .. 'あ', '- ' .. T .. 'い', '## ' .. T .. 'う', '', '---', '古い行', '<a id="1"></a>', T .. '![](a.png)' }
+local e = stamp.parse(raw)
+eq(stamp.texts(e), { '# 2026-12-23', doc.JOURNAL, '', 'あ', '- い', '## う', '', '---', '古い行', '<a id="1"></a>', '![](a.png)' })
+eq(stamp.join(e), raw)
+local function upd(lines, g) return stamp.join(stamp.update(e, lines, '2026-12-23T11:11:11', g)) end
+local N = '<time datetime="2026-12-23T11:11:11"></time>'
+local x = stamp.texts(e)
+x[4], x[9] = 'あいう', '古い行を直す' -- 書き換えても、書き始めた時刻のまま。時刻の無い行は無いまま
+table.insert(x, 5, '新しい')
+table.insert(x, 9, '---')
+x[#x + 1] = '```'
+x[#x + 1] = 'code'
+local r = upd(x)
+eq({ r[4], r[5], r[6], r[9], r[11], r[#r - 1], r[#r] }, { T .. 'あいう', N .. '新しい', '- ' .. T .. 'い', '---', '古い行を直す', '```', 'code' })
+eq(stamp.join(stamp.update(stamp.parse(r), x, 'zz')), r)
+-- 途中で改行したら、前半は元の時刻
+eq(stamp.join(stamp.update(stamp.parse({ doc.JOURNAL, T .. 'あい' }), { doc.JOURNAL, 'あ', 'い' }, '2026-12-23T11:11:11')), { doc.JOURNAL, T .. 'あ', N .. 'い' })
+-- 消して元に戻しても、時刻は変わらない
+local g, d1 = {}, { doc.JOURNAL }
+local e1 = stamp.update(stamp.parse({ doc.JOURNAL, T .. 'あ' }), d1, 'zz', g)
+eq(stamp.join(stamp.update(e1, { doc.JOURNAL, 'あ' }, 'zz', g)), { doc.JOURNAL, T .. 'あ' })
 print('ok')

@@ -5,6 +5,7 @@ local doc = require('almalog.doc')
 local tree = require('almalog.tree')
 local media = require('almalog.media')
 local pick = require('almalog.pick')
+local stamp = require('almalog.stamp')
 
 local M = {}
 local api, fn = vim.api, vim.fn
@@ -14,8 +15,9 @@ local ns_dim = api.nvim_create_namespace('almalog.dim')
 M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', rule = '<C-l>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>' },
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
+  show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
@@ -44,14 +46,62 @@ local linked = {} -- 親のファイルと、もうつないだもの
 
 local function buf_lines(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
 
+--- 行ごとの時刻。本文とは別に持ち、ファイルに書く時に行の先頭へ入れる
+local times = {} -- buf → { { t = 文字, c = 時刻 } }
+local gone = {} -- buf → 消えた行の時刻
+
+--- 今の中身に合わせて、行ごとの時刻を進める
+local function track(buf)
+  local lines = buf_lines(buf)
+  gone[buf] = gone[buf] or {}
+  times[buf] = times[buf] and stamp.update(times[buf], lines, stamp.now(), gone[buf]) or stamp.parse(lines)
+  return times[buf]
+end
+
+--- 開いたばかりのファイルから時刻を外して、別に持つ
+local function load(buf)
+  local p = api.nvim_buf_get_name(buf)
+  vim.bo[buf].autoread = false -- 外で変わった時は、読み直さずに sync で合わせる
+  times[buf], gone[buf] = tree.entries(p) or stamp.parse(buf_lines(buf)), {}
+  local lines = stamp.texts(times[buf])
+  if not vim.deep_equal(lines, buf_lines(buf)) then
+    local levels = vim.bo[buf].undolevels
+    vim.bo[buf].undolevels = -1
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].undolevels = levels
+    vim.bo[buf].modified = false
+    -- 取り消しの記録は、時刻を外した中身に合わせてある
+    local undo = fn.undofile(p)
+    if vim.o.undofile and fn.filereadable(undo) == 1 then
+      api.nvim_buf_call(buf, function() vim.cmd('silent! rundo ' .. fn.fnameescape(undo)) end)
+    end
+  end
+  base[buf] = lines
+end
+
+--- :w の中身。時刻を入れて書く
+local function write_file(buf, p)
+  tree.write(p, table.concat(stamp.join(track(buf)), '\n') .. '\n')
+  if vim.fs.normalize(p) ~= vim.fs.normalize(api.nvim_buf_get_name(buf)) then return end
+  base[buf] = buf_lines(buf)
+  vim.bo[buf].modified = false
+  if vim.o.undofile then
+    local undo = fn.undofile(p)
+    fn.mkdir(vim.fs.dirname(undo), 'p')
+    vim.cmd('silent! wundo! ' .. fn.fnameescape(undo))
+  end
+end
+
 --- 外（MCP など）でファイルが変わっていたら、書きかけのものに合わせる
 local function sync(buf)
   if not (api.nvim_buf_is_valid(buf) and api.nvim_buf_is_loaded(buf)) then return end
   local p = api.nvim_buf_get_name(buf)
   if not base[buf] or fn.filereadable(p) == 0 then return end
-  local disk = fn.readfile(p)
+  local entries = tree.entries(p)
+  local disk = stamp.texts(entries)
   if vim.deep_equal(disk, base[buf]) then return end
   local mine = buf_lines(buf)
+  for _, e in ipairs(track(buf)) do if e.t:match('%S') and e.c then gone[buf][e.t] = e.c end end
   if not vim.deep_equal(disk, mine) then
     local edits = require('almalog.merge').edits(base[buf], mine, disk)
     if edits then
@@ -59,10 +109,11 @@ local function sync(buf)
     else
       -- 同じ所が両方で変わっていた。書いている方を残して、外の版も別に取っておく
       local keep = fn.stdpath('state') .. '/conflict-' .. os.date('%Y%m%d-%H%M%S') .. '-' .. fn.fnamemodify(p, ':t')
-      fn.writefile(disk, keep)
+      fn.writefile(tree.raw(p), keep)
       vim.notify('almalog: 外でも同じ所が書き換えられていました。書いている方を残しました。外の版: ' .. keep, vim.log.levels.WARN)
     end
   end
+  times[buf] = stamp.update(entries, buf_lines(buf), stamp.now(), gone[buf]) -- 外で書かれた行は、その時刻
   base[buf] = disk
   vim.bo[buf].modified = not vim.deep_equal(buf_lines(buf), disk)
   after_sync(buf)
@@ -73,9 +124,9 @@ local function save(buf)
   sync(buf)
   if not vim.bo[buf].modified then return end
   fn.mkdir(M.dir, 'p')
-  local ok, err = pcall(api.nvim_buf_call, buf, function() vim.cmd('silent write!') end)
+  -- 自動実行の中からでは BufWriteCmd が来ず、時刻なしで書かれてしまうので、:write は使わない
+  local ok, err = pcall(api.nvim_buf_call, buf, function() write_file(buf, api.nvim_buf_get_name(buf)) end)
   if not ok then return vim.notify('almalog: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
-  base[buf] = buf_lines(buf) -- 自動実行の中からの保存では BufWritePost が来ないので、ここで覚える
   local name = name_of(buf)
   if not linked[name] then
     linked[name] = true
@@ -191,6 +242,11 @@ local function render(buf)
     end
     for a, b in l:gmatch('()%*%*[^*]+%*%*()') do color(row, a - 1, b - 1, 'Bold', 105) end
     for a, b in l:gmatch('()`[^`]+`()') do color(row, a - 1, b - 1, 'Code', 106) end
+  end
+  if M.config.show_time and name_of(buf) then
+    for i, t in pairs(stamp.shown(track(buf))) do
+      mark(i - 1, 0, { virt_text = { { t and t:sub(12, 16) .. ' ' or '      ', 'AlmalogDim' } }, virt_text_pos = 'inline', right_gravity = false })
+    end
   end
   if name_of(buf) then media.reserve(buf, M.dir, lines) end -- 探す画面の中身では、画像は名前だけ
 end
@@ -606,7 +662,7 @@ local function edit(p)
   -- 自動実行の中から開いた時は BufReadPost が来ないので、ここで用意する
   local buf = api.nvim_get_current_buf()
   M._attach(buf)
-  if name_of(buf) and not base[buf] then base[buf] = fn.filereadable(p) == 1 and buf_lines(buf) or {} end
+  if name_of(buf) and not base[buf] then if fn.filereadable(p) == 1 then load(buf) render(buf) else base[buf] = {} end end
 end
 
 --- 週・月・年のファイルに、下にあるものへのリンクを揃える
@@ -903,7 +959,7 @@ local function mark_block(name, id)
   for _, l in ipairs(fn.readfile(path(name))) do if doc.mark_id(l) == id then return end end
   local buf = fn.bufadd(path(name))
   fn.bufload(buf)
-  if not base[buf] then base[buf] = fn.readfile(path(name)) end
+  if not base[buf] then load(buf) end
   doc.ensure_marks(buf, M.config.lines)
   after_sync(buf)
   save(buf)
@@ -1058,6 +1114,35 @@ function M._follow()
   end
 end
 
+--- gM: 画像・PDF などを、いつものアプリで開く。カーソルの行に無ければ、画面に見えている一番近いもの
+function M.open_media()
+  local row, col = unpack(api.nvim_win_get_cursor(0))
+  local hit, far
+  local top, bottom = fn.line('w0'), fn.line('w$')
+  for _, l in ipairs(links()) do
+    -- 画像の行が上に隠れていても、画像の下の方が見えていることがある
+    local seen = l.lnum >= top and l.lnum <= bottom or l.lnum == top - 1 and fn.winsaveview().topfill > 0
+    if l.to:match('^attachments/') and (seen or l.lnum == row) then
+      local d = math.abs(l.lnum - row) * 10000 + math.abs(l.col - col)
+      if not far or d < far then hit, far = l, d end
+    end
+  end
+  if not hit then return say('見えている所に、画像やファイルはありません') end
+  local p = M.dir .. '/' .. hit.to
+  if fn.filereadable(p) == 0 then return say(hit.to .. ' がありません') end
+  local _, err = vim.ui.open(p)
+  if err then say(err) end
+end
+
+--- gt: 行の先頭の時刻を出す／隠す
+function M.toggle_time()
+  M.config.show_time = not M.config.show_time
+  for _, w in ipairs(api.nvim_list_wins()) do
+    local b = api.nvim_win_get_buf(w)
+    if name_of(b) then render(b) end
+  end
+end
+
 ---------------------------------------------------------------------------
 -- カーソル
 ---------------------------------------------------------------------------
@@ -1131,6 +1216,8 @@ local function attach(buf)
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almalog: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almalog: 画像・ファイル・文字を貼る' })
   map('n', M.config.keys.block, M.link_block, { desc = 'almalog: ブロックへのリンク' })
+  map('n', M.config.keys.media, M.open_media, { desc = 'almalog: 画像・ファイルを開く' })
+  map('n', M.config.keys.time, M.toggle_time, { desc = 'almalog: 時刻を出す・隠す' })
   map('n', '<BS>', M.back, { desc = 'almalog: 元の場所に戻る' })
   map('n', '<CR>', M._follow, { desc = 'almalog: リンクを開く' })
   vim.bo[buf].formatlistpat = [[^\s*-\s]]
@@ -1187,7 +1274,12 @@ local function attach(buf)
 
   local g = api.nvim_create_augroup('almalog.buf' .. buf, { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, buffer = buf, callback = cb }) end
+  api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function(a)
+    write_file(buf, vim.fn.fnamemodify(a.match, ':p'))
+    watch()
+  end })
   au({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, function()
+    if day then track(buf) end
     render(buf)
     if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() end
     save_soon(buf)
@@ -1226,10 +1318,13 @@ function M.setup(opts)
 
   local g = api.nvim_create_augroup('almalog', { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end
-  au({ 'BufReadPost', 'BufNewFile' }, function(a) attach(a.buf) end)
-  au({ 'BufReadPost', 'BufWritePost' }, function(a)
+  au({ 'BufReadPost', 'BufNewFile' }, function(a)
+    if a.event == 'BufReadPost' and name_of(a.buf) then load(a.buf) end
+    attach(a.buf)
+  end)
+  au('BufWipeout', function(a) times[a.buf], gone[a.buf], base[a.buf] = nil, nil, nil end)
+  au('BufReadPost', function(a)
     if not name_of(a.buf) then return end
-    base[a.buf] = buf_lines(a.buf)
     watch()
     render(a.buf)
   end)

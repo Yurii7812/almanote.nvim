@@ -1,9 +1,11 @@
 -- 日を書いたら、親（週・月・年）のファイルも作って、互いのリンクを揃える（ほかの md アプリでも行き来できるように）
 local dates = require('almalog.dates')
 local doc = require('almalog.doc')
+local stamp = require('almalog.stamp')
 local M = {}
 
-function M.read(path)
+--- ファイルそのままの行
+function M.raw(path)
   local f = io.open(path, 'r')
   if not f then return end
   local s = f:read('*a')
@@ -11,14 +13,34 @@ function M.read(path)
   return vim.split((s:gsub('\n$', '')), '\n', { plain = true })
 end
 
+--- 行ごとの文字と時刻 { { t, c } }
+function M.entries(path)
+  local raw = M.raw(path)
+  return raw and stamp.parse(raw)
+end
+
+--- 時刻を除いた行
+function M.read(path)
+  local e = M.entries(path)
+  return e and stamp.texts(e)
+end
+
+--- 日のファイルを lines にする。前からある行の時刻はそのまま、新しい行には今の時刻
+function M.save(path, lines)
+  local e = stamp.update(M.entries(path) or {}, lines, stamp.now())
+  M.write(path, table.concat(stamp.join(e), '\n') .. '\n')
+end
+
 --- 途中で切れたファイルが残らないように、別名で書いてから置き換える
 function M.write(path, text)
   vim.fn.mkdir(vim.fs.dirname(path), 'p')
   local real = vim.uv.fs_realpath(path) or path
+  local st = vim.uv.fs_stat(real)
   local tmp = real .. '.tmp' .. vim.uv.os_getpid()
   local f = assert(io.open(tmp, 'w'))
   assert(f:write(text))
   assert(f:close())
+  if st then vim.uv.fs_chmod(tmp, st.mode % 4096) end
   assert(vim.uv.fs_rename(tmp, real))
 end
 
