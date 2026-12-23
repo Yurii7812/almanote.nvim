@@ -1,5 +1,5 @@
--- 外（スマホなど）の AI からパソコンの almalog に来るための入口。
--- 使うもの: ylog で設定した ngrok ＞ 動いている Tailscale ＞ almalog（か ylog）の中に入れた Tailscale
+-- 外（スマホなど）の AI からパソコンの koyomi-note に来るための入口。
+-- 使うもの: ylog で設定した ngrok ＞ 動いている Tailscale ＞ koyomi-note（か ylog）の中に入れた Tailscale
 local uv = vim.uv
 local M = {}
 
@@ -27,7 +27,7 @@ local function ngrok(conf)
   local ok, y = pcall(vim.json.decode, slurp(config .. '/ordoch/settings.json') or '')
   local ym = ok and type(y) == 'table' and type(y.mcp) == 'table' and y.mcp or {}
   local domain = conf.ngrok_domain or (ym.tunnel ~= 'funnel' and ym.domain) or ''
-  local token = vim.trim(slurp(config .. '/almalog/ngrok-token') or slurp(config .. '/ordoch/mcp-ngrok-token') or '')
+  local token = vim.trim(slurp(config .. '/koyomi-note/ngrok-token') or slurp(config .. '/ordoch/mcp-ngrok-token') or '')
   if type(domain) ~= 'string' or domain == '' or token == '' then return end
   for _, p in ipairs({ share .. '/ordoch/ngrok/ngrok', 'ngrok', vim.fn.expand('~/.local/bin/ngrok') }) do
     if exe(p) then return { exe = p, domain = domain:gsub('^https://', ''):gsub('/$', ''), token = token } end
@@ -41,7 +41,7 @@ end
 local function tailscales()
   local out = {}
   if exe('tailscale') then out[1] = { cmd = { 'tailscale' } } end
-  for _, d in ipairs({ share .. '/almalog/tailscale', share .. '/ordoch/tailscale' }) do
+  for _, d in ipairs({ share .. '/koyomi-note/tailscale', share .. '/ordoch/tailscale' }) do
     if exe(d .. '/tailscale') and exe(d .. '/tailscaled') then
       out[#out + 1] = { dir = d, cmd = { d .. '/tailscale', '--socket=' .. d .. '/tailscaled.sock' } }
     end
@@ -84,9 +84,9 @@ local function ready()
   end
 end
 
---- 公式の配布物を almalog の中に入れる
+--- 公式の配布物を koyomi-note の中に入れる
 local function install()
-  local dir = share .. '/almalog/tailscale'
+  local dir = share .. '/koyomi-note/tailscale'
   local arch = (uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
   local base = 'https://pkgs.tailscale.com/stable/'
   local ok, j = pcall(vim.json.decode, run({ 'curl', '-fsSL', base .. '?mode=json' }, 30000).stdout or '')
@@ -141,10 +141,10 @@ function M.setup(conf)
   local why
   if not ts then
     if uv.os_uname().sysname ~= 'Linux' then
-      say('外の AI から使うには Tailscale が要ります。https://tailscale.com/download からアプリを入れてログインし、もう一度 almalog mcp web を動かしてください。')
+      say('外の AI から使うには Tailscale が要ります。https://tailscale.com/download からアプリを入れてログインし、もう一度 koyomi mcp web を動かしてください。')
       return false
     end
-    io.write('外の AI から使うには、入口になる Tailscale（無料）が要ります。\nalmalog の中に入れます。管理者権限は要らず、このコマンドの間だけ動きます。入れますか？ [Y/n] ')
+    io.write('外の AI から使うには、入口になる Tailscale（無料）が要ります。\nkoyomi-note の中に入れます。管理者権限は要らず、このコマンドの間だけ動きます。入れますか？ [Y/n] ')
     io.flush()
     local a = io.read('*l')
     if not a or a:lower():match('^%s*n') then say('やめました。') return false end

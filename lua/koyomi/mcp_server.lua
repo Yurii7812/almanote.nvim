@@ -1,5 +1,5 @@
--- almalog mcp       パソコンの AI アプリが起動する（標準入出力）
--- almalog mcp web   スマホなど外の AI から使う。bin/almalog が setup（入口の用意）→ serve（待つ）の順に動かす
+-- koyomi mcp       パソコンの AI アプリが起動する（標準入出力）
+-- koyomi mcp web   スマホなど外の AI から使う。bin/koyomi が setup（入口の用意）→ serve（待つ）の順に動かす
 local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 package.path = here .. '/?.lua;' .. here .. '/?/init.lua;' .. package.path
 local uv = vim.uv
@@ -11,9 +11,15 @@ if uv.fs_stat(cfile) then
   local ok, r = pcall(dofile, cfile)
   if ok and type(r) == 'table' then conf = r end
 end
-local dir = vim.env.ALMALOG_DIR or conf.dir or '~/almalog'
-local srv = require('almalog.mcp').new({
-  dir = (vim.fs.normalize(vim.fn.fnamemodify(vim.fn.expand(dir), ':p')):gsub('/$', '')),
+local vault = require('koyomi.vault')
+local dir, missing = vault.find(conf)
+dir = dir or not missing and vault.legacy()
+if not dir then
+  io.stderr:write(missing and 'koyomi-note: vault が見つかりません: ' .. missing .. '\n' or 'koyomi-note: 先に koyomi を起動して、vault（置き場所）を決めてください。\n')
+  os.exit(1)
+end
+local srv = require('koyomi.mcp').new({
+  dir = dir,
   state = vim.fn.stdpath('state') .. '/mcp-added.json',
   lines = conf.lines,
   today = function() return os.date('%Y-%m-%d') end,
@@ -33,7 +39,7 @@ local function handle(body)
   return out and vim.json.encode(out)
 end
 
-if mode == 'setup' then os.exit(require('almalog.tunnel').setup(conf) and 0 or 1) end
+if mode == 'setup' then os.exit(require('koyomi.tunnel').setup(conf) and 0 or 1) end
 
 if mode ~= 'serve' then
   for line in io.lines() do
@@ -64,7 +70,7 @@ local function key()
 end
 
 local k = key()
-local port = tonumber(vim.env.ALMALOG_MCP_PORT or conf.mcp_port) or 47831
+local port = tonumber(vim.env.KOYOMI_MCP_PORT or conf.mcp_port) or 47831
 local ORIGINS = { ['https://claude.ai'] = true, ['https://chatgpt.com'] = true }
 
 local function same(a, b)
@@ -107,24 +113,24 @@ if bound then bound, why = server:listen(32, function()
   end)
 end) end
 if not bound then
-  io.stderr:write(('almalog: ポート %d を開けません（%s）。もう動いていませんか。\n'):format(port, tostring(why)))
+  io.stderr:write(('koyomi-note: ポート %d を開けません（%s）。もう動いていませんか。\n'):format(port, tostring(why)))
   os.exit(1)
 end
 
--- Ctrl+C は bin/almalog が受けて、SIGUSR2 で知らせてくる（Neovim は SIGINT をもらうとすぐ落ちて、入口が残るため）
+-- Ctrl+C は bin/koyomi が受けて、SIGUSR2 で知らせてくる（Neovim は SIGINT をもらうとすぐ落ちて、入口が残るため）
 local stop = false
 local sig = uv.new_signal()
 sig:start('sigusr2', function() stop = true end)
 
 say('外への入口を開いています…')
-local tunnel = require('almalog.tunnel').open(conf, port, {
+local tunnel = require('koyomi.tunnel').open(conf, port, {
   opened = function(base)
     say('\nつながります。AI アプリのコネクタに、この URL を入れてください（鍵が入っているので、人に見せないでください）:\n\n  ' .. base .. '/mcp/' .. k)
     say('\nこの画面を開いている間だけ使えます。止めるには Ctrl+C。')
   end,
   need = function(url) say('\nTailscale の許可が要ります。この URL をブラウザで開いて、許可してください（1回だけ）:\n\n  ' .. url) end,
   closed = function(why)
-    if not stop then io.stderr:write('\nalmalog: 入口が閉じました。' .. why .. '\n') end
+    if not stop then io.stderr:write('\nkoyomi-note: 入口が閉じました。' .. why .. '\n') end
     stop = true
   end,
 })

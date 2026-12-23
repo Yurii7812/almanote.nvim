@@ -1,0 +1,200 @@
+-- vault（書いたものを置くフォルダ）。初めて起動した時に決めて、~/.config/koyomi-note/vault に覚えておく
+local dates = require('koyomi.dates')
+local M = {}
+local uv, fn = vim.uv, vim.fn
+
+M.DEFAULT = '~/koyomi-note'
+M.OLD = '~/almalog' -- 前の名前（almalog）の時の置き場所
+
+local function full(p)
+  local s = vim.fs.normalize(fn.fnamemodify(fn.expand(vim.trim(p):gsub('^(["\'])(.*)%1$', '%2')), ':p'))
+  return #s > 1 and (s:gsub('/$', '')) or s
+end
+M.full = full
+
+local function file() return fn.stdpath('config') .. '/vault' end
+local function is_dir(p) return fn.isdirectory(p) == 1 end
+local function short(p) return fn.fnamemodify(p, ':~') end
+
+--- フォルダの中の、日付の名前（と index）の md
+local function notes(dir)
+  local out = {}
+  if not is_dir(dir) then return out end
+  for f in vim.fs.dir(dir) do
+    local n = f:match('^(.*)%.md$')
+    if n and dates.kind(n) then out[#out + 1] = n end
+  end
+  return out
+end
+
+--- 前の名前の時のジャーナルがあれば、そのフォルダ
+function M.legacy()
+  local p = full(M.OLD)
+  return #notes(p) > 0 and p or nil
+end
+
+--- 決めてある vault。無ければ nil。決めてあるのにフォルダが無ければ nil とその場所
+function M.find(conf)
+  if vim.env.KOYOMI_DIR then return full(vim.env.KOYOMI_DIR) end
+  if type(conf.dir) == 'string' then return full(conf.dir) end
+  local ok, l = pcall(fn.readfile, file())
+  local p = ok and l[1] and l[1]:match('%S') and l[1]
+  if not p then return end
+  if is_dir(p) then return p end
+  return nil, p
+end
+
+function M.save(dir)
+  fn.mkdir(dir, 'p')
+  fn.mkdir(fn.stdpath('config'), 'p')
+  require('koyomi.tree').write(file(), dir .. '\n')
+end
+
+local function sh(cmd)
+  local r = vim.system(cmd, { text = true }):wait()
+  return r.code == 0, vim.trim(r.stderr or '')
+end
+
+--- from を to に移す。先に控えを取り、同じ中身か確かめてから動かす。返すのは控えの場所か、nil と理由
+function M.move(from, to)
+  if (uv.fs_lstat(from) or {}).type == 'link' then return nil, short(from) .. ' は別の場所へのリンクなので、移せません' end
+  if vim.startswith(to .. '/', from .. '/') then return nil, '同じフォルダの中には移せません' end
+  if uv.fs_lstat(to) then
+    if not uv.fs_rmdir(to) then return nil, short(to) .. ' には、もう何か入っています' end
+  end
+  local keep = fn.stdpath('data') .. '/backup/' .. vim.fs.basename(from) .. '-' .. os.date('%Y%m%d-%H%M%S')
+  fn.mkdir(vim.fs.dirname(keep), 'p')
+  local ok, why = sh({ 'cp', '-pR', from, keep })
+  if ok then ok, why = sh({ 'diff', '-r', from, keep }) end
+  if not ok then return nil, '控えを取れなかったので、移していません。' .. why end
+  local undo = {} -- 取り消しの記録は場所ごとなので、一緒に移す
+  for _, n in ipairs(notes(from)) do undo[n] = fn.undofile(from .. '/' .. n .. '.md') end
+  fn.mkdir(vim.fs.dirname(to), 'p')
+  ok, why = sh({ 'mv', from, to })
+  if not ok then return nil, '移せませんでした。' .. why .. '（控え: ' .. short(keep) .. '）' end
+  for n, u in pairs(undo) do
+    if uv.fs_stat(u) then uv.fs_rename(u, fn.undofile(to .. '/' .. n .. '.md')) end
+  end
+  return keep
+end
+
+--- そこに置いてよいか。だめなら理由、確かめが要るなら nil と聞くこと
+function M.check(dir)
+  local st = uv.fs_stat(dir)
+  if st and st.type ~= 'directory' then return 'フォルダではありません' end
+  local up = dir
+  while not uv.fs_stat(up) do up = vim.fs.dirname(up) end
+  if not uv.fs_access(up, 'W') then return '書き込めない場所です' end
+  local other = 0
+  for _, n in ipairs(notes(dir)) do
+    local lines = require('koyomi.tree').read(dir .. '/' .. n .. '.md') or {}
+    local yaml = require('koyomi.doc').head(lines)
+    if not (lines[yaml + 1] or ''):find('# ' .. dates.title(n), 1, true) then other = other + 1 end
+  end
+  if other > 0 then
+    return nil, ('日付の名前（か index）のノートが、もう%d個あります。暦ノートとして使われ、一番上に作成日・名前・リンクの行が足されます。'):format(other)
+  end
+end
+
+--- 画面で決める。やめたら nil。o = { now = 今の vault, missing = 見つからなかった場所 }
+function M.choose(o)
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  vim.api.nvim_win_set_buf(0, buf)
+  local win = vim.wo[0][0]
+  win.number, win.wrap, win.linebreak = false, true, true
+  local last = vim.o.laststatus
+  vim.o.laststatus = 0
+  local note
+  local function show(lines)
+    local out = { '', '  koyomi-note', '' }
+    for _, l in ipairs(lines) do out[#out + 1] = l == '' and '' or '  ' .. l end
+    if note then vim.list_extend(out, { '', '  ! ' .. note }) end
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, out)
+    note = nil
+    vim.cmd('redraw!')
+  end
+  local function ask(prompt, default, complete)
+    local a = { prompt = prompt, default = default or '', cancelreturn = '\1' }
+    if complete then a.completion = complete end
+    local ok, r = pcall(fn.input, a)
+    if not ok or r == '\1' then return end
+    return vim.trim(r)
+  end
+  local function yes(q)
+    local a = ask(q .. ' [y/N] ')
+    return a and a:match('^[yYｙＹ]') ~= nil or a == 'はい'
+  end
+
+  local function folder()
+    local default = short(o.missing or o.now or full(M.DEFAULT))
+    while true do
+      show({
+        o.missing and '決めてあった vault が見つかりません: ' .. short(o.missing) or 'vault（書いたものを置くフォルダ）を決めてください。',
+        '',
+        o.missing and '外付けのディスクなら、つないでからもう一度起動してください（Esc でやめる）。' or 'このままでよければ Enter。別の場所なら、書き換えて Enter。',
+        'Tab でフォルダの名前を補えます。無いフォルダは作ります。Esc でやめます。',
+        '',
+        'あとで変える時は koyomi --vault です。',
+      })
+      local a = ask('vault: ', default, 'dir')
+      if not a then return end
+      if a ~= '' then
+        local dir = full(a)
+        local bad, confirm = M.check(dir)
+        if bad then note, default = bad .. ': ' .. short(dir), a
+        elseif confirm then
+          show({ short(dir), '', confirm })
+          if yes('ここを使いますか？') then return dir end
+          default = a
+        else return dir end
+      end
+    end
+  end
+
+  local function pick()
+    local old = not o.now and not o.missing and M.legacy()
+    if not old then return folder() end
+    while true do
+      show({
+        'almalog は koyomi-note という名前になりました。',
+        '今までのジャーナルが ' .. short(old) .. ' にあります。vault（置く場所）を決めてください。',
+        '',
+        '1  ' .. M.DEFAULT .. ' に移す（先に控えを取ります）',
+        '2  今のまま ' .. short(old) .. ' を使う',
+        '3  別の場所に移す',
+        '',
+        'Esc でやめます。決めるまで、ジャーナルには触りません。',
+      })
+      local a = ask('番号: ', '1')
+      if not a then return end
+      local n = ({ ['1'] = 1, ['１'] = 1, ['2'] = 2, ['２'] = 2, ['3'] = 3, ['３'] = 3 })[a]
+      if n == 2 then return old end
+      local to = n == 1 and full(M.DEFAULT) or nil
+      if n == 3 then
+        show({ short(old) .. ' を、どこに移しますか。', '', '書いたパスが、そのまま新しい vault になります。Tab で補えます。Esc で戻ります。' })
+        local p = ask('vault: ', '~/', 'dir')
+        to = p and p ~= '' and full(p) or nil
+      end
+      if to then
+        local bad = M.check(to)
+        local keep, why
+        if bad then why = bad .. ': ' .. short(to) else keep, why = M.move(old, to) end
+        if keep then return to, keep end
+        note = why
+      end
+    end
+  end
+
+  local dir, keep = pick()
+  vim.o.laststatus = last
+  if not dir then return end
+  local ok, why = pcall(M.save, dir)
+  if not ok then
+    vim.notify('koyomi-note: vault を決められませんでした: ' .. tostring(why), vim.log.levels.ERROR)
+    return
+  end
+  return dir, 'vault: ' .. short(dir) .. (keep and '（移しました。控えもあります）' or '')
+end
+
+return M

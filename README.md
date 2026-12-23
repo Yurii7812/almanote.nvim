@@ -1,20 +1,28 @@
-# almalog
+# koyomi-note
 
-何も考えずに書いて、あとから目次、週、月へと縮めていくジャーナル。Neovim で動きます。全部オフラインで、中身はただの md ファイルです。
+**暦ノート術**のためのノート。何も考えずに書いて、あとから目次、週、月へと縮めていくジャーナル。Neovim で動きます。全部オフラインで、中身はただの md ファイルです。
 
 ## インストール（Linux / macOS）
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Yurii7812/almalog/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Yurii7812/koyomi-note/main/install.sh | sh
 ```
 
 専用の Neovim ごと入ります。普段の Neovim と設定には混ざりません。管理者権限も要りません。
 
-更新は `almalog --update`、起動は `almalog` です。
+更新は `koyomi --update`、起動は `koyomi`（`koyomi-note` でも同じ）です。
+
+### 初めて起動した時
+
+vault（書いたものを置くフォルダ）を決めます。そのまま `Enter` なら `~/koyomi-note` です。`Tab` でフォルダの名前を補えます。あとで変えるには `koyomi --vault`（前の vault の中身は、そのまま残ります）。
+
+### almalog を使っていた時
+
+`almalog --update` で koyomi-note に変わります。設定や AI の鍵は引き継がれます。次に起動した時に、`~/almalog` のジャーナルを `~/koyomi-note` に移すか、今の場所のまま使うかを選べます。移す時は、先に `~/.local/share/koyomi-note/backup/` に控えを取ります。`almalog` というコマンドでも、今まで通り起動します。
 
 ## 流れ
 
-1. `almalog` で今日のジャーナルが開く。書く
+1. `koyomi` で今日のジャーナルが開く。書く
 2. `gm` で、左にジャーナル、右に目次が並ぶ。読みながら箇条書きにする
 3. `gu` で週へ上がり、`gm`。左にその日、右に週が並ぶ。その日に出た結論を書く
 4. `gu` で月へ上がり、`gm`。左にその週、右に月が並ぶ。その週の結論を書く
@@ -83,13 +91,13 @@ fzf のような画面です。下に打つと一覧が絞られ、右に中身�
 - **ページの URL を貼る**：ページのタイトルのリンクに変わります。空の行に貼った時は、その上にサムネイルも付きます（取ってこられなければ URL のまま残ります）。貼った時にそのページへ自動でアクセスするので、止めたい時は設定で `links = false` にします
 - **落とす**：ファイルを端末の画面にドラッグして落とす
 
-`~/almalog/attachments/` に写されて、本文には普通の md（`![](attachments/…)`、`[名前.pdf](attachments/…)`）が1行入ります。元のファイルは動かしません。`Enter` でいつものアプリで開きます。
+vault の `attachments/` に写されて、本文には普通の md（`![](attachments/…)`、`[名前.pdf](attachments/…)`）が1行入ります。元のファイルは動かしません。`Enter` でいつものアプリで開きます。
 
 画像は本文の中に出ます。出せる端末は Konsole・kitty・WezTerm・Ghostty です。PNG 以外を出すには ImageMagick が要ります。クリップボードから貼るには、Wayland なら `wl-clipboard`、X11 なら `xclip` が要ります。
 
 ## ファイル
 
-`~/almalog/` に入ります。保存は自動です。
+初めに決めた vault（例: `~/koyomi-note/`）に入ります。保存は自動です。
 
 ```
 2026-12-23.md   日（目次とジャーナル）
@@ -120,31 +128,30 @@ AI にできるのは3つだけです。
 パソコンの AI アプリから使う時（Claude Code の例）：
 
 ```sh
-claude mcp add almalog -- ~/.local/bin/almalog mcp
+claude mcp add koyomi-note -- ~/.local/bin/koyomi mcp
 ```
 
-ほかのアプリでは、MCP の設定に、コマンドとして `almalog` のある場所（`~/.local/bin/almalog` を絶対パスで）、引数として `mcp` を入れます。
+ほかのアプリでは、MCP の設定に、コマンドとして `koyomi` のある場所（`~/.local/bin/koyomi` を絶対パスで）、引数として `mcp` を入れます。
 
 スマホや Web の AI から使う時：
 
 ```sh
-almalog mcp web
+koyomi mcp web
 ```
 
 出てきた URL を、AI アプリのコネクタに入れます。
 
-- 初めてなら [Tailscale](https://tailscale.com)（無料）を almalog の中に入れるか聞いてきます。`Enter` で入れて、ブラウザで1回ログインします。管理者権限は要りません（Linux。macOS は Tailscale のアプリを入れてください）
+- 初めてなら [Tailscale](https://tailscale.com)（無料）を koyomi-note の中に入れるか聞いてきます。`Enter` で入れて、ブラウザで1回ログインします。管理者権限は要りません（Linux。macOS は Tailscale のアプリを入れてください）
 - Tailscale がもうあれば、それを使います。ylog で ngrok や Tailscale を設定していれば、それも使います（ylog は閉じておいてください）
 - このコマンドを動かしている間だけ使えます。止めるには `Ctrl+C`
-- URL には鍵が入っているので、人に見せないでください。鍵を変えるには `~/.config/almalog/mcp-key` を消して、もう一度動かします
+- URL には鍵が入っているので、人に見せないでください。鍵を変えるには `~/.config/koyomi-note/mcp-key` を消して、もう一度動かします
 
 ## 設定
 
-`~/.config/almalog/config.lua`（無くても動きます）
+`~/.config/koyomi-note/config.lua`（無くても動きます）
 
 ```lua
 return {
-  dir = '~/almalog',
   lines = 30,
   show_time = false, -- true で、初めから時刻を出す
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
@@ -159,7 +166,7 @@ return {
 ## 消す
 
 ```sh
-rm -rf ~/.local/share/almalog ~/.local/bin/almalog
+rm -rf ~/.local/share/koyomi-note ~/.local/bin/koyomi
 ```
 
-`~/almalog/` のジャーナルは残ります。
+vault（書いたもの）は残ります。almalog から移した時の控え（`~/.local/share/koyomi-note/backup/`）は消えます。

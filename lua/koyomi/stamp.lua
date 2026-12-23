@@ -1,9 +1,9 @@
 -- 行ごとの時刻（その行を書き始めた時）。ファイルでは、日のジャーナルの行の先頭に
 --   <time datetime="2026-12-23T19:20:05"></time>文章
 -- と入る。中身の無い印なので、ほかの md アプリでも見えない。「- 」「## 」などの記号がある行では、その後ろに置く
--- （前に置くと箇条書きや見出しでなくなるため）。almalog で開いている間は、本文からは外して別に持つ。
-local dates = require('almalog.dates')
-local doc = require('almalog.doc')
+-- （前に置くと箇条書きや見出しでなくなるため）。koyomi-note で開いている間は、本文からは外して別に持つ。
+local dates = require('koyomi.dates')
+local doc = require('koyomi.doc')
 local M = {}
 
 local TAG = '<time datetime="(%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d)"></time>'

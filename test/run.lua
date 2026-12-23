@@ -1,6 +1,6 @@
 -- nvim -l test/run.lua
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
-local dates, doc = require('almalog.dates'), require('almalog.doc')
+local dates, doc = require('koyomi.dates'), require('koyomi.doc')
 local function eq(a, b) assert(vim.deep_equal(a, b), ('%s ≠ %s'):format(vim.inspect(a), vim.inspect(b))) end
 
 eq(dates.parent('2026-12-23'), '2026-W52')
@@ -84,7 +84,7 @@ eq(doc.anchor(b, 6), 'r2')
 
 -- 書きかけに、外の変更を合わせる
 local function merged(base, mine, theirs)
-  local e = require('almalog.merge').edits(base, mine, theirs)
+  local e = require('koyomi.merge').edits(base, mine, theirs)
   if not e then return nil end
   local b2 = buf(mine)
   for _, x in ipairs(e) do vim.api.nvim_buf_set_lines(b2, x.first - 1, x.first - 1 + x.count, false, x.lines) end
@@ -97,10 +97,10 @@ eq(merged({ 'a', 'b', 'c' }, { 'a', 'b', 'c' }, { 'a', 'c' }), { 'a', 'c' })
 eq(merged({ 'a', 'b', 'c' }, { 'a', 'x', 'c' }, { 'a', 'y', 'c' }), nil)
 eq(merged({ 'a', 'b', 'c', 'd' }, { 'a', 'c', 'd' }, { 'a', 'b', 'c', 'D', 'e' }), { 'a', 'c', 'D', 'e' })
 
-local tree, stamp = require('almalog.tree'), require('almalog.stamp')
+local tree, stamp = require('koyomi.tree'), require('koyomi.stamp')
 -- MCP
 local dir = vim.fn.tempname()
-local m = require('almalog.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
+local m = require('koyomi.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
 eq(tree.read(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
@@ -113,8 +113,8 @@ eq(tree.read(f)[9], '数珠の話')
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-W52.md'), 4), { '# 2026年 W52（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '[index](index.md)', '', '# [12月](2026-12.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/index.md'), 4), { '# index', '', '# [2026年](2026.md)' })
-eq(m.read_almalog({ name = 'index' }):match('# index.*'), '# index\n\n# 2026')
-assert(m.read_almalog({ name = '2026' }):find('# 2026年\nindex\n', 1, true))
+eq(m.read_journal({ name = 'index' }):match('# index.*'), '# index\n\n# 2026')
+assert(m.read_journal({ name = '2026' }):find('# 2026年\nindex\n', 1, true))
 eq((m.fix_journal({ old = '話', new = 'x' })), nil) -- どれか決まらない
 eq((m.fix_journal({ old = '続き', new = '' })), nil) -- 消せない
 eq((m.fix_journal({ old = '続き', new = ('長い'):rep(20) })), nil) -- 書き足せない
@@ -131,17 +131,17 @@ eq(tree.read(f), hand)
 vim.fn.writefile({ '# 目次', '  - [1](#1) 見出し', '', doc.JOURNAL, '', '<a id="1"></a>', '本文 Index', '<a id="r1"></a>', '大事' }, dir .. '/2026-12-22.md')
 vim.fn.writefile({ '# [12-22](2026-12-22.md)', '- [大事](2026-12-22.md#r1)' }, dir .. '/2026-W52.md')
 vim.fn.writefile({ 'secret' }, dir .. '/note.md')
-eq(m.read_almalog({ name = '2026-12-22' }), '2026-12-22\n# 目次\n  - 見出し\n\n# ジャーナル\n\n［2026-12-22(1)］\n本文 Index\n大事')
-eq(m.read_almalog({ name = '2026-W52' }), '2026-W52\n# 2026-12-22\n- 大事（2026-12-22）')
-assert(m.read_almalog({}):find('数珠の話', 1, true))
-eq((m.read_almalog({ name = 'note' })), nil)
-eq((m.read_almalog({ name = '../note' })), nil)
-eq((m.read_almalog({ name = '2026-12-01' })), nil)
-eq(m.search_almalog({ query = '本文　index' }), '2026-12-22(1) 7行目: 本文 Index')
-eq(m.list_almalog({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
+eq(m.read_journal({ name = '2026-12-22' }), '2026-12-22\n# 目次\n  - 見出し\n\n# ジャーナル\n\n［2026-12-22(1)］\n本文 Index\n大事')
+eq(m.read_journal({ name = '2026-W52' }), '2026-W52\n# 2026-12-22\n- 大事（2026-12-22）')
+assert(m.read_journal({}):find('数珠の話', 1, true))
+eq((m.read_journal({ name = 'note' })), nil)
+eq((m.read_journal({ name = '../note' })), nil)
+eq((m.read_journal({ name = '2026-12-01' })), nil)
+eq(m.search_journal({ query = '本文　index' }), '2026-12-22(1) 7行目: 本文 Index')
+eq(m.list_journal({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
 vim.fn.writefile({ doc.JOURNAL, '', ('あ'):rep(15000), ('い'):rep(15000), 'う' }, dir .. '/2026-12-20.md')
-assert(m.read_almalog({ name = '2026-12-20' }):find('from = 4', 1, true))
-assert(m.read_almalog({ name = '2026-12-20', from = 4 }):find('う', 1, true))
+assert(m.read_journal({ name = '2026-12-20' }):find('from = 4', 1, true))
+assert(m.read_journal({ name = '2026-12-20', from = 4 }):find('う', 1, true))
 b = buf({ '# [W52（12/21〜27）](2026-W52.md)', '- 結論' })
 doc.add_section(b, '2026-W52', dates.label('2026-W52'))
 eq(get(b), { '# [W52（12/20〜26）](2026-W52.md)', '- 結論' })
@@ -166,8 +166,25 @@ eq(vim.fn.readfile(xd .. '/index.md'), xi)
 local order = { 'index', '2026', '2026-12-23', '2027' }
 table.sort(order, dates.newer)
 eq(order, { '2027', '2026-12-23', '2026', 'index' })
+-- vault。移す時は控えを取り、中身のある所には移さない
+local vault = require('koyomi.vault')
+local va, vb, vc = vim.fn.tempname(), vim.fn.tempname(), vim.fn.tempname()
+vim.fn.mkdir(va .. '/attachments', 'p')
+vim.fn.writefile({ 'x' }, va .. '/2026-12-23.md')
+vim.fn.writefile({ 'p' }, va .. '/attachments/a.png')
+vim.fn.mkdir(vb, 'p')
+vim.fn.writefile({ 'y' }, vb .. '/memo.md')
+eq((vault.move(va, vb)), nil)
+eq((vault.move(va, va .. '/in')), nil)
+local kept = assert(vault.move(va, vc))
+eq(vim.fn.isdirectory(va), 0)
+for _, p in ipairs({ vc, kept }) do eq(vim.fn.readfile(p .. '/attachments/a.png'), { 'p' }) end
+assert(vault.check(vc .. '/2026-12-23.md'))
+assert(select(2, vault.check(vc)):find('1個', 1, true)) -- 決まった行の無い、よそのノート
+eq({ vault.check(dir .. '/new/x') }, {})
+eq(m.rpc({ id = 1, method = 'tools/call', params = { name = 'list_almalog' } }).result.isError, false) -- 前の名前
 -- 添付
-local media = require('almalog.media')
+local media = require('koyomi.media')
 local src = vim.fn.tempname()
 vim.fn.mkdir(src, 'p')
 vim.fn.writefile({ 'x' }, src .. '/請求 書(1).pdf')
@@ -186,7 +203,7 @@ eq(media.image_url(' https://x.example/a/b.png?ex=1&format=webp \n'), 'https://x
 eq(media.image_url('https://x.example/page'), nil)
 eq(media.image_url('見て https://x.example/a.png'), nil)
 -- 探す
-local pick = require('almalog.pick')
+local pick = require('koyomi.pick')
 local pd = vim.fn.tempname()
 vim.fn.mkdir(pd, 'p')
 local j = { doc.JOURNAL, '' }
@@ -206,23 +223,23 @@ local hits = pick.filter(pick.lines(pd), pick.words('紙'))
 eq(vim.tbl_map(function(h) return h.item.label .. ':' .. h.item.lnum end, hits), { '2026-W52:2', '2026-12-23:4', '2026-12-22:5', '2026-12-22:40' })
 -- MCP からのリンク
 local ld = vim.fn.tempname()
-local lm = require('almalog.mcp').new({ dir = ld, state = ld .. '/s/a.json', today = function() return '2026-12-23' end, lines = 30 })
+local lm = require('koyomi.mcp').new({ dir = ld, state = ld .. '/s/a.json', today = function() return '2026-12-23' end, lines = 30 })
 vim.fn.mkdir(ld, 'p')
 vim.fn.writefile(j, ld .. '/2026-12-22.md')
-eq(lm.search_almalog({ query = '紙' }), '2026-12-22(1) 5行目: 紙でやる ABC\n2026-12-22(2) 40行目: 紙だけ')
+eq(lm.search_journal({ query = '紙' }), '2026-12-22(1) 5行目: 紙でやる ABC\n2026-12-22(2) 40行目: 紙だけ')
 eq(tree.read(ld .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
 for _, t in ipairs({ '話\n[[2026-12-22(9)]]', '[[2026-12-01(1)]]', '話 [[紙]]' }) do eq((lm.add_journal({ topics = { t } })), nil) end
 eq(vim.fn.filereadable(ld .. '/2026-12-23.md'), 0)
 assert(lm.add_journal({ topics = { '前に話した紙の話\n[[2026-12-22(2)]]' } }))
 eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)' })
 eq(doc.target(tree.read(ld .. '/2026-12-22.md'), '2'), 35)
-assert(lm.search_almalog({ query = '紙だけ' }):find('^2026%-12%-22%(2%)'))
+assert(lm.search_journal({ query = '紙だけ' }):find('^2026%-12%-22%(2%)'))
 assert(lm.add_journal({ topics = { '[[2026-12-23(1)]]' }, continue = true })) -- 今日の中へも
 eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '<a id="1"></a>', '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)', '', '[2026-12-23(1)](2026-12-23.md#1)' })
 eq((lm.fix_journal({ old = '22(2)](2026-12-22', new = '21(2)](2026-12-21' })), nil)
-assert(lm.read_almalog({}):find('［2026-12-23(1)］\n前に話した紙の話\n2026-12-22(2)\n', 1, true))
+assert(lm.read_journal({}):find('［2026-12-23(1)］\n前に話した紙の話\n2026-12-22(2)\n', 1, true))
 -- 画像の空き。0（今のもの）で渡しても消えず、目印の行の上には取らない
-vim.env.ALMALOG_IMAGES = '1'
+vim.env.KOYOMI_IMAGES = '1'
 local idir = vim.fn.tempname()
 vim.fn.mkdir(idir, 'p')
 local png = io.open(idir .. '/a.png', 'wb')
@@ -231,7 +248,7 @@ png:close()
 local il = { '![](a.png)', '', 'x', '![](a.png)', '<a id="1"></a>', 'y' }
 vim.api.nvim_buf_set_lines(0, 0, -1, false, il)
 media.reserve(0, idir, il)
-local got = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces()['almalog.images'], 0, -1, { details = true })
+local got = vim.api.nvim_buf_get_extmarks(0, vim.api.nvim_get_namespaces()['koyomi.images'], 0, -1, { details = true })
 eq(vim.tbl_map(function(m) return { m[2], m[4].virt_lines_above or false, #m[4].virt_lines > 0 } end, got), { { 0, false, true }, { 5, true, true } })
 -- 行ごとの時刻
 local T = '<time datetime="2026-12-23T10:00:00"></time>'
@@ -257,13 +274,13 @@ local g, d1 = {}, { doc.JOURNAL }
 local e1 = stamp.update(stamp.parse({ doc.JOURNAL, T .. 'あ' }), d1, 'zz', g)
 eq(stamp.join(stamp.update(e1, { doc.JOURNAL, 'あ' }, 'zz', g)), { doc.JOURNAL, T .. 'あ' })
 -- 画像の縮め方。低い画像は縮めず、高いものから。下限より小さくはしない
-local fit = require('almalog.media').fit
+local fit = require('koyomi.media').fit
 eq(fit({ 5, 6 }, 20, 8), nil)
 eq(fit({ 20 }, 12, 8), 12)
 eq(fit({ 20, 4, 20 }, 24, 8), 10)
 eq(fit({ 20, 20 }, 6, 8), 8)
 -- ページのタイトルとサムネイル
-local web = require('almalog.web')
+local web = require('koyomi.web')
 eq(web.url(' https://x.example/a?b=1 \n'), 'https://x.example/a?b=1')
 eq(web.url('見て https://x.example/'), nil)
 eq(web.url('https://'), nil)

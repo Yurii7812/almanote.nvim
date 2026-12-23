@@ -2,10 +2,10 @@
 --   ・ファイルは <置き場>/attachments/ に写す。本文には普通の md（![](…)・[名前](…)）を1行入れる
 --   ・画像は、その行のすぐ下に高さ分の空きを取り、kitty の画像の決まりで端末に直接描く
 --     （Konsole・kitty・WezTerm・Ghostty）。ほかの端末では名前だけを出す
-local doc = require('almalog.doc')
+local doc = require('koyomi.doc')
 local M = {}
 local api, fn, uv = vim.api, vim.fn, vim.uv
-local ns = api.nvim_create_namespace('almalog.images')
+local ns = api.nvim_create_namespace('koyomi.images')
 
 M.width = 0.5 -- 窓の幅のどのくらいで出すか
 M.thumb = 12 -- サムネイルの高さ（行）
@@ -19,7 +19,7 @@ function M.is_image(name) return IMAGE[(name:match('%.(%w+)$') or ''):lower()] =
 function M.image_line(line) return line:match('^%s*!%[[^%]]*%]%(([^)]+)%)%s*$') end
 
 function M.supported()
-  if vim.env.ALMALOG_IMAGES then return vim.env.ALMALOG_IMAGES ~= '0' end
+  if vim.env.KOYOMI_IMAGES then return vim.env.KOYOMI_IMAGES ~= '0' end
   if not api.nvim_ui_send or #api.nvim_list_uis() == 0 then return false end
   local e = vim.env
   return (e.KONSOLE_VERSION or e.KITTY_WINDOW_ID or e.WEZTERM_PANE or e.GHOSTTY_RESOURCES_DIR or (e.TERM or ''):find('kitty')) ~= nil
@@ -157,7 +157,7 @@ end
 
 --- クリップボードにある種類と、取り出す関数
 local function clipboard()
-  if vim.env.ALMALOG_CLIPBOARD == '0' then return {} end
+  if vim.env.KOYOMI_CLIPBOARD == '0' then return {} end
   local list, get
   if vim.env.WAYLAND_DISPLAY and fn.executable('wl-paste') == 1 then
     list, get = { 'wl-paste', '--list-types' }, function(t) return { 'wl-paste', '--no-newline', '--type', t } end
@@ -176,7 +176,7 @@ end
 
 --- クリップボードの画像を取り出す道具があるか。無ければ、入れ方
 function M.missing_tool()
-  if vim.env.ALMALOG_CLIPBOARD == '0' or fn.has('mac') == 1 then return end
+  if vim.env.KOYOMI_CLIPBOARD == '0' or fn.has('mac') == 1 then return end
   local wl, x = vim.env.WAYLAND_DISPLAY and fn.executable('wl-paste') == 1, vim.env.DISPLAY and fn.executable('xclip') == 1
   if not wl and not x then return 'sudo apt install ' .. (vim.env.WAYLAND_DISPLAY and 'wl-clipboard' or 'xclip') end
 end
@@ -437,13 +437,13 @@ local function measure()
   local ok, ffi = pcall(require, 'ffi')
   if not ok then return end
   pcall(ffi.cdef, [[
-    struct almalog_winsize { unsigned short row, col, xpixel, ypixel; };
+    struct koyomi_winsize { unsigned short row, col, xpixel, ypixel; };
     int open(const char *path, int flags); int close(int fd); int ioctl(int fd, unsigned long req, ...);
   ]])
   for _, p in ipairs({ uv.fs_readlink('/proc/' .. uv.os_getppid() .. '/fd/1') or '', '/dev/tty' }) do
     local fd = p:match('^/dev/') and ffi.C.open(p, 0) or -1
     if fd >= 0 then
-      local s = ffi.new('struct almalog_winsize')
+      local s = ffi.new('struct koyomi_winsize')
       local r = ffi.C.ioctl(fd, fn.has('mac') == 1 and 0x40087468 or 0x5413, s) -- TIOCGWINSZ
       ffi.C.close(fd)
       if r == 0 and s.xpixel > 0 and s.ypixel > 0 and s.col > 0 and s.row > 0 then
@@ -456,7 +456,7 @@ end
 
 --- redo = 窓の大きさが変わった時に、場所を取り直す関数
 function M.setup(redo)
-  local g = api.nvim_create_augroup('almalog.media', { clear = true })
+  local g = api.nvim_create_augroup('koyomi.media', { clear = true })
   pcall(measure)
   api.nvim_create_autocmd({ 'VimResized', 'WinResized' }, { group = g, callback = function()
     pcall(measure)
@@ -474,7 +474,7 @@ function M.setup(redo)
   end })
   -- 画面が何行も書き直された時（消えていることがある）も描き直す
   local n = 0
-  api.nvim_set_decoration_provider(api.nvim_create_namespace('almalog.images.watch'), {
+  api.nvim_set_decoration_provider(api.nvim_create_namespace('koyomi.images.watch'), {
     on_start = function() n = 0 end,
     on_win = function(_, _, buf) return layout[buf] ~= nil and next(layout[buf]) ~= nil end,
     on_line = function() n = n + 1 end,

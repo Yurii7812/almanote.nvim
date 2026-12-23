@@ -1,0 +1,43 @@
+#!/bin/sh
+# koyomi-note を起動する。普段の Neovim とその設定には混ざらない、専用の環境で動かす。
+set -e
+case "${1:-}" in
+  --update)
+    installer=$(mktemp)
+    trap 'rm -f "$installer"' EXIT
+    # 最後まで取得できてから実行する。リポジトリの名前を変える前（almalog）でも取れるように
+    raw=https://raw.githubusercontent.com/Yurii7812
+    curl -fsSL "$raw/koyomi-note/main/install.sh" -o "$installer" 2>/dev/null ||
+      curl -fsSL "$raw/almalog/main/install.sh" -o "$installer" || {
+      echo 'koyomi-note: 更新を取得できませんでした。' >&2
+      exit 1
+    }
+    sh "$installer"
+    exit 0
+    ;;
+  --vault)
+    shift
+    export KOYOMI_CHOOSE=1
+    ;;
+esac
+base=${XDG_DATA_HOME:-$HOME/.local/share}/koyomi-note
+nvim=${KOYOMI_NVIM:-$base/nvim/v0.12.7/bin/nvim}
+if [ ! -x "$nvim" ]; then
+  echo "koyomi-note: Neovim が見つかりません（$nvim）。インストールをやり直してください。" >&2
+  exit 1
+fi
+export NVIM_APPNAME=koyomi-note
+if [ "${1:-}" = "mcp" ]; then
+  server=$base/app/lua/koyomi/mcp_server.lua
+  [ "${2:-}" = "web" ] || exec "$nvim" --headless -l "$server"
+  "$nvim" --headless -l "$server" setup || exit 1
+  # Ctrl+C を直接渡すと入口を閉じる前に落ちるので、別の組で動かして、こちらから止める
+  set +e
+  set -m 2>/dev/null
+  "$nvim" --headless -l "$server" serve &
+  pid=$!
+  trap 'kill -USR2 "$pid" 2>/dev/null' INT TERM HUP
+  while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
+  exit 0
+fi
+exec "$nvim" -u "$base/app/init.lua" "$@"
