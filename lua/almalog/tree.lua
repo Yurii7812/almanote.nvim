@@ -31,7 +31,7 @@ function M.link(dir, name)
     local b = vim.api.nvim_create_buf(false, true)
     vim.api.nvim_buf_set_lines(b, 0, -1, false, old)
     doc.add_section(b, name, dates.label(name))
-    doc.ensure_parent(b, parent)
+    doc.ensure_head(b, parent, doc.created(path, parent))
     local new = vim.api.nvim_buf_get_lines(b, 0, -1, false)
     vim.api.nvim_buf_delete(b, { force = true })
     if not vim.deep_equal(old, new) then M.write(path, table.concat(new, '\n') .. '\n') end

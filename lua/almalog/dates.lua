@@ -41,6 +41,22 @@ function M.parent(name)
   end
 end
 
+--- 今の時刻（時差付き）
+function M.now() return (os.date('%Y-%m-%dT%H:%M:%S%z'):gsub('(%d%d)(%d%d)$', '%1:%2')) end
+
+--- ページの一番上に出す名前
+function M.title(name)
+  local kind = M.kind(name)
+  if kind == 'day' then
+    local y, m, d = name:match('(%d+)%-(%d+)%-(%d+)')
+    local w = os.date('*t', time(tonumber(y), tonumber(m), tonumber(d))).wday
+    return ('%s（%s）'):format(name, ({ '日', '月', '火', '水', '木', '金', '土' })[w])
+  end
+  if kind == 'week' then return name:sub(1, 4) .. '年 ' .. M.label(name) end
+  if kind == 'month' then return name:sub(1, 4) .. '年' .. M.label(name) end
+  return name .. '年'
+end
+
 --- 上のファイルの見出しに出す文字
 function M.label(name)
   local kind = M.kind(name)

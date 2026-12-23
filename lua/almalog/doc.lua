@@ -92,8 +92,8 @@ end
 function M.ensure_marks(buf, size)
   local d = M.parse(buf)
   if not d.journal then
-    local at = d.lines[1]:match(PARENT) and 2 or 1
-    put(buf, at, at - 1, at == 2 and { '', M.JOURNAL, '' } or { M.JOURNAL, '' })
+    local _, top = M.head(d.lines)
+    put(buf, top + 1, top, top > 0 and { '', M.JOURNAL, '' } or { M.JOURNAL, '' })
     d = M.parse(buf)
   end
   local maxid, last_text = 0, 0
@@ -128,25 +128,57 @@ end
 
 local PARENT = '^%[.-%]%(%d%d%d%d[%w%-]*%.md%)$'
 
---- 一番上に置く、親へのリンク（年には無い）
-function M.parent_line(name)
+--- 一番上の決まった行（YAML・名前・親へのリンク）の、YAML の終わりと、全体の終わりの行
+function M.head(lines)
+  local yaml = 0
+  if lines[1] == '---' then
+    for i = 2, math.min(#lines, 30) do
+      if lines[i] == '---' then yaml = i break end
+    end
+  end
+  local last = yaml
+  if (lines[last + 1] or ''):match('^# %d%d%d%d') then last = last + 1 end
+  if (lines[last + 1] or ''):match(PARENT) then last = last + 1 end
+  return yaml, last
+end
+
+local function head_lines(name, title)
   local p = dates.parent(name)
-  return p and ('[%s](%s.md)'):format(dates.label(p), p)
+  return { title or '# ' .. dates.title(name), p and ('[%s](%s.md)'):format(dates.label(p), p) }
 end
 
 --- 新しい日のファイルの中身
-function M.new_day(name) return { M.parent_line(name), '', M.JOURNAL, '' } end
+function M.new_day(name)
+  return vim.list_extend({ '---', 'created: ' .. dates.now(), '---' }, vim.list_extend(head_lines(name), { '', M.JOURNAL, '' }))
+end
 
-function M.ensure_parent(buf, name)
-  local want = M.parent_line(name)
-  if not want then return end
-  local first = api.nvim_buf_get_lines(buf, 0, 1, false)[1]
-  if first == want then return end
-  if first:match(PARENT) then
-    put(buf, 1, 1, { want })
+--- いつ作られたか。新しければ今。前からある日はその日付、ほかは分かる中で一番古い日付
+function M.created(path, name)
+  local st = vim.uv.fs_stat(path)
+  if not st then return dates.now() end
+  if dates.kind(name) == 'day' then return name end
+  local t = st.mtime.sec
+  if st.birthtime and st.birthtime.sec > 0 then t = math.min(t, st.birthtime.sec) end
+  return os.date('%Y-%m-%d', t)
+end
+
+--- 一番上の決まった行を揃える。YAML に自分で足したものや、名前の後ろに書き足したものは残す
+function M.ensure_head(buf, name, created)
+  local lines = lines_of(buf)
+  local yaml, last = M.head(lines)
+  local new = vim.list_slice(lines, 1, yaml)
+  if yaml == 0 then
+    new = { '---', 'created: ' .. created, '---' }
   else
-    put(buf, 1, 0, first:match('%S') and { want, '' } or { want })
+    local has = false
+    for i = 2, yaml - 1 do has = has or lines[i]:match('^created:') ~= nil end
+    if not has then table.insert(new, 2, 'created: ' .. created) end
   end
+  local title, old = '# ' .. dates.title(name), lines[yaml + 1] or ''
+  vim.list_extend(new, head_lines(name, old:sub(1, #title) == title and old or nil))
+  if vim.deep_equal(new, vim.list_slice(lines, 1, last)) then return end
+  if last == 0 and (lines[1] or ''):match('%S') then new[#new + 1] = '' end
+  put(buf, 1, last, new)
 end
 
 --- 目次の見出しが無ければ作る

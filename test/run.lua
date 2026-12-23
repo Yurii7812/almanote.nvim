@@ -91,14 +91,15 @@ local dir = vim.fn.tempname()
 local m = require('almalog.mcp').new({ dir = dir, state = dir .. '/s/added.json', today = function() return '2026-12-23' end })
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
-eq(vim.fn.readfile(f), { '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
+eq(vim.fn.readfile(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
+eq(vim.list_slice(vim.fn.readfile(f), 4), { '# 2026-12-23（水）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
 assert(m.add_journal({ topics = { '続き' }, continue = true }))
 assert(m.add_journal({ topics = { '新しい話' } }))
-eq(vim.list_slice(vim.fn.readfile(f), 11), { '別の話', '', '続き', '', '---', '', '新しい話' })
+eq(vim.list_slice(vim.fn.readfile(f), 15), { '別の話', '', '続き', '', '---', '', '新しい話' })
 assert(m.fix_journal({ old = '樹種', new = '数珠' }))
-eq(vim.fn.readfile(f)[5], '数珠の話')
-eq(vim.fn.readfile(dir .. '/2026-W52.md'), { '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
-eq(vim.fn.readfile(dir .. '/2026.md'), { '# [12月](2026-12.md)' })
+eq(vim.fn.readfile(f)[9], '数珠の話')
+eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-W52.md'), 4), { '# 2026年 W52（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
+eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '', '# [12月](2026-12.md)' })
 eq((m.fix_journal({ old = '話', new = 'x' })), nil) -- どれか決まらない
 eq((m.fix_journal({ old = '続き', new = '' })), nil) -- 消せない
 eq((m.fix_journal({ old = '続き', new = ('長い'):rep(20) })), nil) -- 書き足せない
@@ -106,7 +107,7 @@ eq((m.add_journal({ topics = { '# 目次' } })), nil)
 eq((m.add_journal({ topics = { 'a\n---\nb' } })), nil)
 local hand = vim.fn.readfile(f)
 hand[#hand + 1] = '手で書いた'
-hand[13] = '続きを書き換えた'
+hand[17] = '続きを書き換えた'
 vim.fn.writefile(hand, f)
 eq((m.fix_journal({ old = '手で', new = 'x' })), nil) -- 手で書いた行
 eq((m.fix_journal({ old = '続き', new = 'x' })), nil) -- 後から書き換えた行
@@ -129,4 +130,12 @@ assert(m.read_almalog({ name = '2026-12-20', from = 4 }):find('う', 1, true))
 b = buf({ '# [W52（12/21〜27）](2026-W52.md)', '- 結論' })
 doc.add_section(b, '2026-W52', dates.label('2026-W52'))
 eq(get(b), { '# [W52（12/20〜26）](2026-W52.md)', '- 結論' })
+-- 一番上の決まった行
+b = buf({ '[W51（12/14〜20）](2026-W51.md)', '', doc.JOURNAL })
+doc.ensure_head(b, '2026-12-20', '2026-12-20')
+eq(get(b), { '---', 'created: 2026-12-20', '---', '# 2026-12-20（日）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL })
+b = buf({ '---', 'mood: x', '---', '# 2026-12-20（日） 大掃除', doc.JOURNAL })
+doc.ensure_head(b, '2026-12-20', '2026-12-20')
+doc.ensure_head(b, '2026-12-20', 'z')
+eq(get(b), { '---', 'created: 2026-12-20', 'mood: x', '---', '# 2026-12-20（日） 大掃除', '[W52（12/20〜26）](2026-W52.md)', doc.JOURNAL })
 print('ok')

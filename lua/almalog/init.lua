@@ -143,9 +143,13 @@ local function render(buf)
   api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   local function mark(row, col, opts) api.nvim_buf_set_extmark(buf, ns, row, col, opts) end
   local function color(row, s, e, hl, pri) mark(row, s, { end_col = e, hl_group = 'Almalog' .. hl, priority = pri or 100 }) end
-  for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+  local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local yaml = doc.head(lines)
+  for i, l in ipairs(lines) do
     local row = i - 1
-    if doc.is_mark(l) then
+    if i <= yaml then
+      if #l > 0 then color(row, 0, #l, 'Dim', 120) end
+    elseif doc.is_mark(l) then
       mark(row, 0, { conceal_lines = '' })
     else
       local a, b = l:find('<a id="r?%d+"></a>')
@@ -163,7 +167,8 @@ local function render(buf)
     local sharps = l:match('^(#+)%s') or l:match('^(#+)$')
     local quote = l:match('^%s*>')
     local _, dash = l:find('^%s*[-*] ')
-    if sharps and #sharps <= 6 then color(row, 0, #l, 'H' .. math.min(#sharps, 3))
+    if i <= yaml then
+    elseif sharps and #sharps <= 6 then color(row, 0, #l, 'H' .. math.min(#sharps, 3))
     elseif l:match('^%s*%-%-%-+%s*$') or l:match('^%s*%*%*%*+%s*$') then color(row, 0, #l, 'Rule')
     elseif quote then color(row, 0, #l, 'Quote')
     elseif dash then
@@ -182,6 +187,17 @@ local function plain(win)
   o.breakindentopt = 'list:-1' -- 折り返しは、文字の始まりに揃える
   o.conceallevel, o.concealcursor = 2, 'nc'
   o.foldenable, o.spell, o.list = false, false, false
+end
+
+--- 一番上の決まった行の次から見せる（読む時に場所を取らないように）
+local function show_body(win)
+  api.nvim_win_call(win, function()
+    local lines = api.nvim_buf_get_lines(0, 0, -1, false)
+    local _, last = doc.head(lines)
+    local top = math.min(last + 1, #lines)
+    while top < #lines and not lines[top]:match('%S') do top = top + 1 end
+    fn.winrestview({ topline = top, lnum = top, col = 0 })
+  end)
 end
 
 --- 右の目次では、ジャーナルの所を畳んで見えなくする
@@ -393,6 +409,11 @@ function M._rule()
   local row = api.nvim_win_get_cursor(0)[1]
   local d = doc.parse(0)
   if in_toc() or not d.journal or row < d.journal then return say('区切りは、ジャーナルの中で使います') end
+  -- 書いているうちに日付が変わっていたら、区切りの代わりに新しい日のページへ
+  if name_of(0) == M.writing and M.writing ~= dates.today() and not table.concat(d.lines, '', row + 1):match('%S') then
+    return M.today()
+  end
+  if not table.concat(d.lines, '', d.journal + 1):match('%S') then return end -- まだ何も書いていない
   local first = row -- この行までは残す
   while first > d.journal and not d.lines[first]:match('%S') do first = first - 1 end
   api.nvim_buf_set_lines(0, first, row, false, { '', '---', '', '' })
@@ -462,7 +483,8 @@ function M.write(quiet, dir)
     api.nvim_win_set_cursor(right, { d.items[1].lnum, 0 })
     show_chunk(d.items[1].id)
   end
-  api.nvim_win_call(right, function() fn.winrestview({ topline = 1 }) end)
+  local toc = doc.parse(buf).toc
+  api.nvim_win_call(right, function() fn.winrestview({ topline = toc }) end)
 end
 
 ---------------------------------------------------------------------------
@@ -491,6 +513,7 @@ function M.today()
   save_all()
   fn.mkdir(M.dir, 'p')
   watch()
+  M.writing = dates.today()
   local new = fn.filereadable(path(dates.today())) == 0
   edit(path(dates.today()))
   if new and api.nvim_buf_line_count(0) == 1 and api.nvim_get_current_line() == '' then
@@ -499,7 +522,7 @@ function M.today()
     vim.bo.modified = false -- 何も書かなければ、ファイルは作らない
     base[api.nvim_get_current_buf()] = lines
   else
-    doc.ensure_parent(0, dates.today())
+    doc.ensure_head(0, dates.today(), dates.today())
   end
   render(0)
   vim.cmd('normal! G')
@@ -511,7 +534,7 @@ local function open(name)
   edit(path(name))
   local buf = api.nvim_get_current_buf()
   if dates.kind(name) ~= 'day' then fill(buf, name) end
-  if dates.kind(name) ~= 'day' or fn.filereadable(path(name)) == 1 then doc.ensure_parent(buf, name) end
+  if dates.kind(name) ~= 'day' or fn.filereadable(path(name)) == 1 then doc.ensure_head(buf, name, doc.created(path(name), name)) end
   render(buf)
   return buf
 end
@@ -598,7 +621,7 @@ local function show_child(name)
   api.nvim_win_call(S.left, function()
     open(name)
     plain(S.left)
-    vim.cmd('normal! gg')
+    show_body(S.left)
   end)
   busy = false
 end
@@ -648,7 +671,8 @@ function M._step_section(dir)
   local d = doc.parse(api.nvim_win_get_buf(S.left))
   local stop = d.toc and d.journal and d.journal - 1 or #d.lines
   while stop > 1 and not d.lines[stop]:match('%S') do stop = stop - 1 end
-  if page(dir, 1, stop) then return end
+  local _, top = doc.head(d.lines)
+  if page(dir, top + 1, stop) then return end
   if not to then return next_file(dir) end
   if fn.mode() ~= 'i' then
     local _, last = doc.section(S.buf, to)
@@ -820,6 +844,13 @@ function M._follow()
   for _, l in ipairs(links()) do
     -- リンクの上にいなくても、その行にリンクがあれば開く
     if l.lnum == row and (not hit or (col >= l.s and col < l.e)) then hit = l end
+  end
+  if not hit then
+    -- 一番上の行（YAML・名前）では、親へのリンクを開く
+    local _, top = doc.head(api.nvim_buf_get_lines(0, 0, -1, false))
+    for _, l in ipairs(links()) do
+      if row <= top and l.lnum == top then hit = l end
+    end
   end
   if not hit then
     -- 左で本文を見ていたら、目次に戻る
