@@ -11,6 +11,7 @@ M.config = {
   dir = '~/almalog',
   lines = 30, -- 何行ごとに区切るか
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
+  write_at = 0.5, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
 
@@ -857,6 +858,18 @@ end
 ---------------------------------------------------------------------------
 local last_row = {}
 
+--- 一番下で書いている時、その行が画面の下に張り付かないように、真ん中あたりまで持ち上げる
+local function lift()
+  if fn.mode() ~= 'i' or fn.line('w$') < fn.line('$') then return end
+  local target = math.max(1, math.ceil(api.nvim_win_get_height(0) * M.config.write_at))
+  for _ = 1, 200 do
+    local at = fn.winline()
+    if at <= target or fn.line('w0') >= fn.line('.') then return end
+    vim.cmd('normal! \5')
+    if fn.winline() >= at then return end
+  end
+end
+
 local function moved(buf)
   if busy then return end
   local win = api.nvim_get_current_win()
@@ -888,6 +901,7 @@ local function moved(buf)
     if n then show_child(n) end
   end
   last_row[win] = row
+  lift()
 end
 
 ---------------------------------------------------------------------------

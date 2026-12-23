@@ -110,6 +110,7 @@ almalog mcp web
 return {
   dir = '~/almalog',
   lines = 30,
+  write_at = 0.5, -- 書いている行の高さ。0.5 で画面の真ん中、1 で普通の Vim と同じ
   keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', rule = '<C-l>' },
 }
 ```
