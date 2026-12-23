@@ -21,6 +21,7 @@ M.config = {
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
   links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
+  thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
 }
@@ -1575,6 +1576,7 @@ function M.setup(opts)
   M.dir = vim.fs.normalize(fn.fnamemodify(fn.expand(vim.env.ALMALOG_DIR or M.config.dir), ':p')):gsub('/$', '')
   set_colors()
   media.width = M.config.image_width
+  media.thumb = math.max(1, tonumber(M.config.thumb) or 12)
   media.setup(function()
     for _, w in ipairs(api.nvim_list_wins()) do
       local b = api.nvim_win_get_buf(w)

@@ -8,7 +8,7 @@ local api, fn, uv = vim.api, vim.fn, vim.uv
 local ns = api.nvim_create_namespace('almalog.images')
 
 M.width = 0.5 -- 窓の幅のどのくらいで出すか
-M.thumb = 6 -- サムネイルの高さ（行）
+M.thumb = 12 -- サムネイルの高さ（行）
 M.cell = 0.5 -- 文字1つの横 ÷ 縦
 
 local IMAGE = { png = true, jpg = true, jpeg = true, gif = true, webp = true, bmp = true, avif = true, heic = true, svg = true, tif = true, tiff = true }
