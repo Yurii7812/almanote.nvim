@@ -6,7 +6,7 @@ M.TOC = '# 目次'
 M.JOURNAL = '# ジャーナル'
 
 local ITEM = '^(%s*)%- %[(%d+)%]%(#%d+%) ?' -- 目次の行の、隠しておくリンクの部分
-M.INDENT = '  ' -- すぐ上の行の「続き」
+M.INDENT = '    ' -- すぐ上の行の「続き」
 
 local function lines_of(buf) return api.nvim_buf_get_lines(buf, 0, -1, false) end
 local function put(buf, first, last, new) api.nvim_buf_set_lines(buf, first - 1, last, false, new) end
