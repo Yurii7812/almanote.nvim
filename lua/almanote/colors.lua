@@ -1,7 +1,7 @@
--- 色の見本。vim は端末の色のまま、almanote は専用の色（init.lua）。ほかは背景と文字の色も決める
+-- 色の見本。vim は端末の色のまま、nvim は Neovim の標準の背景に almanote の色。ほかは背景と文字の色も決める
 local M = {}
 
-M.NAMES = { 'vim', 'almanote', 'gruvbox-dark', 'gruvbox-light', 'tokyonight', 'catppuccin-dark', 'catppuccin-light', 'nord', 'dracula', 'solarized-dark', 'solarized-light', 'paper', 'mono-dark', 'mono-light' }
+M.NAMES = { 'vim', 'nvim' } -- 下で足して、アルファベット順に並べる
 
 --- 背景 文字 薄い字 選んだ所 下のバー 赤 橙 黄 緑 水 青 紫
 local function p(light, s)
@@ -25,6 +25,9 @@ M.PALETTE = {
   ['mono-light'] = p(true, 'fafafa 222222 8c8c8c dddddd d0d0d0 000000 111111 555555 333333 222222 2a2a2a 666666'),
 }
 
+for n in pairs(M.PALETTE) do M.NAMES[#M.NAMES + 1] = n end
+table.sort(M.NAMES)
+
 --- 端末が256色の時に使う、一番近い番号
 function M.near(hex)
   local r, g, b = tonumber(hex:sub(2, 3), 16), tonumber(hex:sub(4, 5), 16), tonumber(hex:sub(6, 7), 16)
@@ -39,7 +42,7 @@ function M.near(hex)
   return best
 end
 
---- 名前 → { 組の名前 = { fg, bg, 飾り } }。vim と almanote は nil
+--- 名前 → { 組の名前 = { fg, bg, 飾り } }。vim と nvim は nil
 function M.groups(name)
   local c = M.PALETTE[name]
   if not c then return end
@@ -57,5 +60,23 @@ function M.groups(name)
   }
   return out, c.light
 end
+
+-- nvim の時の色。{ 色, 端末が256色の時の番号, 飾り }
+M.OWN = {
+  dark = {
+    H1 = { '#ffb454', 215, 'bold' }, H2 = { '#7dcfff', 117, 'bold' }, H3 = { '#9ece6a', 149, 'bold' },
+    Rule = { '#c792ea', 176 }, B1 = { '#ff7a93', 204, 'bold' }, B2 = { '#7aa2f7', 111, 'bold' }, B3 = { '#9ece6a', 149, 'bold' }, B4 = { '#ffb454', 215, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
+    Quote = { '#a9b1d6', 146, 'italic' }, Code = { '#ff9e64', 209 }, Bold = { '#ffffff', 231, 'bold' },
+    Dim = { '#5c6370', 241 }, Hit = { '#ff5f5f', 203, 'bold' },
+    Label = { '#87afd7', 110 }, Prompt = { '#87afd7', 110, 'bold' }, Info = { '#afaf87', 144 }, Pointer = { '#ff5f87', 204 }, Border = { '#6b7089', 60 },
+  },
+  light = {
+    H1 = { '#a85b00', 130, 'bold' }, H2 = { '#0068a8', 25, 'bold' }, H3 = { '#3d7a14', 64, 'bold' },
+    Rule = { '#8a3fb0', 97 }, B1 = { '#c2295a', 161, 'bold' }, B2 = { '#2f5fd0', 26, 'bold' }, B3 = { '#3d7a14', 64, 'bold' }, B4 = { '#a85b00', 130, 'bold' }, Link = { '#007a6c', 30, 'underline' },
+    Quote = { '#5a6080', 60, 'italic' }, Code = { '#b04a00', 130 }, Bold = { '#000000', 16, 'bold' },
+    Dim = { '#a8adb8', 248 }, Hit = { '#d70000', 160, 'bold' },
+    Label = { '#0068a8', 25 }, Prompt = { '#0068a8', 25, 'bold' }, Info = { '#7a6a00', 94 }, Pointer = { '#d7005f', 161 }, Border = { '#a0a4b0', 247 },
+  },
+}
 
 return M

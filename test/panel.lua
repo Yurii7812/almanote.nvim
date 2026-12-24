@@ -51,14 +51,20 @@ local function list()
   key('<CR>')
 end
 local C = require('almanote.colors')
+local function names() return table.concat(C.NAMES, ' ') end
+local sorted = vim.deepcopy(C.NAMES)
+table.sort(sorted)
+assert(names() == table.concat(sorted, ' ') and #C.NAMES == 14)
+local first = vim.fn.index(C.NAMES, 'vim') + 1
 list()
-assert(api.nvim_buf_line_count(0) == #C.NAMES and api.nvim_win_get_cursor(0)[1] == 1)
-for i = 2, #C.NAMES do
+assert(api.nvim_buf_line_count(0) == #C.NAMES and api.nvim_win_get_cursor(0)[1] == first)
+for i = 1, #C.NAMES - 1 do
   key('j')
-  assert(M.config.colors == C.NAMES[i])
-  if C.PALETTE[C.NAMES[i]] then
-    assert(bg() == C.PALETTE[C.NAMES[i]].bg, C.NAMES[i])
-    assert(vim.o.background == (C.PALETTE[C.NAMES[i]].light and 'light' or 'dark'))
+  local n = C.NAMES[(first - 1 + i) % #C.NAMES + 1]
+  assert(M.config.colors == n)
+  if C.PALETTE[n] then
+    assert(bg() == C.PALETTE[n].bg, n)
+    assert(vim.o.background == (C.PALETTE[n].light and 'light' or 'dark'))
   end
 end
 key('<Esc>') -- やめる。設定に戻る
@@ -66,9 +72,11 @@ assert(M.config.colors == 'vim' and bg() == nil and vim.o.background == 'dark')
 key('<Esc>')
 assert(settings.load().colors == 'vim')
 list()
-key('jj<CR>')
+key('j<CR>') -- 一番下の次は、一番上
 key('<Esc>')
-assert(settings.load().colors == 'gruvbox-dark' and bg() == '#282828')
+assert(settings.load().colors == C.NAMES[1] and bg() == C.PALETTE[C.NAMES[1]].bg)
+settings.save(M.config, 'colors', 'almanote') -- 前の名前で覚えていた分
+assert(settings.load().colors == 'nvim')
 assert(vim.v.errmsg == '', vim.v.errmsg)
 vim.fn.delete(root, 'rf')
 print('設定: ok')

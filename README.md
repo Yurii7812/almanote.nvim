@@ -222,7 +222,7 @@ listen_on unix:/tmp/kitty
 return {
   lang = 'ja', -- ja・en・ru
   font = 0, -- 文字の大きさ。0 で端末のまま
-  colors = 'vim', -- 色。gH の「色」で Enter を押すと一覧が出る（vim・almanote・gruvbox-dark・nord など14種）
+  colors = 'vim', -- 色。gH の「色」で Enter を押すと一覧が出る（vim・nvim・gruvbox-dark・nord など14種）
   lines = 30,
   show_time = false, -- true で、初めから時刻を出す
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ

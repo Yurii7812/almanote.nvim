@@ -96,6 +96,7 @@ function M.load()
   if type(conf.mcp) ~= 'table' then conf.mcp = nil end
   conf = vim.tbl_deep_extend('force', M.DEFAULT, conf)
   local s = saved()
+  for _, t in ipairs({ conf, s }) do if t.colors == 'almanote' then t.colors = 'nvim' end end -- 前の名前
   if err then conf.mcp.read = false end -- config.lua でオフにしていたかもしれない
   for _, it in ipairs(M.ITEMS) do
     if it.key then
