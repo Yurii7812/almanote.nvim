@@ -9,6 +9,10 @@ local settings, lang = require('almanote.settings'), require('almanote.lang')
 local conf = settings.load()
 lang.set(conf.lang)
 local T = lang.t
+if mode and vim.fn.has('win32') == 1 then
+  io.stderr:write('almanote: ' .. T('Windows では、スマホなど外からの接続（mcp web）はまだ使えません。') .. '\n')
+  os.exit(1)
+end
 local vault = require('almanote.vault')
 local dir, missing = vault.find(conf)
 dir = dir or not missing and vault.legacy()

@@ -87,6 +87,7 @@ end
 
 --- 公式の配布物を almanote の中に入れる
 local function install()
+  if vim.fn.has('mac') == 1 then return nil, T('Mac では、Tailscale のアプリを入れてください: https://tailscale.com/download') end
   local dir = share .. '/almanote/tailscale'
   local arch = (uv.os_uname().machine or ''):match('aarch64') and 'arm64' or 'amd64'
   local base = 'https://pkgs.tailscale.com/stable/'

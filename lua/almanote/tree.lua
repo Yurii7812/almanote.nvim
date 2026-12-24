@@ -37,7 +37,7 @@ function M.write(path, text)
   local real = vim.uv.fs_realpath(path) or path
   local st = vim.uv.fs_stat(real)
   local tmp = real .. '.tmp' .. vim.uv.os_getpid()
-  local f = assert(io.open(tmp, 'w'))
+  local f = assert(io.open(tmp, 'wb'))
   assert(f:write(text))
   assert(f:close())
   if st then vim.uv.fs_chmod(tmp, st.mode % 4096) end

@@ -34,7 +34,7 @@ end
 
 local function shown(it, conf, dir)
   if it.act == 'vault' then return fn.fnamemodify(dir, ':~') end
-  if it.act == 'manual' then return T('開く') end
+  if it.act == 'manual' or it.act == 'tutorial' then return T('開く') end
   local v = settings.get(conf, it.key)
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
   if it.key == 'lang' then return lang.NAMES[v] end
@@ -90,6 +90,10 @@ function M.open(o)
       if d ~= 0 then return end
       close()
       return M.manual(o)
+    elseif it.act == 'tutorial' then
+      if d ~= 0 then return end
+      close()
+      return o.tutorial()
     end
     local v = settings.step(it, settings.get(o.conf, it.key), d == 0 and 1 or d)
     local ok, why = pcall(settings.save, o.conf, it.key, v)

@@ -37,8 +37,17 @@ almanote.bar()
 
 vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback = function()
   if vim.fn.argc() > 0 then return end
-  local change = vim.env.ALMANOTE_CHOOSE == '1'
+  local change, practice = vim.env.ALMANOTE_CHOOSE == '1', vim.env.ALMANOTE_TUTORIAL == '1'
   local msg
+  local first = not dir and not missing and not vault.legacy() -- 初めての起動
+  local settings = require('almanote.settings')
+  if first and not settings.chosen('lang') then
+    local code = require('almanote.menu').lang()
+    if not code then return vim.cmd('qa!') end
+    settings.save(almanote.config, 'lang', code)
+    lang.set(code)
+    almanote.bar()
+  end
   if change and fixed then
     msg = lang.t('vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください')
   elseif change or not dir or not fixed and vault.renamed(dir) then
@@ -51,7 +60,9 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback =
   end
   local moved = require('almanote.weeks').migrate(almanote.dir)
   msg = moved and (msg and msg .. ' / ' .. moved or moved) or msg
+  if first then practice = require('almanote.tutorial').offer() end
   almanote.today()
+  if practice then return require('almanote.tutorial').start() end
   if msg then
     -- 1行に収める（はみ出すと Enter を求められて止まる）
     msg = 'almanote: ' .. msg

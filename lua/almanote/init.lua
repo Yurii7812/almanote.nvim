@@ -145,12 +145,13 @@ local function save_soon(buf)
   timer:start(1000, 0, vim.schedule_wrap(function() save(buf) end))
 end
 
-local watcher
+local watcher, watch_timer
 --- 置き場を見張って、外で変わったらすぐ画面に出す
 local function watch()
   if watcher or fn.isdirectory(M.dir) == 0 then return end
   watcher = vim.uv.new_fs_event()
   local t = vim.uv.new_timer()
+  watch_timer = t
   watcher:start(M.dir, {}, function()
     t:start(200, 0, vim.schedule_wrap(function()
       for _, b in ipairs(api.nvim_list_bufs()) do
@@ -802,7 +803,7 @@ local function hook_paste()
   local paste, held = vim.paste, nil
   vim.paste = function(lines, phase)
     if not name_of(api.nvim_get_current_buf()) or fn.mode() == 'c' then return paste(lines, phase) end
-    if phase == 1 and (lines[1] or ''):match('^%s*[\'"]?/') or phase == 1 and (lines[1] or ''):match('^%s*[\'"]?%a+://') then
+    if phase == 1 and ((lines[1] or ''):match('^%s*[\'"]?/') or (lines[1] or ''):match('^%s*"?%a:[/\\]')) or phase == 1 and (lines[1] or ''):match('^%s*[\'"]?%a+://') then
       held = vim.deepcopy(lines)
       return true
     elseif held and phase > 1 then
@@ -965,6 +966,7 @@ local function leave()
 end
 
 M._leave = leave
+function M._forget() trail = {} end
 
 function M.back()
   local t = table.remove(trail)
@@ -1440,7 +1442,9 @@ function M.settings()
   save_all()
   require('almanote.panel').open({
     conf = M.config, dir = M.dir, changed = apply, ime = M._ime_off,
+    tutorial = function() require('almanote.tutorial').start() end,
     vault = function()
+      if require('almanote.tutorial').running() then return say(T('練習を終えてから変えてください')) end
       if M.fixed_dir then return say(T('vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください')) end
       if valid() then close_screen() end
       S = nil
@@ -1613,12 +1617,30 @@ M._attach = attach
 
 local function ime_off()
   if vim.env.ALMANOTE_NO_IME then return end
-  for _, c in ipairs({ { 'fcitx5-remote', '-c' }, { 'fcitx-remote', '-c' }, { 'ibus', 'engine', 'xkb:us::eng' }, { 'im-select', 'com.apple.keylayout.ABC' } }) do
+  if fn.has('win32') == 1 then return pcall(require('almanote.windows').ime_off) end
+  for _, c in ipairs({ { 'fcitx5-remote', '-c' }, { 'fcitx-remote', '-c' }, { 'ibus', 'engine', 'xkb:us::eng' }, { 'macism', 'com.apple.keylayout.ABC' }, { 'im-select', 'com.apple.keylayout.ABC' } }) do
     if fn.executable(c[1]) == 1 then return pcall(vim.system, c, {}, function() end) end
   end
 end
 
 M._ime_off = ime_off
+
+--- 今の書く画面。無ければ空
+function M._state() return valid() and { kind = S.kind, buf = S.buf } or {} end
+
+--- 別の置き場に切り替える（練習の始めと終わり）
+function M._switch(dir)
+  save_all()
+  timer:stop()
+  if watcher then
+    watcher:close()
+    watch_timer:close()
+    watcher = nil
+  end
+  linked = {}
+  M._forget()
+  M.set_dir(dir)
+end
 
 --- vault（置き場所）を決める
 function M.set_dir(dir) M.dir = require('almanote.vault').full(dir) end

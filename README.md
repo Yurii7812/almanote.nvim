@@ -4,21 +4,43 @@
 
 **暦ノート術**のためのノート。almanac（暦）+ note で almanote。何も考えずに書いて、あとから目次、週、月へと縮めていくジャーナル。Neovim で動きます。全部オフラインで、中身はただの md ファイルです。
 
-## インストール（Linux / macOS）
+## インストール
+
+**Linux / Mac**：ターミナルを開いて、これを貼って Enter
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote/main/install.sh | sh
 ```
 
-専用の Neovim ごと入ります。普段の Neovim と設定には混ざりません。管理者権限も要りません。
+**Windows 10 / 11**（お試し版）：スタートメニューで「PowerShell」と打って開き、これを貼って Enter
 
-更新は `almanote --update`、起動は `almanote` です。
+```powershell
+irm https://raw.githubusercontent.com/Yurii7812/almanote/main/install.ps1 | iex
+```
+
+これだけで、必要なものが全部入ります。管理者権限は要りません。Neovim も専用のものが入るので、普段の Neovim と設定には混ざりません。
+
+- 起動：`almanote`（Windows はスタートメニューの almanote からも）。「見つかりません」と出たら、ターミナルを開き直してください
+- 最新版にする：`almanote --update`
+- 練習する：`almanote --tutorial`
 
 閉じると、開いた日の日付が端末に残ります。
 
 ### 初めて起動した時
 
-vault（書いたものを置くフォルダ）を決めます。そのまま `Enter` なら `~/almanote` です。`Tab` でフォルダの名前を補えます。あとで変えるには `almanote --vault`（前の vault の中身は、そのまま残ります）。
+1. **言葉**を選びます（日本語・English・Русский）
+2. **vault**（書いたものを置くフォルダ）を決めます。そのまま `Enter` なら `~/almanote` です。`Tab` でフォルダの名前を補えます。あとで変えるには `almanote --vault`（前の vault の中身は、そのまま残ります）
+3. **練習**するか選びます。5分くらいで、書く → 目次 → 週 まで一通りやります。練習用のノートを使うので、自分の vault は汚れません。あとからでも `gH` の設定か `almanote --tutorial` でできます
+
+### Mac・Windows で違うところ
+
+| | Mac | Windows |
+|---|---|---|
+| 画像の表示 | kitty・Ghostty・WezTerm で出る。標準のターミナルでは名前だけ | 名前だけ（`gM` でいつものアプリで開く） |
+| `Esc` で日本語入力を切る | [macism](https://github.com/laishulu/macism) か im-select を入れると効く | そのまま効く |
+| スマホなど外の AI から使う（`almanote mcp web`） | Tailscale のアプリを入れると使える | まだ使えない（パソコンの AI アプリの `almanote mcp` は使える） |
+
+Windows 版は、実機でまだ十分に試していません。
 
 ### almalog・koyomi-note を使っていた時
 
@@ -157,6 +179,8 @@ claude mcp add almanote -- ~/.local/bin/almanote mcp
 
 ほかのアプリでは、MCP の設定に、コマンドとして `almanote` のある場所（`~/.local/bin/almanote` を絶対パスで）、引数として `mcp` を入れます。
 
+Windows では、コマンドは `%LOCALAPPDATA%\almanote-data\bin\almanote.cmd` です（`%LOCALAPPDATA%` は実際の場所に書き換えて）。
+
 スマホや Web の AI から使う時：
 
 ```sh
@@ -196,6 +220,12 @@ return {
 
 ```sh
 rm -rf ~/.local/share/almanote ~/.local/bin/almanote ~/.local/bin/koyomi ~/.local/bin/koyomi-note ~/.local/bin/almalog
+```
+
+Windows は PowerShell で:
+
+```powershell
+Remove-Item -Recurse -Force "$env:LOCALAPPDATA\almanote-data", "$([Environment]::GetFolderPath('Programs'))\almanote.lnk"
 ```
 
 vault（書いたもの）は残ります。前の名前から移した時の控え（`~/.local/share/almanote/backup/`）は消えます。

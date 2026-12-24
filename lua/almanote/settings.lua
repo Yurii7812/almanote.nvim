@@ -36,6 +36,8 @@ M.ITEMS = {
   { key = 'mcp.add', label = '入れる', help = 'AI が話した言葉を今日のジャーナルに足す' },
   { key = 'mcp.fix', label = '直す', help = 'AI が、自分で入れた言葉を1か所ずつ直す' },
   { key = 'mcp.attach', label = '添付', help = 'AI が画像や資料を今日のジャーナルに付ける' },
+  { section = '使い方' },
+  { act = 'tutorial', label = '練習', help = 'Enter で、練習用のノートを使って一通りやってみる（5分くらい）' },
 }
 
 local function file() return fn.stdpath('config') .. '/settings.json' end
@@ -98,6 +100,13 @@ function M.save(conf, key, v)
   local s = saved()
   put(s, key, v)
   require('almanote.tree').write(file(), vim.json.encode(s) .. '\n')
+end
+
+--- gH か config.lua で、もう決めてあるか
+function M.chosen(key)
+  if M.get(saved(), key) ~= nil then return true end
+  local ok, r = pcall(dofile, fn.stdpath('config') .. '/config.lua')
+  return ok and type(r) == 'table' and M.get(r, key) ~= nil
 end
 
 --- 次（前）の値

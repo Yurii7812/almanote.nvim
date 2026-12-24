@@ -59,9 +59,50 @@ function M.save(dir)
   require('almanote.tree').write(file(), dir .. '\nkeep\n')
 end
 
-local function sh(cmd)
-  local r = vim.system(cmd, { text = true }):wait()
-  return r.code == 0, vim.trim(r.stderr or '')
+--- フォルダごと写す。更新した日時も同じにする
+local function copy(from, to)
+  local st, why = uv.fs_lstat(from)
+  if not st then return nil, why end
+  if st.type == 'link' then
+    local at = uv.fs_readlink(from)
+    return uv.fs_symlink(at, to, { dir = is_dir(from) })
+  elseif st.type == 'directory' then
+    local ok, err = uv.fs_mkdir(to, 448)
+    if not ok then return nil, err end
+    for f in vim.fs.dir(from) do
+      ok, err = copy(from .. '/' .. f, to .. '/' .. f)
+      if not ok then return nil, err end
+    end
+    uv.fs_chmod(to, st.mode % 4096)
+  elseif st.type == 'file' then
+    local ok, err = uv.fs_copyfile(from, to, { excl = true })
+    if not ok then return nil, err end
+  else
+    return nil, short(from)
+  end
+  uv.fs_utime(to, st.atime.sec, st.mtime.sec)
+  return true
+end
+
+local function bytes(p)
+  local f = io.open(p, 'rb')
+  if not f then return end
+  local s = f:read('*a')
+  f:close()
+  return s
+end
+
+--- 写したものが、元と同じか
+local function same(a, b)
+  local x, y = uv.fs_lstat(a), uv.fs_lstat(b)
+  if not x or not y or x.type ~= y.type then return nil, short(a) end
+  if x.type == 'link' then return uv.fs_readlink(a) == uv.fs_readlink(b), short(a) end
+  if x.type == 'file' then return x.size == y.size and bytes(a) == bytes(b), short(a) end
+  for f in vim.fs.dir(a) do
+    local ok, why = same(a .. '/' .. f, b .. '/' .. f)
+    if not ok then return nil, why end
+  end
+  return true
 end
 
 --- from を to に移す。先に控えを取り、同じ中身か確かめてから動かす。返すのは控えの場所か、nil と理由
@@ -73,14 +114,19 @@ function M.move(from, to)
   end
   local keep = fn.stdpath('data') .. '/backup/' .. vim.fs.basename(from) .. '-' .. os.date('%Y%m%d-%H%M%S')
   fn.mkdir(vim.fs.dirname(keep), 'p')
-  local ok, why = sh({ 'cp', '-pR', from, keep })
-  if ok then ok, why = sh({ 'diff', '-r', from, keep }) end
-  if not ok then return nil, T('控えを取れなかったので、移していません。') .. why end
+  local ok, why = copy(from, keep)
+  if ok then ok, why = same(from, keep) end
+  if not ok then return nil, T('控えを取れなかったので、移していません。') .. tostring(why) end
   local undo = {} -- 取り消しの記録は場所ごとなので、一緒に移す
   for _, n in ipairs(notes(from)) do undo[n] = fn.undofile(from .. '/' .. n .. '.md') end
   fn.mkdir(vim.fs.dirname(to), 'p')
-  ok, why = sh({ 'mv', from, to })
-  if not ok then return nil, T('移せませんでした。') .. why .. T('（控え: ') .. short(keep) .. T('）') end
+  ok, why = uv.fs_rename(from, to)
+  if not ok and tostring(why):find('EXDEV') then -- 別のディスクへは、写してから元を消す
+    ok, why = copy(from, to)
+    if ok then ok, why = same(from, to) end
+    if ok then fn.delete(from, 'rf') else fn.delete(to, 'rf') end
+  end
+  if not ok then return nil, T('移せませんでした。') .. tostring(why) .. T('（控え: ') .. short(keep) .. T('）') end
   for n, u in pairs(undo) do
     if uv.fs_stat(u) then uv.fs_rename(u, fn.undofile(to .. '/' .. n .. '.md')) end
   end
@@ -112,6 +158,7 @@ function M.choose(o)
   vim.api.nvim_win_set_buf(0, buf)
   local win = vim.wo[0][0]
   win.number, win.wrap, win.linebreak = false, true, true
+  win.fillchars = 'eob: '
   local last = vim.o.laststatus
   vim.o.laststatus = 0
   local note

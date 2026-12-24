@@ -214,14 +214,18 @@ eq({ vault.check(dir .. '/new/x') }, {})
 eq(m.rpc({ id = 1, method = 'tools/call', params = { name = 'list_almalog' } }).result.isError, false) -- 前の名前
 -- 添付
 local media = require('almanote.media')
-local src = vim.fn.tempname()
+local win = vim.fn.has('win32') == 1
+local src = vim.fs.normalize(vim.fn.tempname())
 vim.fn.mkdir(src, 'p')
 vim.fn.writefile({ 'x' }, src .. '/請求 書(1).pdf')
 vim.fn.writefile({ 'y' }, src .. '/a.png')
 eq(media.paths(src .. '/a.png'), { src .. '/a.png' })
 eq(media.paths("'" .. src .. "/請求 書(1).pdf' " .. src .. '/a.png'), { src .. '/請求 書(1).pdf', src .. '/a.png' })
-eq(media.paths(src .. '/請求\\ 書\\(1\\).pdf'), { src .. '/請求 書(1).pdf' })
-eq(media.paths('file://' .. src .. '/%E8%AB%8B%E6%B1%82%20%E6%9B%B8(1).pdf'), { src .. '/請求 書(1).pdf' })
+if win then
+  local back = src:gsub('/', '\\')
+  eq(#media.paths('"' .. back .. '\\請求 書(1).pdf" ' .. back .. '\\a.png'), 2)
+else eq(media.paths(src .. '/請求\\ 書\\(1\\).pdf'), { src .. '/請求 書(1).pdf' }) end
+eq(media.paths('file://' .. (win and '/' or '') .. src .. '/%E8%AB%8B%E6%B1%82%20%E6%9B%B8(1).pdf'), { src .. '/請求 書(1).pdf' })
 eq(media.paths('/none/a.png'), nil)
 eq(media.paths(src .. '/a.png を見て'), nil)
 eq(media.add_file(dir, src .. '/請求 書(1).pdf'), '[請求 書(1).pdf](attachments/請求_書_1_.pdf)')
@@ -344,7 +348,7 @@ local olds = {}
 for f in vim.fs.dir(wd) do olds[f] = vim.fn.readfile(wd .. '/' .. f) end
 assert(weeks.migrate(wd, wb):find('移しました', 1, true))
 for f, l in pairs(olds) do eq(vim.fn.readfile(vim.fn.glob(wb .. '/*/' .. f)), l) end -- 控え
-eq(vim.fn.glob(wd .. '/*-W*.md'), '')
+for f in vim.fs.dir(wd) do assert(not f:find('-W', 1, true), f) end
 eq(r2('2026-12-w4'), { '---', 'created: 2026-12-23', 'mood: x', '---', '# 2026年12月 第4週（12/20〜26） 冬至', '[12月](2026-12.md)', '', 'まえがき', '', '# [12-23](2026-12-23.md) メモ', '- 結論', '  - 続き', '', '# 自分の見出し', '- 自由', '', '# [12-24](2026-12-24.md)' })
 eq(vim.list_slice(r2('2026-12-w5'), 4), { '# 2026年12月 第5週（12/27〜31）', '[12月](2026-12.md)', '', '# [12-28](2026-12-28.md)', '- 年末' })
 eq(vim.list_slice(r2('2027-01-w1'), 4), { '# 2027年1月 第1週（1/1〜9）', '[1月](2027-01.md)', '', '# [01-01](2027-01-01.md)', '- 元日 [前の週](2026-12-w4.md)' })
@@ -455,6 +459,10 @@ local attach = require('almanote.attach')
 for _, ip in ipairs({ '127.0.0.1', '10.1.1.1', '192.168.0.2', '172.20.0.1', '100.100.1.1', '169.254.1.1', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '' }) do assert(attach.private(ip), ip) end
 for _, ip in ipairs({ '8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1' }) do assert(not attach.private(ip), ip) end
 eq(attach.name('../../a<b>\n.png'), 'ab.png')
+if vim.fn.executable('curl') == 0 then
+  print('ok（curl が無いので、送るページは試していない）')
+  do return end
+end
 -- 送るページ。実際に HTTP で
 do
   local http, KEY = require('almanote.http'), ('a'):rep(64)

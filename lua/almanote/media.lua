@@ -21,6 +21,7 @@ function M.image_line(line) return line:match('^%s*!%[[^%]]*%]%(([^)]+)%)%s*$') 
 
 function M.supported()
   if vim.env.ALMANOTE_IMAGES then return vim.env.ALMANOTE_IMAGES ~= '0' end
+  if fn.has('win32') == 1 then return false end -- Windows の端末には、画像が届かない
   if not api.nvim_ui_send or #api.nvim_list_uis() == 0 then return false end
   local e = vim.env
   return (e.KONSOLE_VERSION or e.KITTY_WINDOW_ID or e.WEZTERM_PANE or e.GHOSTTY_RESOURCES_DIR or (e.TERM or ''):find('kitty')) ~= nil
@@ -37,7 +38,8 @@ function M.paths(text)
   if text == '' or #text > 20000 then return end
   local function file(p)
     p = p:match('^file://[^/]*(/.*)$') and unescape(p:match('^file://[^/]*(/.*)$')) or p
-    if p:sub(1, 1) ~= '/' then return end
+    if fn.has('win32') == 1 then p = p:gsub('^/(%a:)', '%1') end
+    if p:sub(1, 1) ~= '/' and not p:match('^%a:[/\\]') then return end
     local st = uv.fs_stat(p)
     return st and st.type == 'file' and p or nil
   end
@@ -52,7 +54,7 @@ function M.paths(text)
       if q then
         if c == q then q = nil else word[#word + 1] = c end
       elseif c == "'" or c == '"' then q = c
-      elseif c == '\\' then i = i + 1 word[#word + 1] = text:sub(i, i)
+      elseif c == '\\' and fn.has('win32') == 0 then i = i + 1 word[#word + 1] = text:sub(i, i)
       elseif c:match('%s') then break
       else word[#word + 1] = c end
       i = i + 1
@@ -156,6 +158,28 @@ function M.fetch(root, url, done)
   get(1)
 end
 
+--- Mac: 元からある osascript で取り出す
+local function mac_clipboard()
+  local function run(...) return vim.system({ 'osascript', ... }, { text = true }):wait(10000).stdout or '' end
+  local info = run('-e', 'clipboard info')
+  if info:find('furl', 1, true) then
+    return { ['text/uri-list'] = true }, function()
+      return 'file://' .. (vim.trim(run('-e', 'POSIX path of (the clipboard as «class furl»)')):gsub('%%', '%%25'))
+    end
+  elseif info:find('PNGf', 1, true) or info:find('TIFF', 1, true) then
+    return { ['image/png'] = true }, function()
+      local tmp = fn.tempname() .. '.png'
+      run('-e', ('set f to open for access POSIX file "%s" with write permission'):format(tmp), '-e', 'write (the clipboard as «class PNGf») to f', '-e', 'close access f')
+      local f = io.open(tmp, 'rb')
+      local s = f and f:read('*a') or ''
+      if f then f:close() end
+      os.remove(tmp)
+      return s
+    end
+  end
+  return {}
+end
+
 --- クリップボードにある種類と、取り出す関数
 local function clipboard()
   if vim.env.ALMANOTE_CLIPBOARD == '0' then return {} end
@@ -165,8 +189,10 @@ local function clipboard()
   elseif vim.env.DISPLAY and fn.executable('xclip') == 1 then
     list = { 'xclip', '-selection', 'clipboard', '-t', 'TARGETS', '-o' }
     get = function(t) return { 'xclip', '-selection', 'clipboard', '-t', t, '-o' } end
-  elseif fn.has('mac') == 1 and fn.executable('pngpaste') == 1 then
-    return { ['image/png'] = true }, function() return vim.system({ 'pngpaste', '-' }):wait(10000).stdout or '' end
+  elseif fn.has('mac') == 1 then
+    return mac_clipboard()
+  elseif fn.has('win32') == 1 then
+    return require('almanote.windows').clipboard()
   else
     return {}
   end
@@ -177,7 +203,7 @@ end
 
 --- クリップボードの画像を取り出す道具があるか。無ければ、入れ方
 function M.missing_tool()
-  if vim.env.ALMANOTE_CLIPBOARD == '0' or fn.has('mac') == 1 then return end
+  if vim.env.ALMANOTE_CLIPBOARD == '0' or fn.has('mac') == 1 or fn.has('win32') == 1 then return end
   local wl, x = vim.env.WAYLAND_DISPLAY and fn.executable('wl-paste') == 1, vim.env.DISPLAY and fn.executable('xclip') == 1
   if not wl and not x then return 'sudo apt install ' .. (vim.env.WAYLAND_DISPLAY and 'wl-clipboard' or 'xclip') end
 end
@@ -237,6 +263,7 @@ local function converter(src, png)
     { 'magick', src .. '[0]', '-auto-orient', '-resize', '1000x1000>', png },
     { 'convert', src .. '[0]', '-auto-orient', '-resize', '1000x1000>', png },
     { 'ffmpeg', '-loglevel', 'error', '-y', '-i', src, '-frames:v', '1', '-vf', "scale='min(1000,iw)':-1", png },
+    { 'sips', '-s', 'format', 'png', '-Z', '1000', src, '--out', png }, -- Mac に元からある
     { 'gdk-pixbuf-thumbnailer', '-s', '1000', src, png },
   }) do
     if fn.executable(c[1]) == 1 then return c end
@@ -435,6 +462,7 @@ end
 
 --- 端末の文字1つの大きさから、横 ÷ 縦 を知る
 local function measure()
+  if fn.has('win32') == 1 then return end
   local ok, ffi = pcall(require, 'ffi')
   if not ok then return end
   pcall(ffi.cdef, [[

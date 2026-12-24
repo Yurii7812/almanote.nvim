@@ -17,6 +17,10 @@ case "${1:-}" in
     shift
     export ALMANOTE_CHOOSE=1
     ;;
+  --tutorial)
+    shift
+    export ALMANOTE_TUTORIAL=1
+    ;;
 esac
 base=${XDG_DATA_HOME:-$HOME/.local/share}/almanote
 nvim=${ALMANOTE_NVIM:-$base/nvim/v0.12.7/bin/nvim}
@@ -44,7 +48,7 @@ case "${1:-}" in
   *)
     if [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
       size=$(stty size 2>/dev/null) || size=
-      awk -v today="$(date +%Y-%m-%d)" -v rows="${size% *}" -v cols="${size#* }" -f "$base/app/bin/date.awk" 2>/dev/null || :
+      "$nvim" -l "$base/app/bin/date.lua" "${size#* }" "${size% *}" 2>/dev/null || :
     fi
     ;;
 esac

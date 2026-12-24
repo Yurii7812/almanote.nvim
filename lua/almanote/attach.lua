@@ -81,8 +81,9 @@ end
 --- このパソコンの中のファイル。隠しフォルダ（鍵などがある）の中は断る
 function M.path(root, path)
   path = path:gsub('^file://', '')
-  if path:sub(1, 2) == '~/' then path = (vim.env.HOME or '') .. path:sub(2) end
-  local real = path:sub(1, 1) == '/' and uv.fs_realpath(path)
+  if path:sub(1, 2) == '~/' then path = uv.os_homedir() .. path:sub(2) end
+  local real = (path:sub(1, 1) == '/' or path:match('^%a:[/\\]')) and uv.fs_realpath(path)
+  if real then real = vim.fs.normalize(real) end
   if not real then return nil, T('ファイルが見つかりません。path は / から始まる場所にしてください') end
   if real:find('/%.') then return nil, T('隠しフォルダや隠しファイルは付けられません') end
   return M.put(root, real, vim.fs.basename(path))
