@@ -21,7 +21,7 @@ M.DEFAULT = {
 M.ITEMS = {
   { section = '表示' },
   { key = 'lang', label = '言語', choices = { 'ja', 'en', 'ru' }, help = '画面の言葉。ノートの中身は書き換わりません' },
-  { key = 'font', label = '文字の大きさ', range = { 8, 40, 1 }, from = 12, help = '←→ で変え、Enter で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります' },
+  { key = 'font', label = '文字の大きさ', range = { 8, 40, 1 }, from = 12, help = '←→ で変え、0 で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります' },
   { key = 'left', label = '書く画面の左の幅', range = { 0.3, 0.8, 0.05 }, percent = true, help = 'gm の左の窓の幅' },
   { key = 'write_at', label = '書いている行の高さ', range = { 0.3, 1, 0.05 }, percent = true, help = '画面の上からどのくらいの所で書くか。100% で一番下' },
   { key = 'show_time', label = '書いた時刻', help = '行の先頭に時刻を出す。gt でも切り替わります' },

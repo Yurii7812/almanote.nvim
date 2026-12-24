@@ -113,7 +113,7 @@ function M.open(o)
     if items[i] then at, note = i, nil end
     draw()
   end
-  local function change(d)
+  local function change(d, reset)
     local it = items[at]
     note = nil
     if it.act == 'vault' then
@@ -131,7 +131,12 @@ function M.open(o)
     end
     local v = settings.step(it, settings.get(o.conf, it.key), d == 0 and 1 or d)
     if it.key == 'font' then
-      if d == 0 then v = 0 end
+      if d == 0 then return draw() end -- Enter は「これでいい」。元に戻すのは 0
+      if reset then v = 0
+      elseif o.conf.font == 0 then -- 今見えている大きさから始める。変わったのが分かるように
+        local b = require('almanote.font').base()
+        if b then v = math.min(it.range[2], math.max(it.range[1], b + d)) end
+      end
       if v == o.conf.font then return draw() end
       -- 端末が聞いてくれた時だけ覚える（keep は、開き直せば効く時）
       return require('almanote.font').set(v, function(why, keep)
@@ -166,6 +171,7 @@ function M.open(o)
   map({ 'l', '<Right>' }, function() change(1) end)
   map({ 'h', '<Left>' }, function() change(-1) end)
   map({ '<CR>', '<Space>' }, function() change(0) end)
+  map({ '0' }, function() if items[at].key == 'font' then change(-1, true) end end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gH' }, close)
   map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gg', 'G' }, function() end)
 end

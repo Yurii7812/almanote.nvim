@@ -80,8 +80,7 @@ local function profile_file(name)
   end
 end
 
-local function write_profiles(base)
-  local dir = data_home() .. '/konsole'
+local function base_font(base) -- 元のプロファイルのファイルと、その文字
   local file = profile_file(base ~= '' and base or nil)
   local font, p, seen = nil, file, 0
   while p and not font and seen < 5 do -- 親に書いてあることもある
@@ -89,6 +88,22 @@ local function write_profiles(base)
     if p and not p:match('^/') then p = nil end
   end
   font = font or ini(config_home() .. '/kdeglobals', 'fixed') or 'Monospace,10,-1,5,50,0,0,0,0,0'
+  return file, font
+end
+
+--- 端末の今の大きさ。分かる時だけ
+function M.base()
+  if kind() ~= 'konsole' or changed then return end
+  local now = konsole('profile')
+  if not now then return end
+  local _, font = base_font(now:match('^almanote%-%d+$') and '' or now)
+  local n = tonumber(font:match('^[^,]*,([%d.]+)'))
+  return n and n > 0 and math.floor(n + 0.5) or nil
+end
+
+local function write_profiles(base)
+  local dir = data_home() .. '/konsole'
+  local file, font = base_font(base)
   vim.fn.mkdir(dir, 'p')
   for n = MIN, MAX do
     local out = { '[Appearance]', 'Font=' .. font:gsub('^([^,]*),[^,]*', '%1,' .. n), '', '[General]', 'Name=almanote-' .. n, 'Parent=' .. (file or 'FALLBACK/') }
