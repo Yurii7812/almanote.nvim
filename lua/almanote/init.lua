@@ -15,6 +15,8 @@ local M = {}
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace('almanote')
 local ns_dim = api.nvim_create_namespace('almanote.dim')
+local ns_label = api.nvim_create_namespace('almanote.label')
+local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
@@ -229,7 +231,9 @@ local function render(buf)
     if i <= yaml then
       if #l > 0 then color(row, 0, #l, 'Dim', 120) end
     elseif doc.is_mark(l) then
-      mark(row, 0, { conceal_lines = '' })
+      -- 書く画面では、目印の行が「--- ブロック1」の見出しになる（labels）
+      if S and S.kind == 'toc' and S.buf == buf and doc.mark_id(l) then mark(row, 0, { end_col = #l, conceal = '' })
+      else mark(row, 0, { conceal_lines = '' }) end
     else
       local image = media.image_line(l)
       if image then
@@ -294,6 +298,29 @@ local function show_body(win)
   end)
 end
 
+--- 書く画面の、ブロックの見出し「--- ブロック1」。左は目印の行に、右はそのブロックの箇条書きの上に出す。
+--- 箇条書きの無いブロックも、間なら見出しだけ出る。画面だけで、ファイルには入らない
+labels = function()
+  local d = doc.parse(S.buf)
+  api.nvim_buf_clear_namespace(S.buf, ns_label, 0, -1)
+  local function text(id) return { '--- ' .. T('ブロック%d'):format(id), id == S.id and 'AlmanoteRule' or 'AlmanoteDim' } end
+  local order = {}
+  for i, m in ipairs(d.marks) do
+    order[m.id] = i
+    if doc.is_mark(d.lines[m.lnum]) then api.nvim_buf_set_extmark(S.buf, ns_label, m.lnum - 1, 0, { virt_text = { text(m.id) }, virt_text_pos = 'inline' }) end
+  end
+  local done = 0
+  for _, it in ipairs(d.items) do
+    local to = order[it.id] or 0
+    if to > done then
+      local v = {}
+      for i = done + 1, to do v[#v + 1] = { text(d.marks[i].id) } end
+      api.nvim_buf_set_extmark(S.buf, ns_label, it.lnum - 1, 0, { virt_lines = v, virt_lines_above = true })
+      done = to
+    end
+  end
+end
+
 --- 右の目次では、ジャーナルの所を畳んで見えなくする
 local function fold_journal()
   local d = doc.parse(S.buf)
@@ -315,7 +342,7 @@ local function in_toc() return valid() and S.kind == 'toc' and api.nvim_get_curr
 
 after_sync = function(buf)
   render(buf)
-  if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() end
+  if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end
 end
 
 --- 2画面を終える。keep の窓だけを残す
@@ -329,6 +356,7 @@ local function close_screen(keep)
       if name_of(b) then
         doc.clean(b)
         api.nvim_buf_clear_namespace(b, ns_dim, 0, -1)
+        api.nvim_buf_clear_namespace(b, ns_label, 0, -1)
         render(b)
         save(b)
       end
@@ -381,6 +409,7 @@ end
 
 --- 日の GM では区切りと表示ページを分ける。画像と折り返しも高さに入れる。
 local function toc_pages(first, last)
+  if doc.is_mark(fn.getbufoneline(S.buf, first - 1)) then first = first - 1 end -- 見出しから
   return paging.starts(first, last, api.nvim_win_get_height(S.left), function(row)
     return text_height(row, row) + (media.rows(S.buf, row, row))
   end)
@@ -411,6 +440,7 @@ local function show_chunk(id, target)
       api.nvim_buf_set_extmark(S.buf, ns_dim, a - 1, 0, { end_row = b, end_col = 0, hl_group = 'AlmanoteDim', priority = 200, strict = false })
     end
   end
+  labels()
   dim(d.journal, first - 1)
   dim(last + 1, #d.lines)
   tell_soon()
@@ -1685,7 +1715,7 @@ local function attach(buf)
   au({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, function()
     if day then track(buf) end
     render(buf)
-    if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() end
+    if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end
     save_soon(buf)
   end)
   au({ 'CursorMoved', 'CursorMovedI' }, function() moved(buf) end)

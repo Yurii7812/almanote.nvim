@@ -26,6 +26,19 @@ local function hint(block, p, total)
   assert(vim.wait(1000, function() return M.hint():find(text, 1, true) ~= nil end), M.hint())
 end
 local function view() return api.nvim_win_call(left, fn.winsaveview) end
+hint(2, 1, 1) -- 時刻の無い日は、最後のブロックから
+local function screen()
+  vim.cmd('redraw')
+  local l = {}
+  for r = 1, vim.o.lines do local t = '' for c = 1, vim.o.columns do t = t .. fn.screenstring(r, c) end l[r] = t end
+  return table.concat(l, '\n')
+end
+local shown = screen()
+assert(shown:find('%-%-%- Block 2.*second block'), shown) -- 左：見出しの下に文
+assert(shown:find('%-%-%- Block 1.*first.*%-%-%- Block 2.*second'), shown) -- 右：見出しの下に箇条書き
+assert(not table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n'):find('--- Block', 1, true))
+M._step(-1)
+M._step(-1)
 hint(1, 1, 2)
 local first = view()
 local pos = api.nvim_win_get_cursor(right)
