@@ -261,7 +261,8 @@ local function render(buf)
     elseif quote then color(row, 0, #l, 'Quote')
     elseif dash then
       local depth = math.floor((dash - 2) / #doc.INDENT) + 1
-      color(row, dash - 2, dash - 1, 'B' .. math.min(depth, doc.DEPTH))
+      -- ファイルは「-」のまま、画面では点に見せる
+      mark(row, dash - 2, { virt_text = { { '•', 'AlmanoteB' .. math.min(depth, doc.DEPTH) } }, virt_text_pos = 'overlay', priority = 100 })
     end
     for a, b in l:gmatch('()%*%*[^*]+%*%*()') do color(row, a - 1, b - 1, 'Bold', 105) end
     for a, b in l:gmatch('()`[^`]+`()') do color(row, a - 1, b - 1, 'Code', 106) end
