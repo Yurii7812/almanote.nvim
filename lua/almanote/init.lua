@@ -8,23 +8,17 @@ local pick = require('almanote.pick')
 local stamp = require('almanote.stamp')
 local web = require('almanote.web')
 
+local lang = require('almanote.lang')
+local T = lang.t
 local M = {}
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace('almanote')
 local ns_dim = api.nvim_create_namespace('almanote.dim')
 
-M.config = {
+M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  lines = 30, -- 何行ごとに区切るか
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
-  write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
-  show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
-  left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
-  links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
-  thumb = 12, -- サムネイルの高さ（行）
-  image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
-  ime = true, -- ノーマルモードに戻ったら日本語入力を切る
-}
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
+})
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
 local S
@@ -86,6 +80,10 @@ end
 
 --- :w の中身。時刻を入れて書く
 local function write_file(buf, p)
+  -- 新しいファイルだと Neovim に覚えさせておく（しないと、開き直した時に「外で作られた」と聞かれて止まる）
+  if fn.filereadable(p) == 0 and vim.fs.normalize(p) == vim.fs.normalize(api.nvim_buf_get_name(buf)) then
+    pcall(api.nvim_buf_call, buf, function() vim.cmd('noautocmd silent write!') end)
+  end
   tree.write(p, table.concat(stamp.join(track(buf)), '\n') .. '\n')
   if vim.fs.normalize(p) ~= vim.fs.normalize(api.nvim_buf_get_name(buf)) then return end
   base[buf] = buf_lines(buf)
@@ -115,7 +113,7 @@ local function sync(buf)
       -- 同じ所が両方で変わっていた。書いている方を残して、外の版も別に取っておく
       local keep = fn.stdpath('state') .. '/conflict-' .. os.date('%Y%m%d-%H%M%S') .. '-' .. fn.fnamemodify(p, ':t')
       fn.writefile(tree.raw(p), keep)
-      vim.notify('almanote: 外でも同じ所が書き換えられていました。書いている方を残しました。外の版: ' .. keep, vim.log.levels.WARN)
+      vim.notify('almanote: ' .. T('外でも同じ所が書き換えられていました。書いている方を残しました。外の版: ') .. keep, vim.log.levels.WARN)
     end
   end
   times[buf] = stamp.update(entries, buf_lines(buf), stamp.now(), gone[buf]) -- 外で書かれた行は、その時刻
@@ -131,7 +129,7 @@ local function save(buf)
   fn.mkdir(M.dir, 'p')
   -- 自動実行の中からでは BufWriteCmd が来ず、時刻なしで書かれてしまうので、:write は使わない
   local ok, err = pcall(api.nvim_buf_call, buf, function() write_file(buf, api.nvim_buf_get_name(buf)) end)
-  if not ok then return vim.notify('almanote: 保存できませんでした: ' .. tostring(err), vim.log.levels.ERROR) end
+  if not ok then return vim.notify('almanote: ' .. T('保存できませんでした: ') .. tostring(err), vim.log.levels.ERROR) end
   local name = name_of(buf)
   if not linked[name] then
     linked[name] = true
@@ -210,8 +208,21 @@ local function render(buf)
   local function color(row, s, e, hl, pri) mark(row, s, { end_col = e, hl_group = 'Almanote' .. hl, priority = pri or 100 }) end
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
   local yaml = doc.head(lines)
+  local name = lang.code ~= 'ja' and name_of(buf)
+  --- 決まった言葉（日付の名前・目次・ジャーナル）は、ファイルはそのままで、見た目だけ今の言葉にする
+  local function show(row, s, e, text, hl)
+    mark(row, s, { end_col = e, conceal = '' })
+    mark(row, s, { virt_text = { { text, 'Almanote' .. hl } }, virt_text_pos = 'inline' })
+  end
   for i, l in ipairs(lines) do
     local row = i - 1
+    if lang.code ~= 'ja' then
+      if l == doc.TOC or l == doc.JOURNAL then show(row, 2, #l, lang.head(l):sub(3), 'H1')
+      elseif name and i == yaml + 1 then
+        local t = '# ' .. dates.title(name)
+        if l:sub(1, #t) == t then show(row, 2, #t, lang.title(name), 'H1') end
+      end
+    end
     if i <= yaml then
       if #l > 0 then color(row, 0, #l, 'Dim', 120) end
     elseif doc.is_mark(l) then
@@ -222,16 +233,18 @@ local function render(buf)
         mark(row, 0, { end_col = #l, conceal = '' })
         -- サムネイルは、下にタイトルがあるので名前を出さない（絵を出せない時は出す）
         local bare = doc.is_thumb(l) and media.supported() and fn.filereadable(M.dir .. '/' .. image) == 1
-        if not bare then mark(row, 0, { virt_text = { { '画像 ' .. vim.fs.basename(image), 'AlmanoteDim' } }, virt_text_pos = 'inline' }) end
+        if not bare then mark(row, 0, { virt_text = { { T('画像 ') .. vim.fs.basename(image), 'AlmanoteDim' } }, virt_text_pos = 'inline' }) end
       end
       local a, b = l:find('<a id="r?%d+"></a>')
       if a then mark(row, a - 1, { end_col = b, conceal = '' }) end
       local id, len, ind = doc.item(l)
       if id then mark(row, #ind + 2, { end_col = len, conceal = '' }) end
-      for s, text, _, e in l:gmatch(LINK) do
+      for s, text, to, e in l:gmatch(LINK) do
         if not image and not (id and s <= len) then
           mark(row, s - 1, { end_col = s, conceal = '' })
-          color(row, s, s + #text, 'Link', 110)
+          local n = lang.code ~= 'ja' and to:match('^([%w%-]+)%.md$')
+          if n and dates.kind(n) and text == dates.label(n) then show(row, s, s + #text, lang.label(n), 'Link')
+          else color(row, s, s + #text, 'Link', 110) end
           mark(row, s + #text, { end_col = e - 1, conceal = '' })
         end
       end
@@ -454,12 +467,12 @@ local function tell()
       local down = below(last)
       if down > 0 then
         local image = media.rows(buf, last, last)
-        out[1] = (down <= image and '↓ 画像の続き' or ('↓ あと%d行'):format(down)) .. '（Tab）'
+        out[1] = (down <= image and T('↓ 画像の続き') or (T('↓ あと%d行')):format(down)) .. T('（Tab）')
       end
       local top, fill = unpack(api.nvim_win_call(S.left, function() return { fn.line('w0'), fn.winsaveview().topfill } end))
       if top > first and top <= last then
         local up = text_height(first, top - 1) + (media.rows(buf, first, top - 1)) - fill
-        if up > 0 then out[#out + 1] = ('↑ 上に%d行（Shift+Tab）'):format(up) end
+        if up > 0 then out[#out + 1] = (T('↑ 上に%d行（Shift+Tab）')):format(up) end
       end
       new = table.concat(out, '  ')
     end
@@ -520,7 +533,7 @@ end
 --- 端まで来たら、書く画面のまま隣のファイルへ
 local function next_file(dir)
   local to = neighbor(name_of(S.buf), dir)
-  if not to then return say(dir > 0 and 'ここが最後です' or 'ここが最初です') end
+  if not to then return say(dir > 0 and T('ここが最後です') or T('ここが最初です')) end
   local insert, from = fn.mode() == 'i', S.from
   close_screen()
   M._open_name(to)
@@ -628,7 +641,7 @@ end
 function M._rule()
   local row = api.nvim_win_get_cursor(0)[1]
   local d = doc.parse(0)
-  if in_toc() or not d.journal or row < d.journal then return say('区切りは、ジャーナルの中で使います') end
+  if in_toc() or not d.journal or row < d.journal then return say(T('区切りは、ジャーナルの中で使います')) end
   -- 書いているうちに日付が変わっていたら、区切りの代わりに新しい日のページへ
   if name_of(0) == M.writing and M.writing ~= dates.today() and not table.concat(d.lines, '', row + 1):match('%S') then
     return M.today()
@@ -654,7 +667,7 @@ function M._bottom()
   if not day then return M.today() end
   M._leave()
   if valid() then close_screen(in_toc() and S.left or api.nvim_get_current_win()) end
-  if not doc.parse(0).journal then return say('「' .. doc.JOURNAL .. '」がありません') end
+  if not doc.parse(0).journal then return say(T('「%s」がありません'):format(lang.head(doc.JOURNAL):sub(3))) end
   write_at_end()
 end
 
@@ -672,7 +685,7 @@ local function put_lines(new, why)
   for _, l in ipairs(new) do
     local src = media.image_line(l)
     if src and not src:lower():match('%.png$') and media.supported() and not media.can_convert() then
-      vim.notify('almanote: PNG 以外の画像を出すには ImageMagick が要ります（sudo apt install imagemagick）', vim.log.levels.WARN)
+      vim.notify('almanote: ' .. T('PNG 以外の画像を出すには ImageMagick が要ります（sudo apt install imagemagick）'), vim.log.levels.WARN)
     end
   end
 end
@@ -694,12 +707,12 @@ local function put_url(url)
   for i = at, at + 1 do
     if fn.getline(i) == url then at = i break end
   end
-  local id = api.nvim_buf_set_extmark(buf, ns_fetch, at - 1, 0, { virt_text = { { ' 画像を取ってきています…', 'AlmanoteDim' } } })
+  local id = api.nvim_buf_set_extmark(buf, ns_fetch, at - 1, 0, { virt_text = { { T(' 画像を取ってきています…'), 'AlmanoteDim' } } })
   media.fetch(M.dir, url, function(line, why)
     if not api.nvim_buf_is_loaded(buf) then return end
     local row = api.nvim_buf_get_extmark_by_id(buf, ns_fetch, id, {})[1]
     api.nvim_buf_del_extmark(buf, ns_fetch, id)
-    if not line then return vim.notify('almanote: ' .. why .. '。URL のまま残しました', vim.log.levels.WARN) end
+    if not line then return vim.notify('almanote: ' .. why .. T('。URL のまま残しました'), vim.log.levels.WARN) end
     if row and api.nvim_buf_get_lines(buf, row, row + 1, false)[1] == url then
       api.nvim_buf_set_lines(buf, row, row + 1, false, { line })
       after_sync(buf)
@@ -718,7 +731,7 @@ local function put_page(url)
   if not insert and #line > 0 then col = col + #fn.matchstr(line:sub(col + 1), '^.') end
   api.nvim_buf_set_text(buf, row - 1, col, row - 1, col, { url })
   api.nvim_win_set_cursor(win, { row, col + #url - (insert and 0 or 1) })
-  local id = api.nvim_buf_set_extmark(buf, ns_fetch, row - 1, col, { end_row = row - 1, end_col = col + #url, virt_text = { { ' タイトルを取ってきています…', 'AlmanoteDim' } } })
+  local id = api.nvim_buf_set_extmark(buf, ns_fetch, row - 1, col, { end_row = row - 1, end_col = col + #url, virt_text = { { T(' タイトルを取ってきています…'), 'AlmanoteDim' } } })
   local function done()
     after_sync(buf)
     save_soon(buf)
@@ -739,7 +752,7 @@ local function put_page(url)
         end
       end)
     end
-    if not p or not p.title then return say('タイトルを取ってこられませんでした。URL のまま残しました') end
+    if not p or not p.title then return say(T('タイトルを取ってこられませんでした。URL のまま残しました')) end
     local link = web.link(p.title, url)
     local cursors = {}
     for _, w in ipairs(fn.win_findbuf(buf)) do cursors[w] = api.nvim_win_get_cursor(w) end
@@ -785,9 +798,9 @@ function M._paste()
   local text = fn.getreg('+')
   if paste_url(text) then return end
   if text == '' then
-    if not can_attach() then return say('画像は、ジャーナルの中で貼れます') end
+    if not can_attach() then return say(T('画像は、ジャーナルの中で貼れます')) end
     local tool = media.missing_tool()
-    return say(tool and '画像を貼るには道具が要ります。端末で: ' .. tool or '貼れるもの（画像・ファイル・文字）がありません')
+    return say(tool and T('画像を貼るには道具が要ります。端末で: ') .. tool or T('貼れるもの（画像・ファイル・文字）がありません'))
   end
   if fn.mode() == 'i' then api.nvim_paste(text, false, -1) else vim.cmd('normal! "+p') end
 end
@@ -843,9 +856,9 @@ function M.write(quiet, dir)
   S = nil
   local buf = api.nvim_get_current_buf()
   local name = name_of(buf)
-  if not name then return say('almanote のファイルで使います') end
+  if not name then return say(T('almanote のファイルで使います')) end
   if dates.kind(name) ~= 'day' then return M._write_section(buf, quiet) end
-  if not doc.ensure_marks(buf, M.config.lines) then return say('ジャーナルにまだ何も書いてありません') end
+  if not doc.ensure_marks(buf, M.config.lines) then return say(T('ジャーナルにまだ何も書いてありません')) end
   doc.ensure_toc(buf)
   busy = true
   vim.cmd('silent! only')
@@ -967,7 +980,7 @@ M._leave = leave
 
 function M.back()
   local t = table.remove(trail)
-  if not t then return say('これより前はありません') end
+  if not t then return say(T('これより前はありません')) end
   if valid() and S ~= t.screen then close_screen(api.nvim_get_current_win()) end
   if valid() then api.nvim_set_current_win(t.win) end
   if name_of(0) ~= t.name then
@@ -996,9 +1009,9 @@ end
 function M.up()
   leave()
   local name = single()
-  if not name then return say('almanote のファイルで使います') end
+  if not name then return say(T('almanote のファイルで使います')) end
   local parent = dates.parent(name)
-  if not parent then return say('ここが一番上です') end
+  if not parent then return say(T('ここが一番上です')) end
   goto_section(open(parent), name)
 end
 
@@ -1054,7 +1067,7 @@ function M._write_here() write_bullet(section_at(S.buf, api.nvim_win_get_cursor(
 
 function M._write_section(buf, quiet)
   local name = section_at(buf, api.nvim_win_get_cursor(0)[1])
-  if not name then return say('下にまだ何もありません') end
+  if not name then return say(T('下にまだ何もありません')) end
   busy = true
   vim.cmd('silent! only')
   local right = api.nvim_get_current_win()
@@ -1123,7 +1136,7 @@ end
 function M.sibling(dir)
   local writing = valid() and S.kind == 'up'
   local name = writing and name_of(S.buf) or name_of(0)
-  if not name then return say('almanote のファイルで使います') end
+  if not name then return say(T('almanote のファイルで使います')) end
   if valid() then close_screen(writing and S.right or nil) end
   save(0)
   local to = neighbor(name, dir)
@@ -1132,7 +1145,7 @@ function M.sibling(dir)
     open(to)
     api.nvim_win_set_cursor(0, { 1, 0 })
   else
-    say(dir > 0 and 'ここが最後です' or 'ここが最初です')
+    say(dir > 0 and T('ここが最後です') or T('ここが最初です'))
   end
   if writing then M.write(true) end
 end
@@ -1172,7 +1185,7 @@ function M._paste_link(above)
   local pos = api.nvim_buf_get_extmark_by_id(y.buf, ns_yank, y.mark, {})
   local lnum = pos[1] and pos[1] + 1
   if not lnum or api.nvim_buf_get_lines(y.buf, lnum - 1, lnum, false)[1] ~= y.line then
-    return say('コピー元の行が変わっています。もう一度コピーしてください')
+    return say(T('コピー元の行が変わっています。もう一度コピーしてください'))
   end
   local title = y.line
   local id, len = doc.item(y.line)
@@ -1198,9 +1211,9 @@ end
 --- gs: 行で探して、そこへ飛ぶ
 function M.search()
   save_all()
-  if fn.isdirectory(M.dir) == 0 then return say('まだ何も書いてありません') end
+  if fn.isdirectory(M.dir) == 0 then return say(T('まだ何も書いてありません')) end
   pick.open({
-    title = '検索', enter = 'そこへ飛ぶ', items = pick.lines(M.dir), render = render,
+    title = T('検索'), enter = T('そこへ飛ぶ'), items = pick.lines(M.dir), render = render,
     choose = function(it)
       leave()
       single()
@@ -1231,12 +1244,12 @@ end
 --- gb: 区切り（30行）ごとに探して、カーソルの下にリンクを入れる
 function M.link_block()
   local buf = api.nvim_get_current_buf()
-  if not name_of(buf) then return say('almanote のファイルで使います') end
+  if not name_of(buf) then return say(T('almanote のファイルで使います')) end
   save_all()
   local items = fn.isdirectory(M.dir) == 1 and pick.blocks(M.dir, M.config.lines) or {}
-  if #items == 0 then return say('ジャーナルにまだ何も書いてありません') end
+  if #items == 0 then return say(T('ジャーナルにまだ何も書いてありません')) end
   pick.open({
-    title = 'リンク', enter = '下に入れる', items = items, all = true, render = render,
+    title = T('リンク'), enter = T('下に入れる'), items = items, all = true, render = render,
     choose = function(it)
       mark_block(it.name, it.id)
       local link = ('[%s](%s.md#%d)'):format(it.label, it.name, it.id)
@@ -1345,14 +1358,14 @@ function M._follow()
     if valid() and api.nvim_get_current_win() == S.right then api.nvim_set_current_win(S.left) end
     if file ~= '' then
       local n = file:match('^(.*)%.md$')
-      if not n or fn.filereadable(path(n)) == 0 then return say(file .. ' がありません') end
+      if not n or fn.filereadable(path(n)) == 0 then return say(T('%s がありません'):format(file)) end
       save(0)
       open(n)
       plain(0)
       if valid() then S.child = n end
     end
     local at = doc.target(api.nvim_buf_get_lines(0, 0, -1, false), id)
-    if not at then return say('本文のその場所が見つかりません') end
+    if not at then return say(T('本文のその場所が見つかりません')) end
     if valid() then S.back = file == '' and row or nil end
     api.nvim_win_set_cursor(0, { at, 0 })
     vim.cmd('normal! zt')
@@ -1360,7 +1373,7 @@ function M._follow()
     vim.ui.open(hit.to)
   elseif not hit.to:match('%.md$') then
     local p = M.dir .. '/' .. hit.to
-    if fn.filereadable(p) == 0 then return say(hit.to .. ' がありません') end
+    if fn.filereadable(p) == 0 then return say(T('%s がありません'):format(hit.to)) end
     vim.ui.open(p)
   else
     save(0)
@@ -1388,7 +1401,7 @@ function M.open_media()
   local to = hit and hit.to or name_of(0) .. '.md'
   if not to:match('^%a+://') then
     to = to:gsub('#r?%d+$', '')
-    if fn.filereadable(M.dir .. '/' .. to) == 0 then return say(to .. ' がまだありません') end
+    if fn.filereadable(M.dir .. '/' .. to) == 0 then return say(T('%s がまだありません'):format(to)) end
     to = M.dir .. '/' .. to
   end
   local _, err = vim.ui.open(to)
@@ -1397,11 +1410,56 @@ end
 
 --- gt: 行の先頭の時刻を出す／隠す
 function M.toggle_time()
-  M.config.show_time = not M.config.show_time
+  require('almanote.settings').save(M.config, 'show_time', not M.config.show_time)
   for _, w in ipairs(api.nvim_list_wins()) do
     local b = api.nvim_win_get_buf(w)
     if name_of(b) then render(b) end
   end
+end
+
+--- 全部の窓を描き直す
+local function repaint()
+  for _, w in ipairs(api.nvim_list_wins()) do
+    local b = api.nvim_win_get_buf(w)
+    if name_of(b) then render(b) end
+  end
+end
+
+--- 一番下の行
+local function bar()
+  local k = M.config.keys
+  local function one(key, text) return (vim.trim(key .. ' ' .. T(text)):gsub('%%', '%%%%')) end
+  vim.o.statusline = ' %{expand("%:t:r")}%{%v:lua.require\'almanote\'.hint()%}%<%=' .. table.concat({
+    one(k.today, '今日'), one(k.write, '書く '), one(k.up, '上'), one(k.prev .. '/' .. k.next, '前後'), one(k.top, 'index'),
+    one(k.search, '検索'), one(k.block, 'リンク'), one(k.settings, '設定'),
+  }, '  ') .. ' '
+end
+M.bar = bar
+
+--- 設定を、今の画面に効かせる
+local function apply(key)
+  if key == 'lang' then lang.set(M.config.lang) bar() tell()
+  elseif key == 'left' then set_width()
+  elseif key == 'image_width' then media.width = M.config.image_width
+  elseif key == 'thumb' then media.thumb = M.config.thumb end
+  repaint()
+end
+
+--- gH: 設定の画面
+function M.settings()
+  save_all()
+  require('almanote.panel').open({
+    conf = M.config, dir = M.dir, changed = apply, ime = M._ime_off,
+    vault = function()
+      if M.fixed_dir then return say(T('vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください')) end
+      if valid() then close_screen() end
+      S = nil
+      local back = api.nvim_get_current_buf()
+      local to = require('almanote.vault').choose({ now = M.dir })
+      if api.nvim_buf_is_valid(back) then api.nvim_win_set_buf(0, back) plain(0) render(back) end
+      if to and to ~= M.dir then say(T('vault を変えました。almanote を開き直すと、そこに書くようになります')) end
+    end,
+  })
 end
 
 ---------------------------------------------------------------------------
@@ -1570,13 +1628,16 @@ local function ime_off()
   end
 end
 
+M._ime_off = ime_off
+
 --- vault（置き場所）を決める
 function M.set_dir(dir) M.dir = require('almanote.vault').full(dir) end
 
 function M.setup(opts)
-  if fn.has('nvim-0.11') == 0 then return vim.notify('almanote: Neovim 0.11 以上が必要です', vim.log.levels.ERROR) end
+  if fn.has('nvim-0.11') == 0 then return vim.notify('almanote: ' .. T('Neovim 0.11 以上が必要です'), vim.log.levels.ERROR) end
   M.config = vim.tbl_deep_extend('force', M.config, opts or {})
   M.set_dir(M.config.dir)
+  lang.set(M.config.lang)
   set_colors()
   media.width = M.config.image_width
   media.thumb = math.max(1, tonumber(M.config.thumb) or 12)
@@ -1623,10 +1684,11 @@ function M.setup(opts)
     local keep = w == S.left and S.right or S.left
     vim.schedule(function() if S then close_screen(keep) end end)
   end)
-  if M.config.ime then au('InsertLeave', function(a) if name_of(a.buf) then ime_off() end end) end
+  au('InsertLeave', function(a) if M.config.ime and name_of(a.buf) then ime_off() end end)
 
   vim.keymap.set('n', M.config.keys.today, M.today, { desc = 'almanote: 今日' })
   vim.keymap.set('n', M.config.keys.top, M.top, { desc = 'almanote: 一番上へ' })
+  vim.keymap.set('n', M.config.keys.settings, M.settings, { desc = 'almanote: 設定' })
   vim.keymap.set('n', M.config.keys.search, M.search, { desc = 'almanote: 検索' })
   api.nvim_create_user_command('Almanote', M.today, {})
 end

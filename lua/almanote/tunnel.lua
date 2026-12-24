@@ -1,6 +1,7 @@
 -- 外（スマホなど）の AI からパソコンの almanote に来るための入口。
 -- 使うもの: ylog で設定した ngrok ＞ 動いている Tailscale ＞ almanote（か ylog）の中に入れた Tailscale
 local uv = vim.uv
+local T = require('almanote.lang').t
 local M = {}
 
 local share = vim.fs.dirname(vim.fn.stdpath('data')) -- ~/.local/share
@@ -91,19 +92,19 @@ local function install()
   local base = 'https://pkgs.tailscale.com/stable/'
   local ok, j = pcall(vim.json.decode, run({ 'curl', '-fsSL', base .. '?mode=json' }, 30000).stdout or '')
   local name = ok and type(j) == 'table' and type(j.Tarballs) == 'table' and j.Tarballs[arch]
-  if not name then return nil, 'ダウンロード先が分かりませんでした。ネットにつながっているか確かめてください。' end
+  if not name then return nil, T('ダウンロード先が分かりませんでした。ネットにつながっているか確かめてください。') end
   vim.fn.mkdir(dir, 'p')
   local tgz = dir .. '/tailscale.tgz'
-  if run({ 'curl', '-fsSL', '-o', tgz, base .. name }, 600000).code ~= 0 then return nil, 'ダウンロードできませんでした。' end
+  if run({ 'curl', '-fsSL', '-o', tgz, base .. name }, 600000).code ~= 0 then return nil, T('ダウンロードできませんでした。') end
   local want = (run({ 'curl', '-fsSL', base .. name .. '.sha256' }, 30000).stdout or ''):match('%x+')
   local got = (run({ 'sha256sum', tgz }, 60000).stdout or ''):match('^%x+')
   if not want or #want ~= 64 or want ~= got then
     os.remove(tgz)
-    return nil, 'ファイルが壊れています（sha256 が合いません）。'
+    return nil, T('ファイルが壊れています（sha256 が合いません）。')
   end
   local u = run({ 'tar', '-xzf', tgz, '-C', dir, '--strip-components=1' }, 120000)
   os.remove(tgz)
-  if u.code ~= 0 then return nil, '展開できませんでした。' end
+  if u.code ~= 0 then return nil, T('展開できませんでした。') end
   return { dir = dir, cmd = { dir .. '/tailscale', '--socket=' .. dir .. '/tailscaled.sock' } }
 end
 
@@ -116,7 +117,7 @@ local function login(ts)
     if url and not shown then
       shown = true
       vim.schedule(function()
-        say('\nこの URL をブラウザで開いて、Tailscale にログインしてください（Google や GitHub のアカウントで入れます）:\n\n  ' .. url .. '\n\n待っています…')
+        say(T('\nこの URL をブラウザで開いて、Tailscale にログインしてください（Google や GitHub のアカウントで入れます）:\n\n  ') .. url .. T('\n\n待っています…'))
         pcall(vim.ui.open, url)
       end)
     end
@@ -128,7 +129,7 @@ local function login(ts)
   local st = status(ts)
   kill(d)
   if st == 'Running' then return true end
-  return nil, 'ログインできませんでした。' .. (ts.dir and '' or 'sudo tailscale up を試してください。') .. vim.trim(shown and '' or errs)
+  return nil, T('ログインできませんでした。') .. (ts.dir and '' or T('sudo tailscale up を試してください。')) .. vim.trim(shown and '' or errs)
 end
 
 --- 入口を使えるようにする（要る時だけ聞く）
@@ -141,21 +142,21 @@ function M.setup(conf)
   local why
   if not ts then
     if uv.os_uname().sysname ~= 'Linux' then
-      say('外の AI から使うには Tailscale が要ります。https://tailscale.com/download からアプリを入れてログインし、もう一度 almanote mcp web を動かしてください。')
+      say(T('外の AI から使うには Tailscale が要ります。https://tailscale.com/download からアプリを入れてログインし、もう一度 almanote mcp web を動かしてください。'))
       return false
     end
-    io.write('外の AI から使うには、入口になる Tailscale（無料）が要ります。\nalmanote の中に入れます。管理者権限は要らず、このコマンドの間だけ動きます。入れますか？ [Y/n] ')
+    io.write(T('外の AI から使うには、入口になる Tailscale（無料）が要ります。\nalmanote の中に入れます。管理者権限は要らず、このコマンドの間だけ動きます。入れますか？ [Y/n] '))
     io.flush()
     local a = io.read('*l')
-    if not a or a:lower():match('^%s*n') then say('やめました。') return false end
-    say('Tailscale を入れています…')
+    if not a or a:lower():match('^%s*n') then say(T('やめました。')) return false end
+    say(T('Tailscale を入れています…'))
     ts, why = install()
     if not ts then say(why) return false end
   end
   local ok
   ok, why = login(ts)
   if not ok then say(why) return false end
-  say('ログインしました。')
+  say(T('ログインしました。'))
   return true
 end
 
@@ -185,7 +186,7 @@ function M.open(conf, port, cb)
     local ts, name, d = ready()
     if d then procs[1] = d end
     if not ts then
-      cb.closed('Tailscale につながりませんでした。')
+      cb.closed(T('Tailscale につながりませんでした。'))
     else
       local seen, open = false, false
       local function out(_, data)

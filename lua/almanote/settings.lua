@@ -1,0 +1,116 @@
+-- 設定。初めの値 ＜ ~/.config/almanote/config.lua（手で書く） ＜ settings.json（gH で変えたもの）
+local M = {}
+local fn, uv = vim.fn, vim.uv
+
+M.DEFAULT = {
+  lang = 'ja', -- 画面の言葉。ja・en・ru
+  lines = 30, -- 何行ごとに区切るか
+  write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
+  show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
+  left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
+  links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
+  thumb = 12, -- サムネイルの高さ（行）
+  image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
+  ime = true, -- ノーマルモードに戻ったら日本語入力を切る
+  mcp = { read = true, add = true, fix = true, attach = true }, -- AI に許すこと
+}
+
+--- gH で変えられるもの。range は { 小さい方, 大きい方, 一押しの幅 }
+M.ITEMS = {
+  { section = '表示' },
+  { key = 'lang', label = '言語', choices = { 'ja', 'en', 'ru' }, help = '画面の言葉。ノートの中身は書き換わりません' },
+  { key = 'left', label = '書く画面の左の幅', range = { 0.3, 0.8, 0.05 }, percent = true, help = 'gm の左の窓の幅' },
+  { key = 'write_at', label = '書いている行の高さ', range = { 0.3, 1, 0.05 }, percent = true, help = '画面の上からどのくらいの所で書くか。100% で一番下' },
+  { key = 'show_time', label = '書いた時刻', help = '行の先頭に時刻を出す。gt でも切り替わります' },
+  { key = 'image_width', label = '画像の幅', range = { 0.2, 1, 0.1 }, percent = true, help = '窓の幅のどのくらいで画像を出すか' },
+  { key = 'thumb', label = 'サムネイルの高さ', range = { 4, 30, 2 }, help = 'ページの URL を貼った時のサムネイルの行数' },
+  { section = '書く' },
+  { key = 'lines', label = '1ブロックの行数', range = { 10, 100, 5 }, help = 'これから付く区切りだけが変わります。もう付いた区切りは動きません' },
+  { key = 'ime', label = '日本語入力を自動で切る', help = 'ノーマルモードに戻った時に、日本語入力を切る' },
+  { key = 'links', label = 'URL のタイトルを取ってくる', help = 'URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける' },
+  { section = '場所' },
+  { act = 'vault', label = 'vault', help = 'Enter で、書いたものを置くフォルダを変える' },
+  { section = 'AI（MCP）' },
+  { act = 'manual', label = '書き方のマニュアル', help = 'Enter で開いて書き換える。AI は入れる前に必ずこれを読みます' },
+  { key = 'mcp.read', label = '読む・探す', help = 'AI がノートを読んだり、言葉で探したりする' },
+  { key = 'mcp.add', label = '入れる', help = 'AI が話した言葉を今日のジャーナルに足す' },
+  { key = 'mcp.fix', label = '直す', help = 'AI が、自分で入れた言葉を1か所ずつ直す' },
+  { key = 'mcp.attach', label = '添付', help = 'AI が画像や資料を今日のジャーナルに付ける' },
+}
+
+local function file() return fn.stdpath('config') .. '/settings.json' end
+
+function M.get(conf, key)
+  for k in key:gmatch('[^.]+') do
+    if type(conf) ~= 'table' then return end
+    conf = conf[k]
+  end
+  return conf
+end
+
+local function put(t, key, v)
+  local a, b = key:match('^(.-)%.(.+)$')
+  if a then
+    t[a] = type(t[a]) == 'table' and t[a] or {}
+    t[a][b] = v
+  else t[key] = v end
+end
+
+--- その項目に入れてよい値か
+local function fits(it, v)
+  if it.choices then return vim.list_contains(it.choices, v) end
+  if it.range then return type(v) == 'number' and v >= it.range[1] and v <= it.range[2] end
+  return type(v) == 'boolean'
+end
+
+local function saved()
+  local f = io.open(file(), 'r')
+  if not f then return {} end
+  local ok, t = pcall(vim.json.decode, f:read('*a'))
+  f:close()
+  return ok and type(t) == 'table' and t or {}
+end
+
+--- 今の設定と、config.lua を読めなかった時の理由。キーなど gH に無いものも入る
+function M.load()
+  local conf, err = {}, nil
+  local p = fn.stdpath('config') .. '/config.lua'
+  if uv.fs_stat(p) then
+    local ok, r = pcall(dofile, p)
+    if ok and type(r) == 'table' then conf = r else err = tostring(r) end
+  end
+  if type(conf.mcp) ~= 'table' then conf.mcp = nil end
+  conf = vim.tbl_deep_extend('force', M.DEFAULT, conf)
+  local s = saved()
+  for _, it in ipairs(M.ITEMS) do
+    if it.key then
+      local v = M.get(s, it.key)
+      if fits(it, v) then put(conf, it.key, v) end
+      if type(M.get(conf, it.key)) ~= type(M.get(M.DEFAULT, it.key)) then put(conf, it.key, M.get(M.DEFAULT, it.key)) end
+    end
+  end
+  return conf, err
+end
+
+--- gH で変えた値を覚える
+function M.save(conf, key, v)
+  put(conf, key, v)
+  local s = saved()
+  put(s, key, v)
+  require('almanote.tree').write(file(), vim.json.encode(s) .. '\n')
+end
+
+--- 次（前）の値
+function M.step(it, v, dir)
+  if it.choices then
+    for i, c in ipairs(it.choices) do if c == v then return it.choices[(i - 1 + dir) % #it.choices + 1] end end
+    return it.choices[1]
+  end
+  if it.range then
+    local n = math.floor((v + dir * it.range[3]) * 100 + 0.5) / 100
+    return math.min(it.range[2], math.max(it.range[1], n))
+  end
+  return not v
+end
+
+return M

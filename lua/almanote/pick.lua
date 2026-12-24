@@ -4,6 +4,7 @@ local doc = require('almanote.doc')
 local tree = require('almanote.tree')
 local media = require('almanote.media')
 
+local T = require('almanote.lang').t
 local M = {}
 local api, fn = vim.api, vim.fn
 local ns = api.nvim_create_namespace('almanote.pick')
@@ -136,7 +137,7 @@ function M.open(o)
     local top, left = row + 1, col + 1
     local c = { frame = at_(row, col, w, h, 60, {
       border = 'rounded', title = { { ' ' .. o.title .. ' ', 'AlmanotePrompt' } }, title_pos = 'left',
-      footer = { { (' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる '):format(o.enter), 'AlmanoteDim' } }, footer_pos = 'right',
+      footer = { { (T(' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる ')):format(o.enter), 'AlmanoteDim' } }, footer_pos = 'right',
     }) }
     local lw, lh, ltop = w, h, top
     if w >= 84 then
@@ -251,8 +252,8 @@ function M.open(o)
       paint(lb, n - i, l, words, from + 1)
     end
     local info = ('  %d/%d '):format(#hits, #o.items)
-    if #words == 0 and not o.all then info = '  言葉を打つと探す。空白で区切ると、全部含むものだけ '
-    elseif #hits > MAX then info = info .. ('新しい%d件まで '):format(MAX) end
+    if #words == 0 and not o.all then info = T('  言葉を打つと探す。空白で区切ると、全部含むものだけ ')
+    elseif #hits > MAX then info = info .. (T('新しい%d件まで ')):format(MAX) end
     api.nvim_buf_set_lines(bufs.info, 0, -1, false, { info .. ('─'):rep(math.max(0, api.nvim_win_get_width(wins.info) - fn.strdisplaywidth(info))) })
     api.nvim_buf_clear_namespace(bufs.info, ns, 0, -1)
     api.nvim_buf_set_extmark(bufs.info, ns, 0, 0, { end_col = #info, hl_group = 'AlmanoteInfo' })
@@ -298,7 +299,7 @@ function M.open(o)
   map('n', { 'j' }, function() move(-1) end)
   map('n', { 'q' }, close)
   -- ほかの almanote のキーは、ここでは効かせない
-  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gb', 'gm', 'gu' }, function() end)
+  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gH' }, function() end)
 
   group = api.nvim_create_augroup('almanote.pick', { clear = true })
   local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end

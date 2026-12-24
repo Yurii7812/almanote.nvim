@@ -1,0 +1,144 @@
+-- 画面の言葉（日本語・英語・ロシア語）。元の日本語を鍵にして引く。訳が無ければ日本語のまま出す。
+-- ノートの中身（# 目次 や 第4週 など）はどの言葉でも同じで、画面に出す時だけ訳す
+local dates = require('almanote.dates')
+local M = { code = 'ja' }
+
+M.NAMES = { ja = '日本語', en = 'English', ru = 'Русский' }
+
+--- 日本語 → { 英語, ロシア語 }
+M.TEXT = {
+  -- 一番下の行
+  ['今日'] = { 'today', 'сегодня' }, ['書く '] = { 'write', 'писать' }, ['上'] = { 'up', 'вверх' }, ['前後'] = { 'prev/next', 'пред./след.' },
+  ['検索'] = { 'search', 'поиск' }, ['リンク'] = { 'link', 'ссылка' }, ['設定'] = { 'settings', 'настройки' },
+  -- 設定
+  ['表示'] = { 'Display', 'Вид' }, ['言語'] = { 'Language', 'Язык' },
+  ['画面の言葉。ノートの中身は書き換わりません'] = { 'Language of the interface. Your notes are not changed', 'Язык интерфейса. Сами заметки не меняются' },
+  ['書く画面の左の幅'] = { 'Left pane width', 'Ширина левой панели' }, ['gm の左の窓の幅'] = { 'Width of the left window in gm', 'Ширина левого окна в gm' },
+  ['書いている行の高さ'] = { 'Position of the writing line', 'Положение строки ввода' },
+  ['画面の上からどのくらいの所で書くか。100% で一番下'] = { 'How far down the screen you write. 100% is the very bottom', 'Насколько низко на экране вы пишете. 100% — самый низ' },
+  ['書いた時刻'] = { 'Show time written', 'Время записи' }, ['行の先頭に時刻を出す。gt でも切り替わります'] = { 'Show the time at the start of each line. gt also toggles it', 'Показывать время в начале строки. Также переключается через gt' },
+  ['画像の幅'] = { 'Image width', 'Ширина изображений' }, ['窓の幅のどのくらいで画像を出すか'] = { 'Image width relative to the window', 'Ширина изображения относительно окна' },
+  ['サムネイルの高さ'] = { 'Thumbnail height', 'Высота миниатюр' }, ['ページの URL を貼った時のサムネイルの行数'] = { 'Rows used by the thumbnail of a pasted page URL', 'Сколько строк занимает миниатюра вставленной страницы' },
+  ['書く'] = { 'Writing', 'Письмо' }, ['1ブロックの行数'] = { 'Lines per block', 'Строк в блоке' },
+  ['これから付く区切りだけが変わります。もう付いた区切りは動きません'] = { 'Only affects new blocks. Existing ones stay where they are', 'Действует только на новые блоки. Существующие не сдвигаются' },
+  ['日本語入力を自動で切る'] = { 'Turn off IME automatically', 'Отключать IME автоматически' }, ['ノーマルモードに戻った時に、日本語入力を切る'] = { 'Turn off the input method when returning to normal mode', 'Отключать метод ввода при возврате в обычный режим' },
+  ['URL のタイトルを取ってくる'] = { 'Fetch titles for URLs', 'Загружать заголовки ссылок' },
+  ['URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける'] = { 'When you paste a URL, visit the page and add its title and thumbnail', 'При вставке ссылки открыть страницу и добавить заголовок и миниатюру' },
+  ['場所'] = { 'Location', 'Место' }, ['Enter で、書いたものを置くフォルダを変える'] = { 'Press Enter to change the folder your notes are kept in', 'Enter — сменить папку, где хранятся заметки' },
+  ['AI（MCP）'] = { 'AI (MCP)', 'ИИ (MCP)' }, ['書き方のマニュアル'] = { 'Writing manual', 'Правила записи' },
+  ['Enter で開いて書き換える。AI は入れる前に必ずこれを読みます'] = { 'Press Enter to edit. The AI always reads this before adding anything', 'Enter — изменить. ИИ всегда читает это перед записью' },
+  ['読む・探す'] = { 'Read and search', 'Читать и искать' }, ['AI がノートを読んだり、言葉で探したりする'] = { 'Let the AI read and search your notes', 'ИИ может читать заметки и искать по ним' },
+  ['入れる'] = { 'Add', 'Добавлять' }, ['AI が話した言葉を今日のジャーナルに足す'] = { "Let the AI add your spoken words to today's journal", 'ИИ может добавлять сказанное вами в сегодняшний журнал' },
+  ['直す'] = { 'Fix', 'Исправлять' }, ['AI が、自分で入れた言葉を1か所ずつ直す'] = { 'Let the AI fix words it added itself, one at a time', 'ИИ может исправлять добавленные им слова, по одному месту' },
+  ['添付'] = { 'Attach', 'Прикреплять' }, ['AI が画像や資料を今日のジャーナルに付ける'] = { "Let the AI attach images and files to today's journal", 'ИИ может прикреплять изображения и файлы к сегодняшнему журналу' },
+  ['開く'] = { 'open', 'открыть' }, ['オン'] = { 'on', 'вкл.' }, ['オフ'] = { 'off', 'выкл.' }, ['%d行'] = { '%d lines', '%d стр.' },
+  ['↑↓ 選ぶ  ←→ 変える  Enter 開く・変える  Esc 閉じる'] = { '↑↓ select  ←→ change  Enter open/change  Esc close', '↑↓ выбор  ←→ изменить  Enter открыть/изменить  Esc закрыть' },
+  ['設定を保存できませんでした: '] = { 'Could not save settings: ', 'Не удалось сохранить настройки: ' }, ['保存は自動  Ctrl+Q 設定へ戻る'] = { 'saved automatically  Ctrl+Q back to settings', 'сохраняется само  Ctrl+Q к настройкам' },
+  ['設定を読めませんでした: '] = { 'Could not read settings: ', 'Не удалось прочитать настройки: ' },
+  ['vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください'] = { 'The vault is set by dir in config.lua or by ALMANOTE_DIR. Change it there', 'Vault задан через dir в config.lua или ALMANOTE_DIR. Измените его там' },
+  ['vault を変えました。almanote を開き直すと、そこに書くようになります'] = { 'Vault changed. Restart almanote to start writing there', 'Vault изменён. Перезапустите almanote, чтобы писать туда' },
+  -- 書く・移動
+  ['外でも同じ所が書き換えられていました。書いている方を残しました。外の版: '] = { 'The same place was also changed outside. Kept what you were writing. Other version: ', 'То же место изменилось извне. Оставлено то, что вы писали. Другая версия: ' },
+  ['保存できませんでした: '] = { 'Could not save: ', 'Не удалось сохранить: ' }, ['画像 '] = { 'image ', 'изображение ' },
+  ['↓ 画像の続き'] = { '↓ rest of image', '↓ продолжение изображения' }, ['↓ あと%d行'] = { '↓ %d more lines', '↓ ещё строк: %d' }, ['↑ 上に%d行（Shift+Tab）'] = { '↑ %d lines above (Shift+Tab)', '↑ выше строк: %d (Shift+Tab)' },
+  ['ここが最後です'] = { 'This is the last one', 'Это последняя запись' }, ['ここが最初です'] = { 'This is the first one', 'Это первая запись' }, ['ここが一番上です'] = { 'This is the top', 'Это самый верх' },
+  ['区切りは、ジャーナルの中で使います'] = { 'Dividers can only be used inside the journal', 'Разделители работают только внутри журнала' }, ['「%s」がありません'] = { '"%s" is missing', 'Нет раздела «%s»' },
+  ['PNG 以外の画像を出すには ImageMagick が要ります（sudo apt install imagemagick）'] = { 'Showing images other than PNG needs ImageMagick (sudo apt install imagemagick)', 'Для показа изображений кроме PNG нужен ImageMagick (sudo apt install imagemagick)' },
+  [' 画像を取ってきています…'] = { ' fetching image…', ' загрузка изображения…' }, ['。URL のまま残しました'] = { '. Left as a URL', '. Оставлено как ссылка' }, [' タイトルを取ってきています…'] = { ' fetching title…', ' загрузка заголовка…' },
+  ['タイトルを取ってこられませんでした。URL のまま残しました'] = { 'Could not fetch the title. Left as a URL', 'Не удалось получить заголовок. Оставлено как ссылка' },
+  ['画像は、ジャーナルの中で貼れます'] = { 'Images can only be pasted inside the journal', 'Изображения можно вставлять только внутри журнала' }, ['画像を貼るには道具が要ります。端末で: '] = { 'Pasting images needs a tool. In a terminal: ', 'Для вставки изображений нужна программа. В терминале: ' },
+  ['貼れるもの（画像・ファイル・文字）がありません'] = { 'Nothing to paste (image, file or text)', 'Нечего вставлять (изображение, файл или текст)' }, ['almanote のファイルで使います'] = { 'Use this in an almanote file', 'Это работает в файлах almanote' },
+  ['ジャーナルにまだ何も書いてありません'] = { 'Nothing written in the journal yet', 'В журнале ещё ничего нет' }, ['まだ何も書いてありません'] = { 'Nothing written yet', 'Ещё ничего не написано' },
+  ['これより前はありません'] = { 'Nowhere further back', 'Дальше назад некуда' }, ['下にまだ何もありません'] = { 'Nothing below yet', 'Ниже пока ничего нет' },
+  ['コピー元の行が変わっています。もう一度コピーしてください'] = { 'The copied line has changed. Copy it again', 'Скопированная строка изменилась. Скопируйте её снова' },
+  ['そこへ飛ぶ'] = { 'go there', 'перейти' }, ['下に入れる'] = { 'insert below', 'вставить ниже' }, ['%s がありません'] = { '%s does not exist', '%s не существует' }, ['%s がまだありません'] = { '%s does not exist yet', '%s ещё не существует' },
+  ['本文のその場所が見つかりません'] = { 'Cannot find that place in the text', 'Это место в тексте не найдено' }, ['Neovim 0.11 以上が必要です'] = { 'Neovim 0.11 or later is required', 'Нужен Neovim 0.11 или новее' },
+  [' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる '] = { ' ↑↓ select  Enter %s  Ctrl+D/U scroll preview  Esc close ', ' ↑↓ выбор  Enter %s  Ctrl+D/U прокрутка  Esc закрыть ' },
+  ['  言葉を打つと探す。空白で区切ると、全部含むものだけ '] = { '  Type to search. Separate with spaces to match all words ', '  Введите слова. Через пробел — совпадение по всем ' }, ['新しい%d件まで '] = { 'newest %d ', 'последние %d ' },
+  -- 添付
+  ['中身がありません'] = { 'The file is empty', 'Файл пуст' }, ['大きすぎます（50MB まで）'] = { 'Too large (50 MB max)', 'Слишком большой файл (до 50 МБ)' },
+  [' は付けられない種類です（画像・PDF・文書・音声・動画だけ）'] = { ' is not an allowed type (images, PDF, documents, audio and video only)', ' — недопустимый тип (только изображения, PDF, документы, аудио и видео)' },
+  ['url は http か https の URL にしてください'] = { 'url must be an http or https URL', 'url должен начинаться с http или https' }, ['curl がありません'] = { 'curl is not installed', 'curl не установлен' }, ['取ってこられませんでした'] = { 'Could not fetch it', 'Не удалось загрузить' },
+  ['このパソコンや家の中の URL からは取ってこられません'] = { 'URLs on this computer or the local network are not allowed', 'Адреса этого компьютера и локальной сети недоступны' },
+  ['ページの URL です。画像やファイルそのものの URL を渡すか、ページならリンクとして文章に入れてください'] = { 'That is a web page. Give the URL of the image or file itself, or put the page in the text as a link', 'Это веб-страница. Укажите адрес самого изображения или файла либо вставьте страницу в текст как ссылку' },
+  ['ファイルが見つかりません。path は / から始まる場所にしてください'] = { 'File not found. path must start with /', 'Файл не найден. path должен начинаться с /' }, ['隠しフォルダや隠しファイルは付けられません'] = { 'Hidden files and folders cannot be attached', 'Скрытые файлы и папки прикреплять нельзя' },
+  [' を写せませんでした: '] = { ' could not be copied: ', ' — не удалось скопировать: ' }, ['URL の中身が画像ではありませんでした'] = { 'The URL is not an image', 'По ссылке не изображение' }, ['画像を取ってこられませんでした'] = { 'Could not fetch the image', 'Не удалось загрузить изображение' },
+  ['画像を置けませんでした'] = { 'Could not save the image', 'Не удалось сохранить изображение' }, ['画像を取り出せませんでした'] = { 'Could not read the image', 'Не удалось получить изображение' },
+  ['送っています'] = { 'sending', 'отправка' }, ['入りました'] = { 'added', 'добавлено' }, ['送れませんでした'] = { 'could not send', 'не удалось отправить' }, ['almanote に送る'] = { 'Send to almanote', 'Отправить в almanote' }, ['写真やファイルを選ぶ'] = { 'Choose photos or files', 'Выбрать фото или файлы' },
+  ['選ぶとすぐに、今日のジャーナルの一番下に付きます。このページは15分で使えなくなります。'] = { "Files are added to the bottom of today's journal as soon as you choose them. This page stops working after 15 minutes.", 'Файлы сразу добавляются в конец сегодняшнего журнала. Страница перестанет работать через 15 минут.' },
+  ['このページで送れる数を超えました'] = { 'This page has reached its limit', 'Достигнут предел файлов для этой страницы' },
+  -- 外への入口
+  ['vault が見つかりません: '] = { 'vault not found: ', 'vault не найден: ' }, ['先に almanote を起動して、vault（置き場所）を決めてください。\n'] = { 'Start almanote first and choose a vault.\n', 'Сначала запустите almanote и выберите vault.\n' },
+  ['ポート %d を開けません（%s）。もう動いていませんか。\n'] = { 'Cannot open port %d (%s). Is it already running?\n', 'Не удалось открыть порт %d (%s). Возможно, программа уже запущена.\n' }, ['外への入口を開いています…'] = { 'Opening the connection…', 'Открываю доступ извне…' },
+  ['\nつながります。AI アプリのコネクタに、この URL を入れてください（鍵が入っているので、人に見せないでください）:\n\n  '] = { '\nReady. Add this URL as a connector in your AI app (it contains your key, so do not share it):\n\n  ', '\nГотово. Добавьте этот адрес как коннектор в приложении ИИ (в нём ваш ключ, никому его не показывайте):\n\n  ' },
+  ['\nこの画面を開いている間だけ使えます。止めるには Ctrl+C。'] = { '\nWorks only while this is running. Press Ctrl+C to stop.', '\nРаботает, только пока открыто это окно. Остановить: Ctrl+C.' },
+  ['\nTailscale の許可が要ります。この URL をブラウザで開いて、許可してください（1回だけ）:\n\n  '] = { '\nTailscale needs your permission. Open this URL in a browser and allow it (once only):\n\n  ', '\nНужно разрешение Tailscale. Откройте этот адрес в браузере и разрешите доступ (один раз):\n\n  ' },
+  ['入口が閉じました。'] = { 'The connection closed. ', 'Доступ закрылся. ' }, ['ダウンロード先が分かりませんでした。ネットにつながっているか確かめてください。'] = { 'Could not find the download. Check your internet connection.', 'Не удалось найти файл для загрузки. Проверьте подключение к интернету.' },
+  ['ダウンロードできませんでした。'] = { 'Download failed.', 'Не удалось скачать.' }, ['ファイルが壊れています（sha256 が合いません）。'] = { 'The file is damaged (sha256 does not match).', 'Файл повреждён (sha256 не совпадает).' }, ['展開できませんでした。'] = { 'Could not unpack it.', 'Не удалось распаковать.' },
+  ['\nこの URL をブラウザで開いて、Tailscale にログインしてください（Google や GitHub のアカウントで入れます）:\n\n  '] = { '\nOpen this URL in a browser and log in to Tailscale (a Google or GitHub account works):\n\n  ', '\nОткройте этот адрес в браузере и войдите в Tailscale (подойдёт аккаунт Google или GitHub):\n\n  ' },
+  ['\n\n待っています…'] = { '\n\nWaiting…', '\n\nОжидание…' }, ['ログインできませんでした。'] = { 'Could not log in. ', 'Не удалось войти. ' }, ['sudo tailscale up を試してください。'] = { 'Try sudo tailscale up. ', 'Попробуйте sudo tailscale up. ' },
+  ['外の AI から使うには Tailscale が要ります。https://tailscale.com/download からアプリを入れてログインし、もう一度 almanote mcp web を動かしてください。'] = { 'Using almanote from an outside AI needs Tailscale. Install the app from https://tailscale.com/download, log in, and run almanote mcp web again.', 'Для доступа из внешнего ИИ нужен Tailscale. Установите приложение с https://tailscale.com/download, войдите и снова запустите almanote mcp web.' },
+  ['外の AI から使うには、入口になる Tailscale（無料）が要ります。\nalmanote の中に入れます。管理者権限は要らず、このコマンドの間だけ動きます。入れますか？ [Y/n] '] = { 'Using almanote from an outside AI needs Tailscale (free).\nIt will be installed inside almanote, needs no admin rights, and runs only during this command. Install it? [Y/n] ', 'Для доступа из внешнего ИИ нужен Tailscale (бесплатно).\nОн установится внутрь almanote, без прав администратора, и работает только во время этой команды. Установить? [Y/n] ' },
+  ['やめました。'] = { 'Cancelled.', 'Отменено.' }, ['Tailscale を入れています…'] = { 'Installing Tailscale…', 'Устанавливаю Tailscale…' }, ['ログインしました。'] = { 'Logged in.', 'Вход выполнен.' }, ['Tailscale につながりませんでした。'] = { 'Could not connect to Tailscale.', 'Не удалось подключиться к Tailscale.' },
+  -- vault
+  [' は別の場所へのリンクなので、移せません'] = { ' is a link to another place and cannot be moved', ' — ссылка на другое место, переместить нельзя' }, ['同じフォルダの中には移せません'] = { 'Cannot move into the same folder', 'Нельзя переместить внутрь той же папки' }, [' には、もう何か入っています'] = { ' is not empty', ' — папка не пуста' },
+  ['控えを取れなかったので、移していません。'] = { 'Nothing was moved, because the backup failed. ', 'Ничего не перемещено: не удалось сделать копию. ' }, ['移せませんでした。'] = { 'Could not move it. ', 'Не удалось переместить. ' }, ['（控え: '] = { '(backup: ', '(копия: ' }, ['控え: '] = { 'backup: ', 'копия: ' },
+  ['フォルダではありません'] = { 'Not a folder', 'Это не папка' }, ['書き込めない場所です'] = { 'Cannot write there', 'Туда нельзя записывать' },
+  ['日付の名前（か index）のノートが、もう%d個あります。暦ノートとして使われ、一番上に作成日・名前・リンクの行が足されます。'] = { 'There are already %d notes named by date (or index). They will be used as calendar notes, and lines with the date, name and links will be added at the top.', 'Там уже есть заметки с датой в имени (или index): %d. Они станут календарными заметками, и в начало добавятся строки с датой, названием и ссылками.' },
+  ['決めてあった vault が見つかりません: '] = { 'The chosen vault was not found: ', 'Выбранный vault не найден: ' }, ['vault（書いたものを置くフォルダ）を決めてください。'] = { 'Choose a vault (the folder your notes are kept in).', 'Выберите vault (папку, где хранятся заметки).' },
+  ['外付けのディスクなら、つないでからもう一度起動してください（Esc でやめる）。'] = { 'If it is on an external disk, connect it and start again (Esc to quit).', 'Если он на внешнем диске, подключите диск и запустите снова (Esc — выйти).' }, ['このままでよければ Enter。別の場所なら、書き換えて Enter。'] = { 'Press Enter to accept, or type another place and press Enter.', 'Enter — принять. Или впишите другое место и нажмите Enter.' },
+  ['Tab でフォルダの名前を補えます。無いフォルダは作ります。Esc でやめます。'] = { 'Tab completes folder names. Missing folders are created. Esc cancels.', 'Tab дополняет имена папок. Недостающие папки создаются. Esc — отмена.' }, ['あとで変える時は almanote --vault です。'] = { 'To change it later, use gH or almanote --vault.', 'Изменить позже: gH или almanote --vault.' },
+  ['ここを使いますか？'] = { 'Use this place?', 'Использовать это место?' }, ['名前が almanote になりました。'] = { 'The app is now called almanote.', 'Приложение теперь называется almanote.' }, ['今までのジャーナルが '] = { 'Your journal is in ', 'Ваш журнал находится в ' }, [' にあります。vault（置く場所）を決めてください。'] = { '. Choose a vault for it.', '. Выберите для него vault.' },
+  [' に移す（先に控えを取ります）'] = { ' — move it here (a backup is made first)', ' — переместить сюда (сначала делается копия)' }, ['2  今のまま '] = { '2  Keep using ', '2  Оставить ' }, [' を使う'] = { '', '' }, ['3  別の場所に移す'] = { '3  Move it somewhere else', '3  Переместить в другое место' },
+  ['Esc でやめます。決めるまで、ジャーナルには触りません。'] = { 'Esc cancels. Your journal is not touched until you decide.', 'Esc — отмена. Пока вы не решите, журнал не изменится.' }, ['）'] = { ')', ')' }, ['）: '] = { '): ', '): ' }, ['（Tab）'] = { ' (Tab)', ' (Tab)' }, ['番号: '] = { 'Number: ', 'Номер: ' }, [' を、どこに移しますか。'] = { ' — where should it go?', ' — куда переместить?' },
+  ['書いたパスが、そのまま新しい vault になります。Tab で補えます。Esc で戻ります。'] = { 'The path you type becomes the new vault. Tab completes. Esc goes back.', 'Указанный путь станет новым vault. Tab — дополнить. Esc — назад.' }, ['vault を決められませんでした: '] = { 'Could not set the vault: ', 'Не удалось задать vault: ' }, ['（移しました。控えもあります）'] = { ' (moved, with a backup)', ' (перемещено, есть копия)' },
+  ['週のファイルを新しい形に移せませんでした（'] = { 'Could not convert the weekly files (', 'Не удалось преобразовать недельные файлы (' }, ['週のファイルを新しい形に移しました（'] = { 'Converted the weekly files (', 'Недельные файлы преобразованы (' },
+}
+
+local AT = { en = 1, ru = 2 }
+
+function M.set(code) M.code = M.NAMES[code] and code or 'ja' end
+
+function M.t(s)
+  local e = AT[M.code] and M.TEXT[s]
+  return e and e[AT[M.code]] or s
+end
+
+local HEAD = { ['# 目次'] = { '# Contents', '# Содержание' }, ['# ジャーナル'] = { '# Journal', '# Журнал' } }
+local DAYS = { en = { 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat' }, ru = { 'вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб' } }
+local MONTHS = {
+  en = { 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December' },
+  ru = { 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь' },
+}
+
+--- 日の決まった見出し（目次・ジャーナル）の、画面に出す形
+function M.head(line) return HEAD[line] and HEAD[line][AT[M.code]] or line end
+
+--- 見出しやリンクに出す名前（dates.label の、今の言葉での形）
+function M.label(name)
+  local ja, kind = dates.label(name), dates.kind(name)
+  if M.code == 'ja' then return ja end
+  if kind == 'month' then return MONTHS[M.code][tonumber(name:sub(6))] end
+  if kind == 'year' then return name end
+  if kind == 'week' then
+    local n, m, a, b = ja:match('^第(%d)週（(%d+)/(%d+)〜(%d+)）$')
+    if M.code == 'en' then return ('Week %s (%s/%s–%s)'):format(n, m, a, b) end
+    return ('Неделя %s (%s–%s.%02d)'):format(n, a, b, m)
+  end
+  return ja
+end
+
+--- ページの名前（dates.title の、今の言葉での形）
+function M.title(name)
+  local kind = dates.kind(name)
+  if M.code == 'ja' or kind == 'index' then return dates.title(name) end
+  if kind == 'day' then
+    local y, m, d = name:match('(%d+)%-(%d+)%-(%d+)')
+    return ('%s (%s)'):format(name, DAYS[M.code][os.date('*t', os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })).wday])
+  end
+  if kind == 'year' then return name end
+  local month = MONTHS[M.code][tonumber(name:sub(6, 7))] .. ' ' .. name:sub(1, 4)
+  return kind == 'month' and month or month .. ' · ' .. M.label(name)
+end
+
+return M

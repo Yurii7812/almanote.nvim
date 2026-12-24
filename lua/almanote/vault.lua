@@ -1,5 +1,6 @@
 -- vault（書いたものを置くフォルダ）。初めて起動した時に決めて、~/.config/almanote/vault に覚えておく
 local dates = require('almanote.dates')
+local T = require('almanote.lang').t
 local M = {}
 local uv, fn = vim.uv, vim.fn
 
@@ -65,21 +66,21 @@ end
 
 --- from を to に移す。先に控えを取り、同じ中身か確かめてから動かす。返すのは控えの場所か、nil と理由
 function M.move(from, to)
-  if (uv.fs_lstat(from) or {}).type == 'link' then return nil, short(from) .. ' は別の場所へのリンクなので、移せません' end
-  if vim.startswith(to .. '/', from .. '/') then return nil, '同じフォルダの中には移せません' end
+  if (uv.fs_lstat(from) or {}).type == 'link' then return nil, short(from) .. T(' は別の場所へのリンクなので、移せません') end
+  if vim.startswith(to .. '/', from .. '/') then return nil, T('同じフォルダの中には移せません') end
   if uv.fs_lstat(to) then
-    if not uv.fs_rmdir(to) then return nil, short(to) .. ' には、もう何か入っています' end
+    if not uv.fs_rmdir(to) then return nil, short(to) .. T(' には、もう何か入っています') end
   end
   local keep = fn.stdpath('data') .. '/backup/' .. vim.fs.basename(from) .. '-' .. os.date('%Y%m%d-%H%M%S')
   fn.mkdir(vim.fs.dirname(keep), 'p')
   local ok, why = sh({ 'cp', '-pR', from, keep })
   if ok then ok, why = sh({ 'diff', '-r', from, keep }) end
-  if not ok then return nil, '控えを取れなかったので、移していません。' .. why end
+  if not ok then return nil, T('控えを取れなかったので、移していません。') .. why end
   local undo = {} -- 取り消しの記録は場所ごとなので、一緒に移す
   for _, n in ipairs(notes(from)) do undo[n] = fn.undofile(from .. '/' .. n .. '.md') end
   fn.mkdir(vim.fs.dirname(to), 'p')
   ok, why = sh({ 'mv', from, to })
-  if not ok then return nil, '移せませんでした。' .. why .. '（控え: ' .. short(keep) .. '）' end
+  if not ok then return nil, T('移せませんでした。') .. why .. T('（控え: ') .. short(keep) .. T('）') end
   for n, u in pairs(undo) do
     if uv.fs_stat(u) then uv.fs_rename(u, fn.undofile(to .. '/' .. n .. '.md')) end
   end
@@ -89,10 +90,10 @@ end
 --- そこに置いてよいか。だめなら理由、確かめが要るなら nil と聞くこと
 function M.check(dir)
   local st = uv.fs_stat(dir)
-  if st and st.type ~= 'directory' then return 'フォルダではありません' end
+  if st and st.type ~= 'directory' then return T('フォルダではありません') end
   local up = dir
   while not uv.fs_stat(up) do up = vim.fs.dirname(up) end
-  if not uv.fs_access(up, 'W') then return '書き込めない場所です' end
+  if not uv.fs_access(up, 'W') then return T('書き込めない場所です') end
   local other = 0
   for _, n in ipairs(notes(dir)) do
     local lines = require('almanote.tree').read(dir .. '/' .. n .. '.md') or {}
@@ -100,7 +101,7 @@ function M.check(dir)
     if not (lines[yaml + 1] or ''):find('# ' .. dates.title(n), 1, true) then other = other + 1 end
   end
   if other > 0 then
-    return nil, ('日付の名前（か index）のノートが、もう%d個あります。暦ノートとして使われ、一番上に作成日・名前・リンクの行が足されます。'):format(other)
+    return nil, (T('日付の名前（か index）のノートが、もう%d個あります。暦ノートとして使われ、一番上に作成日・名前・リンクの行が足されます。')):format(other)
   end
 end
 
@@ -138,12 +139,12 @@ function M.choose(o)
     local default = short(o.missing or o.now or full(M.DEFAULT))
     while true do
       show({
-        o.missing and '決めてあった vault が見つかりません: ' .. short(o.missing) or 'vault（書いたものを置くフォルダ）を決めてください。',
+        o.missing and T('決めてあった vault が見つかりません: ') .. short(o.missing) or T('vault（書いたものを置くフォルダ）を決めてください。'),
         '',
-        o.missing and '外付けのディスクなら、つないでからもう一度起動してください（Esc でやめる）。' or 'このままでよければ Enter。別の場所なら、書き換えて Enter。',
-        'Tab でフォルダの名前を補えます。無いフォルダは作ります。Esc でやめます。',
+        o.missing and T('外付けのディスクなら、つないでからもう一度起動してください（Esc でやめる）。') or T('このままでよければ Enter。別の場所なら、書き換えて Enter。'),
+        T('Tab でフォルダの名前を補えます。無いフォルダは作ります。Esc でやめます。'),
         '',
-        'あとで変える時は almanote --vault です。',
+        T('あとで変える時は almanote --vault です。'),
       })
       local a = ask('vault: ', default, 'dir')
       if not a then return end
@@ -153,7 +154,7 @@ function M.choose(o)
         if bad then note, default = bad .. ': ' .. short(dir), a
         elseif confirm then
           show({ short(dir), '', confirm })
-          if yes('ここを使いますか？') then return dir end
+          if yes(T('ここを使いますか？')) then return dir end
           default = a
         else return dir end
       end
@@ -165,22 +166,22 @@ function M.choose(o)
     if not old then return folder() end
     while true do
       show({
-        '名前が almanote になりました。',
-        '今までのジャーナルが ' .. short(old) .. ' にあります。vault（置く場所）を決めてください。',
+        T('名前が almanote になりました。'),
+        T('今までのジャーナルが ') .. short(old) .. T(' にあります。vault（置く場所）を決めてください。'),
         '',
-        '1  ' .. M.DEFAULT .. ' に移す（先に控えを取ります）',
-        '2  今のまま ' .. short(old) .. ' を使う',
-        '3  別の場所に移す',
+        '1  ' .. M.DEFAULT .. T(' に移す（先に控えを取ります）'),
+        T('2  今のまま ') .. short(old) .. T(' を使う'),
+        T('3  別の場所に移す'),
         '',
-        'Esc でやめます。決めるまで、ジャーナルには触りません。',
+        T('Esc でやめます。決めるまで、ジャーナルには触りません。'),
       })
-      local a = ask('番号: ', '1')
+      local a = ask(T('番号: '), '1')
       if not a then return end
       local n = ({ ['1'] = 1, ['１'] = 1, ['2'] = 2, ['２'] = 2, ['3'] = 3, ['３'] = 3 })[a]
       if n == 2 then return old end
       local to = n == 1 and full(M.DEFAULT) or nil
       if n == 3 then
-        show({ short(old) .. ' を、どこに移しますか。', '', '書いたパスが、そのまま新しい vault になります。Tab で補えます。Esc で戻ります。' })
+        show({ short(old) .. T(' を、どこに移しますか。'), '', T('書いたパスが、そのまま新しい vault になります。Tab で補えます。Esc で戻ります。') })
         local p = ask('vault: ', '~/', 'dir')
         to = p and p ~= '' and full(p) or nil
       end
@@ -199,10 +200,10 @@ function M.choose(o)
   if not dir then return end
   local ok, why = pcall(M.save, dir)
   if not ok then
-    vim.notify('almanote: vault を決められませんでした: ' .. tostring(why), vim.log.levels.ERROR)
+    vim.notify('almanote: ' .. T('vault を決められませんでした: ') .. tostring(why), vim.log.levels.ERROR)
     return
   end
-  return dir, 'vault: ' .. short(dir) .. (keep and '（移しました。控えもあります）' or '')
+  return dir, 'vault: ' .. short(dir) .. (keep and T('（移しました。控えもあります）') or '')
 end
 
 return M

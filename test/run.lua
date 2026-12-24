@@ -351,4 +351,130 @@ for f in vim.fs.dir(wd) do done[f] = vim.fn.readfile(wd .. '/' .. f) end
 for f, l in pairs(olds) do if f:find('-W', 1, true) then vim.fn.writefile(l, wd .. '/' .. f) end end
 weeks.migrate(wd, wb)
 for f in vim.fs.dir(wd) do eq(vim.fn.readfile(wd .. '/' .. f), done[f]) end
+-- 言葉。コードにある文言は全部訳があり、差し込む所の数も合う
+local lang = require('almanote.lang')
+do
+  local keys = {}
+  for _, it in ipairs(require('almanote.settings').ITEMS) do for _, k in ipairs({ 'section', 'label', 'help' }) do if it[k] and it[k] ~= 'vault' then keys[it[k]] = true end end end
+  local files = vim.fn.glob('lua/almanote/*.lua', false, true)
+  files[#files + 1] = 'init.lua'
+  for _, f in ipairs(files) do
+    local s = table.concat(vim.fn.readfile(f), '\n')
+    for _, pat in ipairs({ "[^%w_]T%((%b'')%)", "lang%.t%((%b'')%)", "one%(k%.%w+, (%b'')%)" }) do
+      for q in s:gmatch(pat) do keys[assert(loadstring('return ' .. q))()] = true end
+    end
+  end
+  keys['index'] = nil
+  assert(vim.tbl_count(keys) > 150)
+  local function specs(s) local o = {} for x in s:gmatch('%%[ds]') do o[#o + 1] = x end return o end
+  for k in pairs(keys) do
+    local e = assert(lang.TEXT[k], '訳がない: ' .. k)
+    for i = 1, 2 do eq(specs(assert(e[i])), specs(k)) end
+  end
+end
+lang.set('en')
+eq({ lang.label('2027-01-w1'), lang.title('2026-12-24'), lang.title('2027-01-w1'), lang.head(doc.TOC), lang.t('今日') }, { 'Week 1 (1/1–9)', '2026-12-24 (Thu)', 'January 2027 · Week 1 (1/1–9)', '# Contents', 'today' })
+lang.set('ru')
+eq({ lang.label('2027-01-w1'), lang.label('2027-01') }, { 'Неделя 1 (1–9.01)', 'Январь' })
+lang.set('ja')
+eq(lang.label('2027-01-w1'), '第1週（1/1〜9）')
+-- 設定とマニュアル
+local cfg = vim.fn.tempname()
+vim.fn.mkdir(cfg, 'p')
+local stdpath = vim.fn.stdpath
+vim.fn.stdpath = function(w) return w == 'config' and cfg or stdpath(w) end
+local settings, manual = require('almanote.settings'), require('almanote.manual')
+eq(settings.load().lines, 30)
+vim.fn.writefile({ "return { lines = 20, left = 'x', keys = { up = 'K' }, mcp = { fix = false } }" }, cfg .. '/config.lua')
+local sc = settings.load()
+eq({ sc.lines, sc.left, sc.keys.up, sc.mcp.fix, sc.mcp.add }, { 20, 0.6, 'K', false, true })
+settings.save(sc, 'lines', 40)
+settings.save(sc, 'mcp.attach', false)
+sc = settings.load()
+eq({ sc.lines, sc.mcp.attach, sc.mcp.fix }, { 40, false, false })
+vim.fn.writefile({ '{ "lines": 9999, "lang": "xx", "ime": 3' }, cfg .. '/settings.json') -- 壊れている
+eq(settings.load().lines, 20)
+vim.fn.writefile({ '{ "lines": 9999, "lang": "xx", "ime": 3 }' }, cfg .. '/settings.json') -- 範囲の外
+sc = settings.load()
+eq({ sc.lines, sc.lang, sc.ime }, { 20, 'ja', true })
+eq(settings.step({ range = { 0.3, 0.8, 0.05 } }, 0.8, 1), 0.8)
+eq(settings.step({ range = { 0.3, 0.8, 0.05 } }, 0.6, -1), 0.55)
+os.remove(cfg .. '/config.lua')
+os.remove(cfg .. '/settings.json')
+-- AI は、マニュアルを読むまで入れられない。書き換わったら、また読む
+local ad = vim.fn.tempname()
+vim.fn.mkdir(ad, 'p')
+local function mk(o) return require('almanote.mcp').new(vim.tbl_extend('force', { dir = ad, state = ad .. '/s/a.json', today = function() return '2026-12-24' end, conf = function() return (settings.load()) end, files = true }, o or {})) end
+local am = mk()
+local function call(x, name, args) local r = x.rpc({ id = 1, method = 'tools/call', params = { name = name, arguments = args } }).result return not r.isError, r.content[1].text end
+local ok1, text1 = call(am, 'add_journal', { topics = { '一' } })
+assert(not ok1 and text1:find('一文ごとに改行', 1, true))
+eq(vim.fn.filereadable(ad .. '/2026-12-24.md'), 0)
+eq((call(am, 'add_journal', { topics = { '一' } })), true)
+vim.fn.writefile({ '短く' }, manual.path())
+eq({ call(am, 'read_manual') }, { true, '短く\n' })
+eq((call(am, 'add_journal', { topics = { '二' } })), true)
+vim.fn.writefile({ 'もっと短く' }, manual.path())
+eq((call(am, 'add_journal', { topics = { '三' } })), false)
+assert(am.rpc({ id = 1, method = 'initialize' }).result.instructions:find('もっと短く', 1, true))
+-- 止めた道具は、一覧にも出ず、呼んでも動かない
+settings.save(settings.load(), 'mcp.read', false)
+eq((call(am, 'read_journal')), false)
+eq(vim.tbl_contains(vim.tbl_map(function(t) return t.name end, am.rpc({ id = 1, method = 'tools/list' }).result.tools), 'read_journal'), false)
+settings.save(settings.load(), 'mcp.read', true)
+eq((call(am, 'read_journal')), true)
+-- 添付
+local pdf = src .. '/資料 1.pdf'
+vim.fn.writefile({ '%PDF-1.4' }, pdf)
+assert(call(am, 'attach_journal', { path = pdf }))
+eq(vim.list_slice(tree.read(ad .. '/2026-12-24.md'), 14), { '', '---', '', '[資料 1.pdf](attachments/資料_1.pdf)' })
+assert(call(am, 'attach_journal', { path = pdf, continue = true }))
+eq(vim.list_slice(tree.read(ad .. '/2026-12-24.md'), 18), { '', '[資料 1.pdf](attachments/資料_1-2.pdf)' })
+vim.fn.mkdir(src .. '/.ssh', 'p')
+vim.fn.writefile({ 'k' }, src .. '/.ssh/key.txt')
+vim.fn.writefile({ 'k' }, src .. '/run.sh')
+vim.uv.fs_symlink(src .. '/.ssh/key.txt', src .. '/link.txt')
+for _, p in ipairs({ src .. '/.ssh/key.txt', src .. '/link.txt', src .. '/run.sh', src, 'a.pdf' }) do eq((call(am, 'attach_journal', { path = p })), false) end
+eq((call(mk({ files = false }), 'attach_journal', { path = pdf })), false)
+eq((call(am, 'attach_journal', { url = 'file:///etc/passwd' })), false)
+eq((call(am, 'attach_journal', {})), false)
+local attach = require('almanote.attach')
+for _, ip in ipairs({ '127.0.0.1', '10.1.1.1', '192.168.0.2', '172.20.0.1', '100.100.1.1', '169.254.1.1', '::1', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '' }) do assert(attach.private(ip), ip) end
+for _, ip in ipairs({ '8.8.8.8', '172.32.0.1', '100.128.0.1', '2606:4700::1' }) do assert(not attach.private(ip), ip) end
+eq(attach.name('../../a<b>\n.png'), 'ab.png')
+-- 送るページ。実際に HTTP で
+do
+  local http, KEY = require('almanote.http'), ('a'):rep(64)
+  local wm
+  local up = require('almanote.upload').new(function(...) return wm.receive(...) end, http.token)
+  wm = mk({ files = false, page = function() return 'http://127.0.0.1:47999' .. up.create() end })
+  local server = assert(http.listen({ port = 47999, key = KEY, upload = up, handle = function(b) return vim.json.encode(wm.rpc(vim.json.decode(b))) end }))
+  local function curl(...)
+    local r
+    vim.system({ 'curl', '-s', '--noproxy', '*', '-w', '\n%{http_code}', ... }, {}, function(x) r = x end)
+    vim.wait(20000, function() return r ~= nil end)
+    return r.stdout:match('^(.*)\n(%d+)$')
+  end
+  local _, t = call(wm, 'attach_journal')
+  local url = t:match('http://%S+')
+  local page, code = curl(url)
+  eq(code, '200')
+  assert(page:find('写真やファイルを選ぶ', 1, true) and not page:find('%%%u+%%'))
+  local big = vim.fn.tempname()
+  local bf = io.open(big, 'wb')
+  bf:write('\137PNG\r\n\26\n', ('\0\r\n\255'):rep(2000000))
+  bf:close()
+  eq({ curl('-X', 'POST', '-H', 'X-Name: IMG%E5%86%99%E7%9C%9F.jpg', '--data-binary', '@' .. big, url) }, { 'ok', '200' })
+  eq(tree.read(ad .. '/2026-12-24.md')[23], '![](attachments/IMG写真.png)')
+  eq((vim.system({ 'cmp', big, ad .. '/attachments/IMG写真.png' }):wait()).code, 0)
+  eq(select(2, curl('-X', 'POST', '-H', 'X-Name: a.html', '-d', 'x', url)), '400')
+  eq(select(2, curl((url:gsub('%x%x$', '00')))), '404')
+  eq(select(2, curl('http://127.0.0.1:47999/mcp/x')), '404')
+  eq(select(2, curl('http://127.0.0.1:47999/mcp/' .. KEY)), '405')
+  assert(curl('-d', '{"id":1,"method":"ping"}', 'http://127.0.0.1:47999/mcp/' .. KEY):find('result', 1, true))
+  settings.save(settings.load(), 'mcp.attach', false)
+  eq(select(2, curl('-X', 'POST', '-H', 'X-Name: a.png', '-d', 'x', url)), '400')
+  server:close()
+end
+vim.fn.stdpath = stdpath
 print('ok')

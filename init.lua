@@ -15,34 +15,32 @@ o.autoread = true
 o.expandtab, o.shiftwidth, o.tabstop = true, 2, 2
 o.showmode = true
 
--- 設定は ~/.config/almanote/config.lua（無くてもよい）: return { lines = 30 }
+-- 設定は gH で変える。手で書くなら ~/.config/almanote/config.lua（無くてもよい）: return { lines = 30 }
 -- vault（置き場所）は初めての起動で決める。設定に dir があれば、そちらを使う
-local file, conf = vim.fn.stdpath('config') .. '/config.lua', {}
-if vim.uv.fs_stat(file) then
-  local ok, r = pcall(dofile, file)
-  if ok and type(r) == 'table' then conf = r
-  else vim.schedule(function() vim.notify('almanote: 設定を読めませんでした: ' .. tostring(r), vim.log.levels.ERROR) end) end
-end
+local conf, err = require('almanote.settings').load()
+local lang = require('almanote.lang')
+lang.set(conf.lang)
+if err then vim.schedule(function() vim.notify('almanote: ' .. lang.t('設定を読めませんでした: ') .. err, vim.log.levels.ERROR) end) end
 local almanote, vault = require('almanote'), require('almanote.vault')
 local fixed = conf.dir ~= nil or vim.env.ALMANOTE_DIR ~= nil
 local dir, missing = vault.find(conf)
 conf.dir = dir or vault.legacy() or vault.DEFAULT
 almanote.setup(conf)
+almanote.fixed_dir = fixed
 
 -- gj は「今日」に使うので、折り返した行の中の上下は j / k でできるようにする
 for _, key in ipairs({ 'j', 'k' }) do
   vim.keymap.set({ 'n', 'x' }, key, function() return vim.v.count == 0 and 'g' .. key or key end, { expr = true })
 end
 
-local k = almanote.config.keys
-o.statusline = (' %%{expand("%%:t:r")}%%{%%v:lua.require\'almanote\'.hint()%%}%%<%%=%s 今日  %s 書く  %s 上  %s/%s 前後  %s index  %s 検索  %s リンク '):format(k.today, k.write, k.up, k.prev, k.next, k.top, k.search, k.block)
+almanote.bar()
 
 vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback = function()
   if vim.fn.argc() > 0 then return end
   local change = vim.env.ALMANOTE_CHOOSE == '1'
   local msg
   if change and fixed then
-    msg = 'vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください'
+    msg = lang.t('vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください')
   elseif change or not dir or not fixed and vault.renamed(dir) then
     local to, text = vault.choose({ now = dir, missing = missing, old = not change and dir or nil })
     if not to and not dir then return vim.cmd('qa!') end

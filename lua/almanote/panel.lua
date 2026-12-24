@@ -1,0 +1,158 @@
+-- gH: 設定の画面と、書き方のマニュアル
+local settings = require('almanote.settings')
+local lang = require('almanote.lang')
+local media = require('almanote.media')
+local T = lang.t
+local M = {}
+local api, fn = vim.api, vim.fn
+local ns = api.nvim_create_namespace('almanote.panel')
+local at = 2 -- 前に選んでいた項目
+
+local function width(s) return fn.strdisplaywidth(s) end
+local function pad(s, n) return s .. (' '):rep(math.max(0, n - width(s))) end
+
+--- 真ん中に浮かぶ窓。閉じたら画像を元に戻す
+local function float(buf, title, foot, w, h)
+  local function place()
+    local W, H = vim.o.columns, vim.o.lines - vim.o.cmdheight - 1
+    local ww, hh = math.max(20, math.min(w, W - 4)), math.max(5, math.min(h, H - 2))
+    return { relative = 'editor', width = ww, height = hh, row = math.max(0, math.floor((H - hh - 2) / 2)), col = math.max(0, math.floor((W - ww - 2) / 2)),
+      border = 'rounded', title = { { ' ' .. title .. ' ', 'AlmanotePrompt' } }, footer = { { ' ' .. foot .. ' ', 'AlmanoteDim' } }, footer_pos = 'right', zindex = 60 }
+  end
+  media.hidden = true
+  media.schedule(true)
+  local win = api.nvim_open_win(buf, true, vim.tbl_extend('force', place(), { style = 'minimal' }))
+  vim.wo[win][0].winhighlight = 'NormalFloat:Normal,FloatBorder:AlmanoteBorder,CursorLine:AlmanotePick'
+  local g = api.nvim_create_augroup('almanote.panel', { clear = true })
+  api.nvim_create_autocmd('VimResized', { group = g, callback = function() if api.nvim_win_is_valid(win) then api.nvim_win_set_config(win, place()) end end })
+  api.nvim_create_autocmd('WinClosed', { group = g, pattern = tostring(win), once = true, callback = function()
+    media.hidden = false
+    media.schedule(true)
+  end })
+  return win
+end
+
+local function shown(it, conf, dir)
+  if it.act == 'vault' then return fn.fnamemodify(dir, ':~') end
+  if it.act == 'manual' then return T('開く') end
+  local v = settings.get(conf, it.key)
+  if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
+  if it.key == 'lang' then return lang.NAMES[v] end
+  if it.percent then return ('%d%%'):format(math.floor(v * 100 + 0.5)) end
+  return T('%d行'):format(v)
+end
+
+--- o = { conf, dir, changed = function(key), vault = function() 決めたら true か言葉, ime = function }
+function M.open(o)
+  local buf = api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  local items, win = settings.ITEMS, nil
+  local note
+
+  local function draw()
+    local left = 0
+    for _, it in ipairs(items) do if it.label then left = math.max(left, width(T(it.label))) end end
+    local lines = {}
+    for i, it in ipairs(items) do
+      lines[i] = it.section and ' ' .. T(it.section) or '   ' .. pad(T(it.label), left + 3) .. shown(it, o.conf, o.dir)
+    end
+    lines[#lines + 1] = ''
+    lines[#lines + 1] = ' ' .. (note or T(items[at].help or ''))
+    vim.bo[buf].modifiable = true
+    api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].modifiable = false
+    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    for i, it in ipairs(items) do
+      local from = it.section and 0 or #('   ' .. pad(T(it.label), left + 3))
+      local off = it.key and settings.get(o.conf, it.key) == false
+      api.nvim_buf_set_extmark(buf, ns, i - 1, from, { end_col = #lines[i], hl_group = it.section and 'AlmanoteH2' or off and 'AlmanoteDim' or 'AlmanoteLabel' })
+    end
+    api.nvim_buf_set_extmark(buf, ns, #lines - 1, 0, { end_col = #lines[#lines], hl_group = note and 'AlmanoteHit' or 'AlmanoteInfo' })
+    if win then api.nvim_win_set_cursor(win, { at, 0 }) end
+  end
+  local function head() return T('設定'), T('↑↓ 選ぶ  ←→ 変える  Enter 開く・変える  Esc 閉じる') end
+
+  local function close() if win and api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end
+  local function move(d)
+    local i = at + d
+    while items[i] and items[i].section do i = i + d end
+    if items[i] then at, note = i, nil end
+    draw()
+  end
+  local function change(d)
+    local it = items[at]
+    note = nil
+    if it.act == 'vault' then
+      if d ~= 0 then return end
+      close()
+      return o.vault()
+    elseif it.act == 'manual' then
+      if d ~= 0 then return end
+      close()
+      return M.manual(o)
+    end
+    local v = settings.step(it, settings.get(o.conf, it.key), d == 0 and 1 or d)
+    local ok, why = pcall(settings.save, o.conf, it.key, v)
+    if not ok then note = T('設定を保存できませんでした: ') .. tostring(why) end
+    o.changed(it.key)
+    if it.key == 'lang' then
+      local t, f = head()
+      api.nvim_win_set_config(win, { title = { { ' ' .. t .. ' ', 'AlmanotePrompt' } }, footer = { { ' ' .. f .. ' ', 'AlmanoteDim' } }, footer_pos = 'right' })
+    end
+    draw()
+  end
+
+  local t, f = head()
+  win = float(buf, t, f, 86, #items + 2)
+  local wo = vim.wo[win][0]
+  wo.cursorline, wo.wrap, wo.linebreak = true, true, false
+  draw()
+  local function map(keys, cb) for _, k in ipairs(keys) do vim.keymap.set('n', k, cb, { buffer = buf, silent = true, nowait = true }) end end
+  map({ 'j', '<Down>', '<Tab>' }, function() move(1) end)
+  map({ 'k', '<Up>', '<S-Tab>' }, function() move(-1) end)
+  map({ 'l', '<Right>' }, function() change(1) end)
+  map({ 'h', '<Left>' }, function() change(-1) end)
+  map({ '<CR>', '<Space>' }, function() change(0) end)
+  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gH' }, close)
+  map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gg', 'G' }, function() end)
+end
+
+--- マニュアルを書き換える。保存は自動
+function M.manual(o)
+  local buf = fn.bufadd(require('almanote.manual').prepare(o.conf.lang))
+  fn.bufload(buf)
+  vim.bo[buf].buflisted, vim.bo[buf].autoread = false, true
+  api.nvim_buf_call(buf, function() vim.cmd('silent! checktime') end)
+  local win = float(buf, T('書き方のマニュアル'), T('保存は自動  Ctrl+Q 設定へ戻る'), 90, 40)
+  local wo = vim.wo[win][0]
+  wo.wrap, wo.linebreak, wo.breakindent = true, false, true
+  local function save()
+    if not api.nvim_buf_is_valid(buf) or not vim.bo[buf].modified then return end
+    local ok, why = pcall(require('almanote.tree').write, api.nvim_buf_get_name(buf), table.concat(api.nvim_buf_get_lines(buf, 0, -1, false), '\n') .. '\n')
+    if not ok then return vim.notify('almanote: ' .. T('保存できませんでした: ') .. tostring(why), vim.log.levels.ERROR) end
+    vim.bo[buf].modified = false
+  end
+  local function paint()
+    api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+    for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+      local hl = l:match('^#+ ') and 'AlmanoteH2' or l:match('^%-%-%-+$') and 'AlmanoteRule'
+      if hl then api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { end_col = #l, hl_group = hl }) end
+    end
+  end
+  local g = api.nvim_create_augroup('almanote.manual', { clear = true })
+  api.nvim_create_autocmd({ 'TextChanged', 'TextChangedI' }, { group = g, buffer = buf, callback = paint })
+  api.nvim_create_autocmd({ 'InsertLeave', 'TextChanged', 'BufLeave', 'WinLeave', 'FocusLost' }, { group = g, buffer = buf, callback = save })
+  api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = save })
+  api.nvim_create_autocmd('ExitPre', { group = g, callback = save })
+  api.nvim_create_autocmd('InsertLeave', { group = g, buffer = buf, callback = function() if o.conf.ime then o.ime() end end })
+  vim.keymap.set('i', '<C-q>', '<Esc><C-q>', { buffer = buf, silent = true, remap = true }) -- 書くのを終えてから戻る
+  vim.keymap.set('n', '<C-q>', function()
+    save()
+    if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
+    M.open(o)
+  end, { buffer = buf, silent = true })
+  for _, k in ipairs({ 'gj', 'gi', 'gs', 'gH' }) do vim.keymap.set('n', k, function() end, { buffer = buf }) end
+  paint()
+end
+
+return M

@@ -1,7 +1,9 @@
 -- MCP の中身。AI にできるのは、読む・探すことと、話した言葉（と、前のブロックへのリンク）をジャーナルに入れること、自分が入れた言葉を直すことだけ。
--- 消す・目次や結論を書く・手で書いた文章を直す道具は、わざと用意しない
+-- 頼まれた画像や資料を付けることもできる。消す・目次や結論を書く・手で書いた文章を直す道具は、わざと用意しない
 local dates = require('almanote.dates')
 local doc = require('almanote.doc')
+local manual = require('almanote.manual')
+local settings = require('almanote.settings')
 
 local M = {}
 
@@ -11,9 +13,10 @@ almanote は、本人が自分の言葉で書くジャーナルです。あな�
 # 入れる・直す
 
 - 言葉は変えない。要約しない、言い換えない、きれいな文章に直さない。言いよどみや迷いも、考えの一部なので残す。
-- してよいのは、改行と句読点を整えることと、明らかな聞き取りの間違い（同音の誤変換など）を直すことだけ。
-- 改行は、一文か短いまとまりごとに入れる。考えが変わる所には空行を入れる。
-- 話題が変わったら topics の要素を分ける。間に区切り（---）が自動で入る。細かく分けすぎない。
+- してよいのは、改行・空行・句読点を整えることと、明らかな聞き取りの間違い（同音の誤変換など）を直すことだけ。
+- 改行・空行・区切りの入れ方は、本人が決めた「書き方のマニュアル」に合わせる。その会話で初めて入れる前に read_manual で読む。長い音声入力も、ひとかたまりで入れずに、本人が普段書いている形に区切る。
+- マニュアルが決めるのは形だけ。「言葉は変えない」「あなたの言葉を入れない」は、いつも上にある。
+- 話題が変わったら topics の要素を分ける。間に区切り（---）が自動で入る。文章の中に --- は書かない。
 - 直前に入れた話の続きなら continue を true にする。区切りは入らない。
 - 聞き取りが怪しい言葉は、推測で決めずに本人に聞く。
 - あなたの返事・感想・まとめ・見出しは、絶対に入れない。
@@ -21,6 +24,13 @@ almanote は、本人が自分の言葉で書くジャーナルです。あな�
 - 直す（fix_journal）のは、本人に「ここを直して」と言われた時だけ。
 - 入れた文章に、前に書いたブロックへのリンクを付けられる（下の「リンク」）。
 - 入れた後は、入った文章をそのまま見せる。それ以上の感想は、聞かれない限り言わない。
+
+# 画像・資料を付ける
+- 本人に頼まれた時だけ、attach_journal を使う。今日のジャーナルの一番下に付く。
+- 画像やファイルの URL なら url を渡す。同じパソコンの中のファイルなら path を渡す（パソコンの AI アプリからつないでいる時だけ使える）。
+- 本人がチャットに貼った画像は、そのままでは渡せない。何も渡さずに attach_journal を呼ぶと、本人が写真やファイルを選んで送るページの URL が返るので、それを本人に見せる。
+- 画像と一緒に話したことは、先に add_journal で入れてから付ける。話の続きの画像なら continue を true にする。
+- 画像の説明や中身の書き起こしは、頼まれない限り入れない。
 
 # リンク
 - ジャーナルは約30行ごとのブロックに分かれていて、2026-12-22(1) のような番号が付いている。番号は search_journal と read_journal の結果に出る。
@@ -91,6 +101,28 @@ local TOOLS = {
     annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false },
   },
   {
+    name = 'read_manual',
+    title = '書き方のマニュアルを読む',
+    description = '改行・空行・区切りの入れ方など、本人が決めた書き方を読む。その会話で初めて add_journal を使う前に、必ず読む。',
+    inputSchema = { type = 'object', properties = vim.empty_dict(), additionalProperties = false },
+    annotations = READ,
+  },
+  {
+    name = 'attach_journal',
+    title = '画像・資料を付ける',
+    description = '本人に頼まれた時、画像や資料（PDF・文書・音声・動画）を今日のジャーナルの一番下に付ける。url か path のどちらかを渡す。本人の手元の写真やファイル（チャットに貼ったものも）は、どちらも渡さずに呼ぶと、送るためのページの URL が返るので、本人に見せる。',
+    inputSchema = {
+      type = 'object',
+      properties = {
+        url = { type = 'string', description = '画像やファイルそのものの URL（ページの URL ではない）' },
+        path = { type = 'string', description = 'almanote と同じパソコンの中のファイル。/ から始まる場所' },
+        continue = { type = 'boolean', description = '直前の話に付ける画像なら true（最初の --- を入れない）' },
+      },
+      additionalProperties = false,
+    },
+    annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = true },
+  },
+  {
     name = 'fix_journal',
     title = '入れた言葉を直す',
     description = '本人に頼まれた時だけ使う。add_journal で入れた文章の中の言葉を1か所、置き換える。本人が手で書いた文章や、後から書き換えた行は直せない。書き足すことには使えない。',
@@ -110,16 +142,34 @@ local TOOLS = {
 -- 前の名前（almalog）の時の道具の名前。つなぎ直していない AI アプリからも使えるように
 local OLD = { list_almalog = 'list_journal', read_almalog = 'read_journal', search_almalog = 'search_journal' }
 
+-- 設定（gH）で止められるもの
+local ALLOW = { list_journal = 'read', read_journal = 'read', search_journal = 'read', add_journal = 'add', fix_journal = 'fix', attach_journal = 'attach' }
+
 local LINK = '%[%[(%d%d%d%d%-%d%d%-%d%d)%((%d+)%)%]%]' -- [[2026-12-22(1)]]
 
 local tree = require('almanote.tree')
 local read, write = tree.read, tree.write
 
---- opts = { dir = ジャーナルの置き場, state = 入れた文章の控え（json）, today = 関数, lines = 何行ごとに区切るか }
+--- opts = { dir = ジャーナルの置き場, state = 入れた文章の控え（json）, today = 関数, lines = 何行ごとに区切るか,
+---   conf = 今の設定を返す関数, files = このパソコンのファイルを付けられるか, page = 送るページの URL を作る関数 }
 function M.new(opts)
   local self = {}
   local function file(name) return opts.dir .. '/' .. name .. '.md' end
   local per = opts.lines or 30
+  local conf = {}
+  --- 設定は、使うたびに読む（gH で変えたらすぐ効くように）
+  local function refresh()
+    if not opts.conf then return end
+    conf = opts.conf()
+    per = conf.lines or per
+  end
+  refresh()
+  local function allowed(tool) return not ALLOW[tool] or settings.get(conf, 'mcp.' .. ALLOW[tool]) ~= false end
+  local seen, seen_at -- 最後に AI に見せたマニュアル
+  function self.read_manual()
+    seen, seen_at = manual.read(conf.lang), os.time()
+    return seen
+  end
   local function log()
     local l = read(opts.state)
     local ok, t = pcall(vim.json.decode, table.concat(l or {}, '\n'))
@@ -260,18 +310,8 @@ function M.new(opts)
     end
   end
 
-  function self.add_journal(a)
-    local topics = type(a.topics) == 'string' and { a.topics } or a.topics
-    if type(topics) ~= 'table' or #topics == 0 then return nil, 'topics が要ります' end
-    local parts = {}
-    for _, t in ipairs(topics) do
-      if type(t) ~= 'string' then return nil, 'topics は文字の並びにしてください' end
-      local l, why = clean(t)
-      if not l then return nil, why end
-      parts[#parts + 1] = l
-    end
-    local bad = link(parts)
-    if bad then return nil, bad end
+  --- parts（話題ごとの行）を、今日のジャーナルの一番下に足す。返すのは日付と足した文章か、nil と理由
+  local function put(parts, continue)
     local name = opts.today()
     local lines = read(file(name))
     if not lines then
@@ -288,17 +328,67 @@ function M.new(opts)
     local added = {}
     if lines[#lines]:match('%S') then added[1] = '' end
     for i, p in ipairs(parts) do
-      if i > 1 or not (empty or a.continue) then vim.list_extend(added, i > 1 and { '', '---', '' } or { '---', '' }) end
+      if i > 1 or not (empty or continue) then vim.list_extend(added, i > 1 and { '', '---', '' } or { '---', '' }) end
       vim.list_extend(added, p)
     end
     vim.list_extend(lines, added)
     tree.save(file(name), lines)
     tree.link(opts.dir, name)
+    while added[1] == '' do table.remove(added, 1) end
+    return name, table.concat(added, '\n')
+  end
+
+  function self.add_journal(a)
+    local topics = type(a.topics) == 'string' and { a.topics } or a.topics
+    if type(topics) ~= 'table' or #topics == 0 then return nil, 'topics が要ります' end
+    local parts = {}
+    for _, t in ipairs(topics) do
+      if type(t) ~= 'string' then return nil, 'topics は文字の並びにしてください' end
+      local l, why = clean(t)
+      if not l then return nil, why end
+      parts[#parts + 1] = l
+    end
+    local bad = link(parts)
+    if bad then return nil, bad end
+    local name, added = put(parts, a.continue)
+    if not name then return nil, added end
     local t = log()
     for _, p in ipairs(parts) do t[#t + 1] = { file = name, lines = p } end
     save_log(t)
-    while added[1] == '' do table.remove(added, 1) end
-    return name .. ' に入れました。\n\n' .. table.concat(added, '\n')
+    return name .. ' に入れました。\n\n' .. added
+  end
+
+  --- 本文に入れる行を、今日の一番下に付ける
+  local function attach(line, continue)
+    local name, why = put({ { line } }, continue)
+    if not name then return nil, why end
+    return name .. ' に付けました。\n\n' .. line
+  end
+
+  function self.attach_journal(a)
+    local files = require('almanote.attach')
+    if a.url and a.path then return nil, 'url と path は、どちらか一つにしてください' end
+    local line, why
+    if type(a.url) == 'string' then line, why = files.url(opts.dir, a.url, opts.inside)
+    elseif type(a.path) == 'string' then
+      if not opts.files then return nil, 'このつなぎ方では、パソコンの中のファイルは付けられません。何も渡さずに呼ぶと、送るページの URL が返ります' end
+      line, why = files.path(opts.dir, a.path)
+    else
+      local url = opts.page and opts.page()
+      if not url then return nil, opts.files and 'url か path が要ります' or '入口がまだ開いていません' end
+      return '本人にこの URL を見せてください。開いて写真やファイルを選ぶと、今日のジャーナルの一番下に付きます（15分だけ使えます）:\n\n' .. url
+    end
+    if not line then return nil, why end
+    return attach(line, a.continue)
+  end
+
+  --- 送るページから届いたもの
+  function self.receive(tmp, name)
+    refresh()
+    if not allowed('attach_journal') then return nil, 'gH の設定で、添付が止められています' end
+    local line, why = require('almanote.attach').put(opts.dir, tmp, name)
+    if not line then return nil, why end
+    return attach(line)
   end
 
   function self.fix_journal(a)
@@ -346,18 +436,19 @@ function M.new(opts)
       return { jsonrpc = '2.0', id = type(m) == 'table' and m.id or vim.NIL, error = { code = -32600, message = 'invalid request' } }
     end
     if m.id == nil then return end
+    refresh()
     local function ok(r) return { jsonrpc = '2.0', id = m.id, result = r } end
     if m.method == 'initialize' then
       return ok({
         protocolVersion = m.params and m.params.protocolVersion or '2025-06-18',
         capabilities = { tools = vim.empty_dict() },
         serverInfo = { name = 'almanote', version = '1' },
-        instructions = INSTRUCTIONS,
+        instructions = INSTRUCTIONS .. '\n# 今の「書き方のマニュアル」（つないだ時のもの。入れる前に read_manual で新しいものを読む）\n\n' .. manual.read(conf.lang),
       })
     elseif m.method == 'ping' then
       return ok(vim.empty_dict())
     elseif m.method == 'tools/list' then
-      return ok({ tools = TOOLS })
+      return ok({ tools = vim.tbl_filter(function(t) return allowed(t.name) end, TOOLS) })
     elseif m.method == 'tools/call' then
       local p = m.params or {}
       local tool = OLD[p.name] or p.name
@@ -365,6 +456,11 @@ function M.new(opts)
       for _, t in ipairs(TOOLS) do known = known or t.name == tool end
       if not known then
         return { jsonrpc = '2.0', id = m.id, error = { code = -32602, message = 'unknown tool' } }
+      end
+      local function no(text) return ok({ content = { { type = 'text', text = text } }, isError = true }) end
+      if not allowed(tool) then return no('本人が、設定（gH）でこれを止めています。使いたい時は、本人に gH で「' .. ({ read = '読む・探す', add = '入れる', fix = '直す', attach = '添付' })[ALLOW[tool]] .. '」をオンにしてもらってください') end
+      if tool == 'add_journal' and (seen ~= manual.read(conf.lang) or os.time() - seen_at > 1800) then
+        return no('まだ入れていません。下の「書き方のマニュアル」に合わせて改行・空行・区切りを整え（言葉は変えない）、もう一度 add_journal を呼んでください。\n\n' .. self.read_manual())
       end
       local good, text, why = pcall(self[tool], type(p.arguments) == 'table' and p.arguments or {})
       if not good then text, why = nil, 'うまくいきませんでした: ' .. tostring(text) end

@@ -3,6 +3,7 @@
 --   ・画像は、その行のすぐ下に高さ分の空きを取り、kitty の画像の決まりで端末に直接描く
 --     （Konsole・kitty・WezTerm・Ghostty）。ほかの端末では名前だけを出す
 local doc = require('almanote.doc')
+local T = require('almanote.lang').t
 local M = {}
 local api, fn, uv = vim.api, vim.fn, vim.uv
 local ns = api.nvim_create_namespace('almanote.images')
@@ -89,7 +90,7 @@ function M.add_file(root, path)
   local dir, title = attachments(root), vim.fs.basename(path)
   local name = free(dir, title)
   local ok, err = uv.fs_copyfile(path, dir .. '/' .. name, { excl = true })
-  if not ok then return nil, title .. ' を写せませんでした: ' .. tostring(err) end
+  if not ok then return nil, title .. T(' を写せませんでした: ') .. tostring(err) end
   if M.is_image(name) then return '![](attachments/' .. name .. ')' end
   return ('[%s](attachments/%s)'):format(title:gsub('[%[%]]', '_'), name)
 end
@@ -105,7 +106,7 @@ local function add_data(root, data, ext)
 end
 
 --- 中身の頭から、画像の種類を知る（名前の拡張子と中身が違うことがあるため）
-local function kind_of(path)
+function M.kind_of(path)
   local f = io.open(path, 'rb')
   if not f then return end
   local h = f:read(16) or ''
@@ -138,17 +139,17 @@ function M.fetch(root, url, done)
     done(nil, why)
   end
   local function get(i)
-    if fn.executable('curl') == 0 then return finish('curl がありません') end
+    if fn.executable('curl') == 0 then return finish(T('curl がありません')) end
     vim.system({ 'curl', '-fsSL', '--proto', '=http,https', '--max-time', '30', '--max-filesize', '50000000', '-A', 'Mozilla/5.0', '-o', tmp, '--', try[i] }, {}, vim.schedule_wrap(function(r)
-      local ext = r.code == 0 and kind_of(tmp)
+      local ext = r.code == 0 and M.kind_of(tmp)
       if not ext then
         if try[i + 1] then return get(i + 1) end
-        return finish(r.code == 0 and 'URL の中身が画像ではありませんでした' or '画像を取ってこられませんでした')
+        return finish(r.code == 0 and T('URL の中身が画像ではありませんでした') or T('画像を取ってこられませんでした'))
       end
       local stem = vim.fs.basename((url:gsub('[?#].*$', ''))):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end):gsub('/', '_'):gsub('%.%w+$', '')
       if fn.strchars(stem) > 60 then stem = fn.strcharpart(stem, 0, 60) end
       local name = free(dir, stem .. '.' .. ext)
-      if not uv.fs_rename(tmp, dir .. '/' .. name) then return finish('画像を置けませんでした') end
+      if not uv.fs_rename(tmp, dir .. '/' .. name) then return finish(T('画像を置けませんでした')) end
       done('![](attachments/' .. name .. ')')
     end))
   end
@@ -198,7 +199,7 @@ function M.from_clipboard(root)
   for _, t in ipairs({ { 'image/png', 'png' }, { 'image/jpeg', 'jpg' }, { 'image/webp', 'webp' }, { 'image/gif', 'gif' } }) do
     if types[t[1]] then
       local data = get(t[1])
-      if #data == 0 then return {}, '画像を取り出せませんでした' end
+      if #data == 0 then return {}, T('画像を取り出せませんでした') end
       local line, why = add_data(root, data, t[2])
       return { line }, why
     end

@@ -2,6 +2,7 @@
 local dates = require('almanote.dates')
 local doc = require('almanote.doc')
 local tree = require('almanote.tree')
+local T = require('almanote.lang').t
 local M = {}
 local uv, api = vim.uv, vim.api
 
@@ -176,9 +177,9 @@ function M.migrate(dir, backup)
   table.sort(olds)
   local keep = (backup or vim.fn.stdpath('data') .. '/backup') .. '/weeks-' .. os.date('%Y%m%d-%H%M%S')
   local ok, why = pcall(run, dir, olds, keep)
-  local at = '控え: ' .. vim.fn.fnamemodify(keep, ':~')
-  if not ok then return '週のファイルを新しい形に移せませんでした（' .. at .. '）: ' .. tostring(why) end
-  return '週のファイルを新しい形に移しました（' .. at .. '）'
+  local at = T('控え: ') .. vim.fn.fnamemodify(keep, ':~')
+  if not ok then return T('週のファイルを新しい形に移せませんでした（') .. at .. T('）: ') .. tostring(why) end
+  return T('週のファイルを新しい形に移しました（') .. at .. T('）')
 end
 
 return M
