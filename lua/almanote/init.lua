@@ -443,7 +443,8 @@ local function toc_pages(first, last)
 end
 
 --- 左に id の区切りの指定ページを出す。右のカーソル・目次のリンクはそのまま。
-local function show_chunk(id, target)
+--- row は、左で本文を読んでいる行。その時は左の画面を動かさず、今いるページだけを合わせる
+local function show_chunk(id, target, row)
   local d = doc.parse(S.buf)
   local first, last = doc.chunk(d, id)
   if not first then return end
@@ -456,12 +457,16 @@ local function show_chunk(id, target)
   local pages = toc_pages(first, last)
   S.page_total = #pages
   S.page = target == 'last' and #pages or math.max(1, math.min(#pages, target or S.page or 1))
+  if row then
+    while S.page > 1 and pages[S.page].row > row do S.page = S.page - 1 end
+    while S.page < #pages and pages[S.page + 1].row <= row and pages[S.page].row < row do S.page = S.page + 1 end
+  end
   local p = pages[S.page]
-  api.nvim_win_call(S.left, function()
+  if not row then api.nvim_win_call(S.left, function()
     fn.winrestview({ topline = p.row, topfill = 0, lnum = p.row, col = 0, leftcol = 0, skipcol = 0 })
     -- 1行だけで一画面より長い場合も smoothscroll で続きを表示する。
     if p.offset > 0 then vim.cmd('normal! ' .. p.offset .. '\5') end
-  end)
+  end) end
   local function dim(a, b)
     if b >= a then
       api.nvim_buf_set_extmark(S.buf, ns_dim, a - 1, 0, { end_row = b, end_col = 0, hl_group = 'AlmanoteDim', priority = 200, strict = false })
@@ -591,9 +596,11 @@ local function stop(dir)
   tell_soon()
 end
 
+local last_row = {}
+
 --- ノーマルモードで、左を id の区切りにする。目次にその行があれば、そこへ。
 --- 無くて、空の行を持ってきていれば（ind はその字下げ）、それを id の行にする
-local function look(id, ind, target)
+local function look(id, ind, target, row)
   local at
   for _, it in ipairs(doc.parse(S.buf).items) do
     if it.id == id then at = it.lnum break end
@@ -603,8 +610,11 @@ local function look(id, ind, target)
     render(S.buf)
     fold_journal()
   end
-  if at then api.nvim_win_set_cursor(S.right, { at, 0 }) end
-  show_chunk(id, target)
+  if at then
+    api.nvim_win_set_cursor(S.right, { at, (select(2, doc.item(fn.getbufoneline(S.buf, at)))) })
+    last_row[S.right] = at
+  end
+  show_chunk(id, target, row)
 end
 
 --- Tab / Shift+Tab: 左を次（前）へ
@@ -986,7 +996,9 @@ function M.write(quiet)
   local d = doc.parse(buf)
   local wrote, id = stamp.latest(track(buf)) or #d.lines, d.marks[1].id
   for _, m in ipairs(d.marks) do if m.lnum <= wrote then id = m.id end end
-  write_item(id)
+  -- まとめがまだ無ければ、すぐ書ける。もうあれば、そのまとめの上で止まる（見返す時に、書き込みにならない）
+  local has = vim.iter(d.items):any(function(it) return it.id == id end)
+  if has then look(id) else write_item(id) end
   local toc = doc.parse(buf).toc
   api.nvim_win_call(right, function() fn.winrestview({ topline = toc }) end)
 end
@@ -1306,8 +1318,8 @@ function M.search()
   save_all()
   if fn.isdirectory(M.dir) == 0 then return say(T('まだ何も書いてありません')) end
   pick.open({
-    title = T('検索'), enter = T('そこへ飛ぶ'), items = pick.lines(M.dir), render = render,
-    choose = function(it)
+    title = T('検索'), enter = T('そこへ飛ぶ'), items = pick.lines(M.dir), render = render, again = true,
+    choose = function(it, words)
       leave()
       single()
       open(it.name)
@@ -1317,7 +1329,14 @@ function M.search()
       for i, l in ipairs(lines) do
         if l == it.raw and (not at or math.abs(i - it.lnum) < math.abs(at - it.lnum)) then at = i end
       end
-      api.nvim_win_set_cursor(0, { at or math.min(it.lnum, #lines), 0 })
+      at = at or math.min(it.lnum, #lines)
+      -- 当たった言葉の上へ
+      local from = select(2, doc.item(lines[at])) or 0
+      local hit = words[1] and lines[at]:lower():find(words[1], from + 1, true)
+      local col = hit and hit - 1 or from
+      -- 書くモードが終わる時に、カーソルが1字戻る分
+      if col > 0 and fn.mode() == 'i' then col = col + #fn.matchstr(lines[at]:sub(col + 1), '^.') end
+      api.nvim_win_set_cursor(0, { at, col })
       vim.cmd('normal! zz')
     end,
   })
@@ -1392,6 +1411,7 @@ local function links()
 end
 
 function M._link(dir)
+  if valid() and S.kind == 'toc' and api.nvim_get_current_win() == S.left then return M._step(dir) end
   local row, col = unpack(api.nvim_win_get_cursor(0))
   local all = links()
   if #all == 0 then return end
@@ -1431,11 +1451,13 @@ function M._follow()
     end
   end
   if not hit then
-    -- 左で本文を見ていたら、目次に戻る
+    -- 左で本文を見ていたら、目次に戻る。そこから来たのでなければ、右へ戻る
     local d = doc.parse(0)
     if valid() and S.kind == 'up' and api.nvim_get_current_win() == S.left and d.journal and row >= d.journal and S.back then
       api.nvim_win_set_cursor(0, { math.min(S.back, #d.lines), 0 })
       S.back = nil
+    elseif valid() and api.nvim_get_current_win() == S.left then
+      api.nvim_set_current_win(S.right)
     else
       vim.cmd('normal! +')
     end
@@ -1594,7 +1616,6 @@ end
 ---------------------------------------------------------------------------
 -- カーソル
 ---------------------------------------------------------------------------
-local last_row = {}
 
 --- 一番下で書いている時、その行が画面の下に張り付かないように、少し持ち上げる
 local function lift()
@@ -1636,6 +1657,13 @@ local function moved(buf)
       if col < len then pcall(api.nvim_win_set_cursor, win, { row, len }) end
       if id ~= S.id and row ~= last_row[win] then show_chunk(id) end
     end
+  end
+  if valid() and S.kind == 'toc' and win == S.left then
+    -- 左で読み進めたら、右の目次もそのブロックへ
+    local id
+    row = api.nvim_win_get_cursor(win)[1]
+    for _, m in ipairs(doc.parse(buf).marks) do if m.lnum <= row then id = m.id end end
+    if id then look(id, nil, nil, row) end
   end
   if valid() and S.kind == 'up' and win == S.right then
     local n = section_at(buf, row)

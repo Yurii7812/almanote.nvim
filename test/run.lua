@@ -362,6 +362,10 @@ eq(labels('2026-12-01'), {}) -- リンクの飛び先は探さない
 eq(vim.fn.readfile(pd .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
 local hits = pick.filter(pick.lines(pd), pick.words('紙'))
 eq(vim.tbl_map(function(h) return h.item.label .. ':' .. h.item.lnum end, hits), { '2026-12-w4:2', '2026-12-23:4', '2026-12-22:5', '2026-12-22:40' })
+-- 自分で書いたまとめがあるブロックは、一覧でそれを見せる
+vim.fn.writefile({ doc.TOC, doc.prefix(1) .. '自分の[まとめ](x.md)', '', doc.JOURNAL, '', '<a id="1"></a>', '本文' }, pd .. '/2026-12-24.md')
+eq(pick.blocks(pd, 30)[1].sum, '自分のまとめ')
+eq(pick.blocks(pd, 30)[2].sum, nil)
 -- MCP からのリンク
 local ld = vim.fn.tempname()
 local lm = require('almanote.mcp').new({ dir = ld, state = ld .. '/s/a.json', today = function() return '2026-12-23' end, lines = 30 })

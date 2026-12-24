@@ -1,0 +1,94 @@
+vim9script
+# vim -Nu NONE -es -S test/parity.vim   （$CASES に test/vimcases.lua が書いたもの）
+import autoload '../autoload/almanote/doc.vim'
+import autoload '../autoload/almanote/wrap.vim'
+exe 'set encoding=utf-8 rtp^=' .. fnameescape(getcwd())
+
+def Run(f: string, a: any): any
+  if f == 'dates'
+    const p = doc.Parent(a)
+    return mapnew([a, p, doc.Parent(p), a[0 : 3], 'index'], (_, n) => [n, doc.Kind(n), doc.Parent(n), doc.Label(n), doc.Title(n)])
+  elseif f == 'head'
+    return doc.Head(a)
+  elseif f == 'ensure_head'
+    return doc.EnsureHead(a[0], a[1], 'C')
+  elseif f == 'clean'
+    const l = doc.Clean(a)
+    return empty(l) ? [''] : l
+  elseif f == 'topics'
+    return doc.Topics(a)
+  elseif f == 'add_section'
+    return doc.AddSection(a[0], a[1])
+  elseif f == 'section'
+    return doc.Section(a[0], a[1])
+  elseif f == 'ensure_marks'
+    return doc.EnsureMarks(a[0], a[1])
+  elseif f == 'parse'
+    const d = doc.Parse(a)
+    return [d.toc, d.journal, mapnew(d.items, (_, x) => [x.lnum, x.id, x.empty]), mapnew(d.marks, (_, x) => [x.lnum, x.id]), mapnew(d.marks, (_, x) => doc.Chunk(d, x.id))]
+  elseif f == 'add_item'
+    return doc.AddItem(a[0], a[1], a[2])
+  elseif f == 'anchor'
+    return doc.Anchor(a[0], a[1])
+  elseif f == 'target'
+    return doc.Target(a[0], a[1])
+  elseif f == 'split'
+    return mapnew(doc.Entries(a), (_, x) => [x.t, x.c])
+  elseif f == 'join'
+    return doc.Join(doc.Entries(a))
+  elseif f == 'latest'
+    return doc.Latest(doc.Entries(a))
+  elseif f == 'update'
+    var gone: dict<string> = {}
+    const e2 = doc.Update(doc.Entries(a[0]), a[1], '2027-01-01T00:00:00', gone)
+    return [doc.Join(e2), doc.Join(doc.Update(e2, a[2], '2028-01-01T00:00:00', gone))]
+  elseif f == 'merge'
+    # diff() の無い Vim 用の差分も、当てはめれば元の通りになるか
+    for [x, y] in [[a[0], a[1]], [a[1], a[2]]]
+      var z = copy(x)
+      for h in reverse(doc.PlainHunks(x, y))
+        const at = h[1] == 0 ? h[0] : h[0] - 1
+        if h[1] > 0
+          remove(z, at, at + h[1] - 1)
+        endif
+        if h[3] > 0
+          extend(z, y[h[2] - 1 : h[2] + h[3] - 2], at)
+        endif
+      endfor
+      if z != y
+        return 'PlainHunks'
+      endif
+    endfor
+    const m = doc.Merge(a[0], a[1], a[2])
+    return [m.ok, m.lines]
+  elseif f == 'wrap'
+    return wrap.Wrap(a)
+  endif
+  throw f
+enddef
+
+defcompile
+var bad = 0
+var n = 0
+var log: list<string> = []
+var kinds: dict<number> = {}
+for line in readfile($CASES)
+  const [f, a, want] = json_decode(line)
+  n += 1
+  var got: any = 0
+  try
+    got = Run(f, a)
+  catch
+    got = v:exception .. ' ' .. v:throwpoint
+  endtry
+  if type(got) != type(want) || got != want
+    bad += 1
+    kinds[f] = get(kinds, f, 0) + 1
+    if kinds[f] <= 2
+      log += [f, '  渡した ' .. json_encode(a), '  欲しい ' .. json_encode(want), '  出た   ' .. (type(got) == v:t_string ? got : json_encode(got))]
+    endif
+  endif
+endfor
+add(log, printf('Neovim 版との突き合わせ: %d 件中 %d 件違う %s', n, bad, string(kinds)))
+writefile(log, $OUT)
+exe bad == 0 && n > 100 ? 'qa!' : 'cquit!'

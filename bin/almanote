@@ -21,6 +21,10 @@ case "${1:-}" in
     shift
     export ALMANOTE_TUTORIAL=1
     ;;
+  vim | nvim) # 使う方を替える。次からは almanote だけでそちらが開く
+    use=$1
+    shift
+    ;;
 esac
 base=${XDG_DATA_HOME:-$HOME/.local/share}/almanote
 nvim=${ALMANOTE_NVIM:-$base/nvim/v0.12.7/bin/nvim}
@@ -42,6 +46,17 @@ if [ "${1:-}" = "mcp" ]; then
   while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
   exit 0
 fi
+memo=${XDG_STATE_HOME:-$HOME/.local/state}/almanote/editor
+if [ -n "${use:-}" ]; then
+  if [ "$use" = vim ] && ! command -v vim >/dev/null 2>&1; then
+    echo 'almanote: Vim が見つかりません。' >&2
+    exit 1
+  fi
+  mkdir -p "${memo%/*}"
+  echo "$use" >"$memo"
+elif [ $# -eq 0 ] && [ -z "${ALMANOTE_CHOOSE:-}${ALMANOTE_TUTORIAL:-}" ] && [ -f "$memo" ] && command -v vim >/dev/null 2>&1; then
+  use=$(cat "$memo")
+fi
 # 開いた日の日付を出してから開く。書いている間は隠れていて、閉じると見える
 case "${1:-}" in
   -*) ;; # nvim への指定（--headless など）が付いている時は出さない
@@ -52,4 +67,13 @@ case "${1:-}" in
     fi
     ;;
 esac
+if [ "${use:-}" = vim ]; then
+  # いつもの Vim と設定のまま開く。Ctrl+Q は端末が取ってしまうので、開いている間だけ渡してもらう
+  tty=$(stty -g 2>/dev/null) || tty=
+  stty -ixon 2>/dev/null || :
+  code=0
+  vim --cmd "let &rtp = '$base/app,' .. &rtp" -c Almanote "$@" || code=$?
+  [ -z "$tty" ] || stty "$tty" 2>/dev/null || :
+  exit "$code"
+fi
 exec "$nvim" -u "$base/app/init.lua" "$@"

@@ -69,7 +69,12 @@ function M.blocks(dir, size)
       for i = #d.marks, 1, -1 do
         local id = d.marks[i].id
         local first, last = doc.chunk(d, id)
-        local rows, low = {}, {}
+        local rows, low, sum = {}, {}, nil
+        -- 自分で書いたまとめ（目次の行）があれば、一覧ではそれを見せる
+        for _, it in ipairs(d.items) do
+          local text = it.id == id and not sum and vim.trim((M.plain(d.lines[it.lnum]):gsub('^%s*%- ', '')))
+          if text and text ~= '' then sum = text end
+        end
         for r = first, last do
           local text = M.plain(d.lines[r])
           if text:match('%S') then
@@ -80,7 +85,7 @@ function M.blocks(dir, size)
         if #rows > 0 then
           out[#out + 1] = {
             name = f.name, id = id, label = ('%s(%d)'):format(f.name, id), file = d.lines,
-            lnum = first, first = first, last = last, rows = rows, low = table.concat(low, '\n'),
+            lnum = first, first = first, last = last, rows = rows, low = table.concat(low, '\n'), sum = sum,
           }
         end
       end
@@ -120,11 +125,15 @@ local function paint(buf, row, text, words, from)
 end
 
 --- fzf と同じ並び。下に入力、その上に件数、一覧は下から上へ、右に中身
---- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, choose }
+--- 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
+local last = {}
+
+--- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, again（前の続きから）, choose }
 function M.open(o)
   local origin = api.nvim_get_current_win()
   local wins, bufs = {}, {}
   local hits, words, at, shown, group = {}, {}, 1, nil, nil
+  local before = o.again and last.q -- まだ何も打っていない、前の言葉
 
   --- それぞれの窓の場所
   local function layout()
@@ -221,24 +230,36 @@ function M.open(o)
   end
 
   local function update()
-    words = M.words(api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1] or '')
+    local q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1] or ''
+    if before and q ~= before then
+      -- 前の言葉に続けて打ったら、新しい言葉にする。空白からなら、絞り込む
+      local new = vim.startswith(q, before) and q:sub(#before + 1) or ''
+      before = nil
+      if new ~= '' and not new:match('^ ') and not vim.startswith(new, '　') then
+        q = new
+        api.nvim_buf_set_lines(bufs.input, 0, 1, false, { q })
+        api.nvim_win_set_cursor(wins.input, { 1, #q })
+      end
+    end
+    words = M.words(q)
     hits = (#words > 0 or o.all) and M.filter(o.items, words) or {}
-    at = 1
+    at = before and math.max(1, math.min(#hits, last.at)) or 1
     local rows, height = {}, api.nvim_win_get_height(wins.list)
     for i = 1, math.min(#hits, MAX) do
       local h = hits[i]
-      local text = vim.trim(h.row[2])
+      local text = #words == 0 and h.item.sum or vim.trim(h.row[2])
       -- 当たった所が右に隠れないように、長い行は途中から見せる
       local a
       for _, w in ipairs(words) do
         local x = text:lower():find(w, 1, true)
         if x and (not a or x < a) then a = x end
       end
-      local before = a and fn.strdisplaywidth(text:sub(1, a - 1)) or 0
-      if before > api.nvim_win_get_width(wins.list) - #h.item.label - 24 then
+      if a and fn.strdisplaywidth(text:sub(1, a - 1)) > api.nvim_win_get_width(wins.list) - #h.item.label - 24 then
         text = '…' .. fn.strcharpart(text, fn.strchars(text:sub(1, a - 1)) - 6)
       end
-      rows[i] = '  ' .. h.item.label .. '  ' .. text
+      -- 同じファイルが続く所では、名前は1回だけ
+      local same = i > 1 and hits[i - 1].item.label == h.item.label
+      rows[i] = '  ' .. (same and (' '):rep(#h.item.label) or h.item.label) .. '  ' .. text
     end
     local out, n = {}, math.max(#rows, height)
     for i = 1, n do out[i] = rows[n - i + 1] or '' end
@@ -264,8 +285,9 @@ function M.open(o)
   local function choose()
     local h = hits[at]
     if not h then return end
+    if o.again then last = { q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1], at = at } end
     close()
-    o.choose(h.item)
+    o.choose(h.item, words)
   end
   local function scroll(key) api.nvim_win_call(wins.view, function() vim.cmd('normal! ' .. key) end) end
 
@@ -313,6 +335,10 @@ function M.open(o)
     if group and api.nvim_get_current_win() ~= wins.input then origin = api.nvim_get_current_win() close() end
   end) end)
 
+  if before then
+    api.nvim_buf_set_lines(bufs.input, 0, -1, false, { before })
+    api.nvim_win_set_cursor(wins.input, { 1, #before })
+  end
   update()
   vim.cmd('startinsert!')
 end

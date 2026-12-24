@@ -1,0 +1,718 @@
+vim9script
+# ファイルの形。日付・目次・目印・行ごとの時刻。Neovim 版の lua/almanote/{dates,doc,stamp,merge,tree}.lua と同じ結果になる（test/vim.sh で比べる）
+# 行の並びを受け取り、新しい並びを返す。行番号は 1 から、無い時は 0
+
+export const TOC = '# 目次'
+export const JOURNAL = '# ジャーナル'
+export const INDENT = '  '
+export const DEPTH = 4
+const NB = '\C[^ \t\r]' # 空白でない字
+const ITEM = '\C^\s*- \[\d\+\](#\d\+) \?'
+const SECTION = '\C^# \[.\{-}\](\([^)]\+\)\.md)'
+
+def L(lines: list<string>, i: number): string
+  return i < 1 || i > len(lines) ? '' : lines[i - 1]
+enddef
+# a から b まで。b の方が小さければ空
+export def Span(a: number, b: number): list<number>
+  return a > b ? [] : range(a, b)
+enddef
+export def Text(s: string): bool
+  return match(s, NB) >= 0
+enddef
+
+# ---- 日付
+def Days(y: number, m: number): number
+  if m == 2
+    return (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 ? 29 : 28
+  endif
+  return m == 4 || m == 6 || m == 9 || m == 11 ? 30 : 31
+enddef
+# 0 = 日曜
+def Wday(y0: number, m: number, d: number): number
+  const y = m < 3 ? y0 - 1 : y0
+  return (y + y / 4 - y / 100 + y / 400 + [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4][m - 1] + d) % 7
+enddef
+# その月の週の始まりの日。週は日曜から土曜まで、月はまたがない。3日以下の端切れは隣の週に
+def Weeks(y: number, m: number): list<number>
+  const days = Days(y, m)
+  var at = [1]
+  for d in Span(2, days)
+    if Wday(y, m, d) == 0
+      add(at, d)
+    endif
+  endfor
+  if at[1] - at[0] <= 3
+    remove(at, 1)
+  endif
+  if days - at[-1] + 1 <= 3
+    remove(at, -1)
+  endif
+  return at
+enddef
+# [年, 月, 始まり, 終わり]。無い週なら []
+def Week(name: string): list<number>
+  const p = matchlist(name, '\C^\(\d\{4}\)-\(\d\d\)-w\(\d\)$')
+  if empty(p)
+    return []
+  endif
+  const [y, m, n] = [str2nr(p[1]), str2nr(p[2]), str2nr(p[3])]
+  if m < 1 || m > 12
+    return []
+  endif
+  const at = Weeks(y, m)
+  if n < 1 || n > len(at)
+    return []
+  endif
+  return [y, m, at[n - 1], n < len(at) ? at[n] - 1 : Days(y, m)]
+enddef
+
+export def Kind(name: string): string
+  if match(name, '\C^\d\{4}-\d\d-\d\d$') >= 0
+    return 'day'
+  elseif !empty(Week(name))
+    return 'week'
+  elseif match(name, '\C^\d\{4}-\d\d$') >= 0
+    return 'month'
+  elseif match(name, '\C^\d\{4}$') >= 0
+    return 'year'
+  endif
+  return name ==# 'index' ? 'index' : ''
+enddef
+
+export def Parent(name: string): string
+  const kind = Kind(name)
+  if kind == 'day'
+    const [y, m, d] = [str2nr(name[0 : 3]), str2nr(name[5 : 6]), str2nr(name[8 : 9])]
+    if m < 1 || m > 12
+      return ''
+    endif
+    var n = 0
+    for at in Weeks(y, m)
+      if at <= d
+        n += 1
+      endif
+    endfor
+    return printf('%s-w%d', name[0 : 6], n)
+  elseif kind == 'week'
+    return name[0 : 6]
+  elseif kind == 'month'
+    return name[0 : 3]
+  endif
+  return kind == 'year' ? 'index' : ''
+enddef
+
+export def Label(name: string): string
+  const kind = Kind(name)
+  if kind == 'day'
+    return name[5 :]
+  elseif kind == 'month'
+    return str2nr(name[5 :]) .. '月'
+  elseif kind == 'week'
+    const w = Week(name)
+    return printf('第%s週（%d/%d〜%d）', name[-1 :], w[1], w[2], w[3])
+  elseif kind == 'year'
+    return name .. '年'
+  endif
+  return name
+enddef
+
+export def Title(name: string): string
+  const kind = Kind(name)
+  if kind == 'day'
+    return printf('%s（%s）', name, ['日', '月', '火', '水', '木', '金', '土'][Wday(str2nr(name[0 : 3]), str2nr(name[5 : 6]), str2nr(name[8 : 9]))])
+  elseif kind == 'week'
+    return name[0 : 3] .. '年' .. str2nr(name[5 : 6]) .. '月 ' .. Label(name)
+  elseif kind == 'month'
+    return name[0 : 3] .. '年' .. Label(name)
+  elseif kind == 'index'
+    return name
+  endif
+  return name .. '年'
+enddef
+
+export def Today(): string
+  return strftime('%Y-%m-%d')
+enddef
+export def Now(): string
+  return strftime('%Y-%m-%dT%H:%M:%S')
+enddef
+def NowZone(): string
+  return substitute(strftime('%Y-%m-%dT%H:%M:%S%z'), '\C\(\d\d\)\(\d\d\)$', '\1:\2', '')
+enddef
+
+# ---- 行の形
+# 目次の行なら [番号, 隠すリンクの終わり, 字下げ]
+export def Item(line: string): list<any>
+  const e = matchend(line, ITEM)
+  if e < 0
+    return []
+  endif
+  return [str2nr(matchstr(line, '\C\[\zs\d\+')), e, matchstr(line, '^\s*')]
+enddef
+# 箇条書きなら [文字が始まるまでの長さ, 字下げ]
+export def Bullet(line: string): list<any>
+  const it = Item(line)
+  if !empty(it)
+    return [it[1], it[2]]
+  endif
+  const e = matchend(line, '^\s*- ')
+  return e < 0 ? [] : [e, matchstr(line, '^\s*')]
+enddef
+export def Prefix(id: number, ind = ''): string
+  return printf('%s- [%d](#%d) ', ind, id, id)
+enddef
+def MarkId(line: string): number
+  const s = matchstr(line, '\C<a id="\zs\d\+\ze"></a>')
+  return s == '' ? -1 : str2nr(s)
+enddef
+export def IsMark(line: string): bool
+  return match(line, '\C^<a id="r\?\d\+"></a>$') >= 0
+enddef
+export def IsThumb(line: string): bool
+  return match(line, '\C^\s*!\[サムネイル\]([^)]\+)\s*$') >= 0
+enddef
+export def ImageLine(line: string): string
+  return matchstr(line, '\C^\s*!\[[^\]]*\](\zs[^)]\+\ze)\s*$')
+enddef
+export def SectionName(line: string): string
+  return get(matchlist(line, SECTION), 1, '')
+enddef
+
+# 目印 id（'3' や 'r3'）の指す行
+export def Target(lines: list<string>, id: string): number
+  for i in Span(1, len(lines))
+    if stridx(lines[i - 1], '<a id="' .. id .. '"></a>') >= 0
+      var at = i
+      while at < len(lines) && IsMark(lines[at - 1])
+        at += 1
+      endwhile
+      return at
+    endif
+  endfor
+  return 0
+enddef
+
+# lnum 行に飛び先の目印を付ける。[新しい行の並び, 目印の名前]
+export def Anchor(lines: list<string>, lnum: number): list<any>
+  var above = lnum - 1
+  while above > 0 && IsMark(lines[above - 1])
+    const id = matchstr(lines[above - 1], '\C"\zsr\d\+\ze"')
+    if id != ''
+      return [lines, id]
+    endif
+    above -= 1
+  endwhile
+  var most = 0
+  for l in lines
+    most = max([most, str2nr(matchstr(l, '\C<a id="r\zs\d\+\ze"></a>'))])
+  endfor
+  const id = 'r' .. (most + 1)
+  return [insert(copy(lines), printf('<a id="%s"></a>', id), lnum - 1), id]
+enddef
+
+export def Parse(lines: list<string>): dict<any>
+  var toc = 0
+  var journal = 0
+  const n = len(lines)
+  for i in Span(1, n)
+    if lines[i - 1] ==# JOURNAL
+      journal = i
+      break
+    elseif toc == 0 && lines[i - 1] ==# TOC
+      toc = i
+    endif
+  endfor
+  var items: list<dict<any>> = []
+  var marks: list<dict<any>> = []
+  for i in Span((toc > 0 ? toc : n) + 1, (journal > 0 ? journal : n + 1) - 1)
+    const it = Item(lines[i - 1])
+    if !empty(it)
+      add(items, {lnum: i, id: it[0], empty: !Text(strpart(lines[i - 1], it[1]))})
+    endif
+  endfor
+  for i in Span((journal > 0 ? journal : n) + 1, n)
+    const id = MarkId(lines[i - 1])
+    if id >= 0
+      add(marks, {lnum: i, id: id})
+    endif
+  endfor
+  return {lines: lines, toc: toc, journal: journal, items: items, marks: marks}
+enddef
+
+# 区切り（---）で分けた話ごとの、最初の文の行
+export def Topics(lines: list<string>): list<number>
+  var out: list<number> = []
+  var on = false
+  var fresh = true
+  for i in Span(1, len(lines))
+    const l = lines[i - 1]
+    if l ==# JOURNAL
+      on = true
+    elseif on && match(l, '^\s*---\+\s*$') >= 0
+      fresh = true
+    elseif on && fresh && Text(l) && !IsMark(l)
+      add(out, i)
+      fresh = false
+    endif
+  endfor
+  return out
+enddef
+
+# 目印 id の区切りの [最初の行, 最後の行, 何番目]
+export def Chunk(d: dict<any>, id: number): list<number>
+  for i in range(len(d.marks))
+    if d.marks[i].id == id
+      const m = d.marks[i].lnum
+      const first = IsMark(d.lines[m - 1]) ? m + 1 : m
+      var last = i + 1 < len(d.marks) ? d.marks[i + 1].lnum - 1 : len(d.lines)
+      while last > first && !Text(L(d.lines, last))
+        last -= 1
+      endwhile
+      return [first, last, i]
+    endif
+  endfor
+  return []
+enddef
+
+def IsParent(line: string): bool
+  const n = matchstr(line, '\C^\[.\{-}\](\zs[A-Za-z0-9-]\+\ze\.md)$')
+  return n != '' && Kind(n) != ''
+enddef
+
+# 一番上の決まった行の [YAML の終わり, 全体の終わり]
+export def Head(lines: list<string>): list<number>
+  var yaml = 0
+  if L(lines, 1) ==# '---'
+    for i in Span(2, min([len(lines), 30]))
+      if lines[i - 1] ==# '---'
+        yaml = i
+        break
+      endif
+    endfor
+  endif
+  var last = yaml
+  if match(L(lines, last + 1), '\C^# \%(\d\{4}\|index[A-Za-z0-9]\@!\)') >= 0
+    last += 1
+  endif
+  if IsParent(L(lines, last + 1))
+    last += 1
+  endif
+  return [yaml, last]
+enddef
+
+def HeadLines(name: string, title = ''): list<string>
+  const p = Parent(name)
+  var out = [title != '' ? title : '# ' .. Title(name)]
+  if p != ''
+    add(out, printf('[%s](%s.md)', Label(p), p))
+  endif
+  return out
+enddef
+
+export def NewDay(name: string): list<string>
+  return ['---', 'created: ' .. NowZone(), '---'] + HeadLines(name) + ['', JOURNAL, '']
+enddef
+
+export def Created(path: string, name: string): string
+  if getftime(path) < 0
+    return NowZone()
+  endif
+  return Kind(name) == 'day' ? name : strftime('%Y-%m-%d', getftime(path))
+enddef
+
+export def EnsureHead(lines: list<string>, name: string, created: string): list<string>
+  const [yaml, last] = Head(lines)
+  var new = yaml > 0 ? lines[0 : yaml - 1] : ['---', 'created: ' .. created, '---']
+  if yaml > 0 && match(lines[1 : yaml - 2], '\C^created:') < 0
+    insert(new, 'created: ' .. created, 1)
+  endif
+  const title = '# ' .. Title(name)
+  const old = L(lines, yaml + 1)
+  new += HeadLines(name, stridx(old, title) == 0 ? old : '')
+  if last > 0 && new == lines[0 : last - 1]
+    return lines
+  endif
+  if last == 0 && Text(L(lines, 1))
+    add(new, '')
+  endif
+  return new + lines[last :]
+enddef
+
+# ジャーナルに size 行ごとの目印を入れる。前からある目印は動かさない。まだ何も書いていなければ []
+export def EnsureMarks(lines0: list<string>, size: number): list<string>
+  var lines = copy(lines0)
+  var d = Parse(lines)
+  if d.journal == 0
+    const top = Head(lines)[1]
+    extend(lines, top > 0 ? ['', JOURNAL, ''] : [JOURNAL, ''], top)
+    d = Parse(lines)
+  endif
+  var most = 0
+  for x in d.items + d.marks
+    most = max([most, x.id])
+  endfor
+  var last = 0
+  for i in reverse(Span(d.journal + 1, len(lines)))
+    if Text(lines[i - 1]) && !IsMark(lines[i - 1])
+      last = i
+      break
+    endif
+  endfor
+  if last == 0
+    return []
+  endif
+  var pos = d.journal + 1
+  if !empty(d.marks)
+    const l = d.marks[-1].lnum
+    pos = (IsMark(lines[l - 1]) ? l + 1 : l) + size
+  else
+    while !Text(lines[pos - 1])
+      pos += 1
+    endwhile
+  endif
+  var at: list<number> = []
+  while pos <= last
+    # 「---」のすぐ上と、サムネイルとタイトルの間には置かない
+    while pos <= last && pos > d.journal + 1 && (match(lines[pos - 1], '^\s*[-=]\+\s*$') >= 0 || IsThumb(lines[pos - 2]))
+      pos += 1
+    endwhile
+    if pos > last
+      break
+    endif
+    add(at, pos)
+    pos += size
+  endwhile
+  for i in range(len(at) - 1, 0, -1)
+    insert(lines, printf('<a id="%d"></a>', most + i + 1), at[i] - 1)
+  endfor
+  return lines
+enddef
+
+export def EnsureToc(lines: list<string>): list<string>
+  const d = Parse(lines)
+  return d.toc > 0 || d.journal == 0 ? lines : extend(copy(lines), [TOC, ''], d.journal - 1)
+enddef
+
+# 目次の id の所に空の行を足す。[新しい並び, 足した行]
+export def AddItem(lines: list<string>, id: number, ind = ''): list<any>
+  const d = Parse(lines)
+  var after = d.toc
+  for it in d.items
+    if it.id <= id
+      after = it.lnum
+    endif
+  endfor
+  const above = Item(L(lines, after))
+  const deep = empty(above) ? 0 : len(above[2]) + len(INDENT)
+  return [insert(copy(lines), Prefix(id, strpart(ind, 0, deep)), after), after + 1]
+enddef
+
+# 書かなかった行を片付ける。目次が空なら見出しごと消す
+export def Clean(lines0: list<string>): list<string>
+  var lines = copy(lines0)
+  var d = Parse(lines)
+  if d.journal == 0
+    return filter(lines, (_, l) => match(l, '^\s*-\s*$') < 0)
+  endif
+  for it in reverse(copy(d.items))
+    if it.empty
+      remove(lines, it.lnum - 1)
+    endif
+  endfor
+  d = Parse(lines)
+  if d.toc > 0 && (d.toc + 1 > d.journal - 1 || match(lines[d.toc : d.journal - 2], NB) < 0)
+    remove(lines, d.toc - 1, d.journal - 2)
+  endif
+  return lines
+enddef
+
+# 上のファイルに、下のファイルへのリンクの見出しを足す
+export def AddSection(lines0: list<string>, name: string): list<string>
+  var lines = copy(lines0)
+  const head = printf('# [%s](%s.md)', Label(name), name)
+  var before = 0
+  for i in Span(1, len(lines))
+    const t = SectionName(lines[i - 1])
+    if t ==# name
+      lines[i - 1] = head .. strpart(lines[i - 1], matchend(lines[i - 1], SECTION))
+      return lines
+    elseif t != '' && t ># name && before == 0
+      before = i
+    endif
+  endfor
+  if before > 0
+    return extend(lines, [head, ''], before - 1)
+  endif
+  while !empty(lines) && !Text(lines[-1])
+    remove(lines, -1)
+  endwhile
+  return lines + (empty(lines) ? [head] : ['', head])
+enddef
+
+# 見出しの行と、その中で最後に書いてある行
+export def Section(lines: list<string>, name: string): list<number>
+  var head = 0
+  var last = 0
+  for i in Span(1, len(lines))
+    const l = lines[i - 1]
+    if head > 0 && l =~# '^# '
+      break
+    endif
+    if SectionName(l) ==# name
+      head = i
+      last = i
+    endif
+    if head > 0 && Text(l)
+      last = i
+    endif
+  endfor
+  return head > 0 ? [head, last] : []
+enddef
+
+# ---- 差分。[前の始まり, 前の行数, 後の始まり, 後の行数]。行数が 0 の時の始まりは、そのすぐ前の行
+def Hunks(a: list<string>, b: list<string>): list<list<number>>
+  if exists('*diff')
+    return mapnew(diff(a, b, {output: 'indices'}), (_, h) => [h.from_idx + (h.from_count > 0 ? 1 : 0), h.from_count, h.to_idx + (h.to_count > 0 ? 1 : 0), h.to_count])
+  endif
+  return PlainHunks(a, b)
+enddef
+# diff() の無い Vim 用。前後の同じ所を除いて、残りの一番長い共通の並びを探す
+export def PlainHunks(a: list<string>, b: list<string>): list<list<number>>
+  const [n, m] = [len(a), len(b)]
+  var p = 0
+  while p < n && p < m && a[p] ==# b[p]
+    p += 1
+  endwhile
+  var s = 0
+  while s < n - p && s < m - p && a[n - 1 - s] ==# b[m - 1 - s]
+    s += 1
+  endwhile
+  const [x, y] = [n - p - s, m - p - s]
+  if x == 0 && y == 0
+    return []
+  endif
+  const One = (sa: number, ca: number, sb: number, cb: number): list<number> => [sa + (ca > 0 ? 1 : 0), ca, sb + (cb > 0 ? 1 : 0), cb]
+  if x == 0 || y == 0 || x * y > 4000000
+    return [One(p, x, p, y)]
+  endif
+  var t: list<list<number>> = [repeat([0], y + 1)]
+  for i in range(x - 1, 0, -1)
+    var row = repeat([0], y + 1)
+    const below = t[0]
+    const l = a[p + i]
+    for j in range(y - 1, 0, -1)
+      row[j] = l ==# b[p + j] ? below[j + 1] + 1 : below[j] >= row[j + 1] ? below[j] : row[j + 1]
+    endfor
+    insert(t, row)
+  endfor
+  var out: list<list<number>> = []
+  var [i, j] = [0, 0]
+  while i < x || j < y
+    if i < x && j < y && a[p + i] ==# b[p + j]
+      i += 1
+      j += 1
+      continue
+    endif
+    const [si, sj] = [i, j]
+    while (i < x || j < y) && !(i < x && j < y && a[p + i] ==# b[p + j])
+      if i < x && (j >= y || t[i + 1][j] >= t[i][j + 1])
+        i += 1
+      else
+        j += 1
+      endif
+    endwhile
+    add(out, One(p + si, i - si, p + sj, j - sj))
+  endwhile
+  return out
+enddef
+
+# base から theirs への変更を、mine に入れる。同じ所を両方が書き換えていたら、空でない ok = false
+export def Merge(base: list<string>, mine: list<string>, theirs: list<string>): dict<any>
+  const own = Hunks(base, mine)
+  var out = copy(mine)
+  for t in reverse(Hunks(base, theirs))
+    const [s, c] = [t[0], t[1]]
+    const at = c == 0 ? s : s - 1
+    var shift = 0
+    for m in own
+      const [ms, mc] = [m[0], m[1]]
+      const last = mc == 0 ? ms : ms + mc - 1
+      const before = mc == 0 ? ms : ms - 1
+      if last <= at
+        shift += m[3] - mc
+      elseif before < at + c
+        return {ok: false, lines: mine}
+      endif
+    endfor
+    const first = at + shift
+    if c > 0
+      remove(out, first, first + c - 1)
+    endif
+    if t[3] > 0
+      extend(out, theirs[t[2] - 1 : t[2] + t[3] - 2], first)
+    endif
+  endfor
+  return {ok: true, lines: out}
+enddef
+
+# ---- 行ごとの時刻 [{t: 文字, c: 時刻}]。日のジャーナルの行の、記号の後ろに入る
+const TAG = '\C^<time datetime="\(\d\{4}-\d\d-\d\dT\d\d:\d\d:\d\d\)"></time>'
+def Lead(l: string): number
+  for p in ['^\s*[-*+] \+', '^\s*\d\+[.)] \+', '^#\+ \+', '^\s*>[> ]*', '^ \+']
+    const e = matchend(l, p)
+    if e >= 0
+      return e
+    endif
+  endfor
+  return 0
+enddef
+def Split(l: string): dict<string>
+  if stridx(l, '<time ') < 0
+    return {t: l, c: ''}
+  endif
+  const n = Lead(l)
+  const m = matchlist(strpart(l, n), TAG)
+  return empty(m) ? {t: l, c: ''} : {t: strpart(l, 0, n) .. strpart(l, n + len(m[0])), c: m[1]}
+enddef
+def Allowed(lines: list<string>): list<bool>
+  var out: list<bool> = []
+  var on = false
+  var fence = ''
+  for l in lines
+    var ok = false
+    const f = matchstr(l, '^ \{,3}\zs\%(```\+\|\~\~\~\+\)')
+    if l ==# JOURNAL && fence == ''
+      on = true
+    elseif on && f != ''
+      if fence == ''
+        fence = f
+      elseif f[0] ==# fence[0] && len(f) >= len(fence)
+        fence = ''
+      endif
+    elseif on && fence == ''
+      ok = Text(l) && !IsMark(l) && match(l, '^\s*[-*_=][-*_= ]\+$') < 0 && match(l, '^    ') < 0 && match(l, '^ *\t') < 0 && match(l, '^\s*[|<]') < 0
+    endif
+    add(out, ok)
+  endfor
+  return out
+enddef
+export def Texts(e: list<dict<string>>): list<string>
+  return mapnew(e, (_, x) => x.t)
+enddef
+export def Entries(raw: list<string>): list<dict<string>>
+  return mapnew(raw, (_, l) => Split(l))
+enddef
+export def Join(e: list<dict<string>>): list<string>
+  const ok = Allowed(Texts(e))
+  return mapnew(e, (i, x) => {
+    if x.c == '' || !ok[i]
+      return x.t
+    endif
+    const n = Lead(x.t)
+    return strpart(x.t, 0, n) .. '<time datetime="' .. x.c .. '"></time>' .. strpart(x.t, n)
+  })
+enddef
+# 行ごとに、出す時刻。時刻を付けない行は '-'
+export def Shown(e: list<dict<string>>): list<string>
+  const ok = Allowed(Texts(e))
+  return mapnew(e, (i, x) => ok[i] ? x.c : '-')
+enddef
+# 一番新しく書いた行。無ければ 0
+export def Latest(e: list<dict<string>>): number
+  var at = 0
+  var best = ''
+  var i = 0
+  for t in Shown(e)
+    i += 1
+    if t != '' && t != '-' && t >=# best
+      best = t
+      at = i
+    endif
+  endfor
+  return at
+enddef
+# 中身が lines になった時の、行ごとの時刻。gone は消えた行の時刻の控え（書き換わる）
+export def Update(prev: list<dict<string>>, lines: list<string>, now: string, gone: dict<string>): list<dict<string>>
+  const hunks = Hunks(Texts(prev), lines)
+  for h in hunks
+    for k in Span(h[0], h[0] + h[1] - 1)
+      if Text(prev[k - 1].t)
+        gone[prev[k - 1].t] = prev[k - 1].c
+      endif
+    endfor
+  endfor
+  var out: list<dict<string>> = []
+  var a = 1
+  for h in hunks
+    const [sa, ca, sb, cb] = h
+    while a <= (ca == 0 ? sa : sa - 1)
+      add(out, prev[a - 1])
+      a += 1
+    endwhile
+    var n = 0
+    for k in range(cb)
+      const l = lines[sb + k - 1]
+      var p: dict<string> = {}
+      if ca == cb
+        p = prev[sa + k - 1]
+      else
+        const c1 = strcharpart(l, 0, 1)
+        for j in Span(n, ca - 1)
+          if c1 != '' && stridx(prev[sa + j - 1].t, c1) == 0
+            p = prev[sa + j - 1]
+            n = j + 1
+            break
+          endif
+        endfor
+      endif
+      add(out, {t: l, c: !Text(l) ? '' : has_key(gone, l) ? gone[l] : !empty(p) && Text(p.t) ? p.c : now})
+    endfor
+    a += ca
+  endfor
+  while a <= len(prev)
+    add(out, prev[a - 1])
+    a += 1
+  endwhile
+  return out
+enddef
+
+# ---- ファイル
+export def Raw(path: string): list<string>
+  var l = readfile(path, 'b')
+  if len(l) > 1 && l[-1] == ''
+    remove(l, -1)
+  endif
+  return empty(l) ? [''] : l
+enddef
+# 途中で切れたファイルが残らないように、別名で書いてから置き換える
+export def Write(path: string, lines: list<string>)
+  mkdir(fnamemodify(path, ':h'), 'p')
+  const real = resolve(path)
+  const tmp = real .. '.tmp' .. getpid()
+  if writefile(lines + [''], tmp, 'b') != 0
+    throw 'almanote: ' .. tmp
+  endif
+  if filereadable(real)
+    setfperm(tmp, getfperm(real))
+  endif
+  if rename(tmp, real) != 0
+    delete(tmp)
+    throw 'almanote: ' .. real
+  endif
+enddef
+# name から上へ、親のファイルに name へのリンクがあるようにする
+export def Link(dir: string, name0: string)
+  var name = name0
+  var p = Parent(name)
+  while p != ''
+    const path = dir .. '/' .. p .. '.md'
+    const old = filereadable(path) ? Texts(Entries(Raw(path))) : ['']
+    const new = EnsureHead(AddSection(old, name), p, Created(path, p))
+    if new != old
+      Write(path, new)
+    endif
+    name = p
+    p = Parent(p)
+  endwhile
+enddef

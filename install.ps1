@@ -45,7 +45,7 @@
     }
     $new = Join-Path $tmp 'app'
     New-Item -ItemType Directory $new | Out-Null
-    foreach ($f in 'init.lua', 'lua', 'bin', 'assets') { Copy-Item -Recurse (Join-Path $src $f) $new }
+    foreach ($f in 'init.lua', 'lua', 'bin', 'assets', 'autoload', 'plugin', 'syntax') { Copy-Item -Recurse (Join-Path $src $f) $new }
     if (-not (Test-Path (Join-Path $new 'bin/almanote.cmd'))) { throw (T '本体の取得に失敗しました。' 'Could not download almanote.') }
     $app = Join-Path $base 'app'
     if (Test-Path $app) { Remove-Item -Recurse -Force $app }

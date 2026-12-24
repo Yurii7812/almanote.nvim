@@ -79,7 +79,7 @@ fi
 echo "almanote を入れています…"
 mkdir "$tmp/app"
 if [ -n "${ALMANOTE_SRC:-}" ]; then
-  cp -R "$ALMANOTE_SRC/init.lua" "$ALMANOTE_SRC/lua" "$ALMANOTE_SRC/bin" "$tmp/app/"
+  cp -R "$ALMANOTE_SRC/init.lua" "$ALMANOTE_SRC/lua" "$ALMANOTE_SRC/bin" "$ALMANOTE_SRC/autoload" "$ALMANOTE_SRC/plugin" "$ALMANOTE_SRC/syntax" "$tmp/app/"
 else
   curl -fsSL https://codeload.github.com/Yurii7812/almanote.nvim/tar.gz/refs/heads/main -o "$tmp/app.tar.gz" || die "本体の取得に失敗しました。"
   tar -xzf "$tmp/app.tar.gz" -C "$tmp/app" --strip-components=1

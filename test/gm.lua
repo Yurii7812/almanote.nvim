@@ -71,6 +71,29 @@ end
 stops(1, date, 'last one')
 stops(-1, date, 'first one')
 M.finish()
+-- もうまとめてあるブロックは、書き込みにせず、そのまとめの上で開く。空の「-」も足さない
+M._open_name(date)
+local before = table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+M.write()
+eq(table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n'), before)
+left, right = unpack(api.nvim_tabpage_list_wins(0))
+local function move(lnum)
+  api.nvim_win_set_cursor(0, { lnum, 0 })
+  api.nvim_exec_autocmds('CursorMoved', { buffer = 0 })
+end
+local function on(win) return fn.getbufoneline("%", api.nvim_win_get_cursor(win)[1]) end
+assert(api.nvim_get_current_win() == right and on(right):find('second'))
+-- 左で本文を読み進めると、右もそのブロックへ。左の画面は動かさない
+M._follow()
+assert(api.nvim_get_current_win() == left and on(left) == 'second block')
+local top = view().topline
+move(fn.search('^line 28$', 'bnw'))
+assert(on(right):find('first'), on(right))
+hint(1, 2, 2)
+assert(view().topline <= top)
+M._follow() -- リンクの無い行で Enter: 右へ戻る
+assert(api.nvim_get_current_win() == right and on(right):find('first'))
+M.finish()
 for _, name in ipairs({ '2026-12-w4', '2026-12-w3', '2026-12', '2026', 'index' }) do
   M._open_name(name)
   M.write()
