@@ -801,6 +801,33 @@ local function paste_url(text)
   end
 end
 
+--- 長い文（音声入力など）を貼る。まずそのまま貼り、続けて改行と空行を入れる。u で、貼ったままの1行に戻る
+--- put は貼る関数。at は、貼り始める前のカーソル（分けて届く時だけ）
+local function put_text(text, put, at)
+  if not M.config.wrap or not can_attach() then return put() end
+  local insert = fn.mode() == 'i'
+  local row, col = unpack(at or api.nvim_win_get_cursor(0))
+  local before = fn.getline(row):sub(1, col)
+  local r = put()
+  text = text:gsub('\r\n?', '\n')
+  if before:match('^%s*[-*+>#|]') or before:match('^%s*%d+[.)] ') then return r end -- 箇条書きや引用の中は、そのまま
+  local new = require('almanote.wrap').wrap(text)
+  if new == text then return r end
+  -- 貼った所。ノーマルモードでは、カーソルの後ろに入る
+  local a = insert and { row, col } or api.nvim_buf_get_mark(0, '[')
+  local lines = vim.split(text, '\n', { plain = true })
+  local last = a[1] + #lines - 1
+  local e = #lines == 1 and a[2] + #lines[1] or #lines[#lines]
+  local ok, now = pcall(api.nvim_buf_get_text, 0, a[1] - 1, a[2], last - 1, e, {})
+  if not ok or table.concat(now, '\n') ~= text then return r end -- 思った所に入っていなければ、触らない
+  vim.cmd('let &undolevels = &undolevels') -- ここまでを、1回の u で戻る区切りにする
+  local w = vim.split(new, '\n', { plain = true })
+  api.nvim_buf_set_text(0, a[1] - 1, a[2], last - 1, e, w)
+  api.nvim_win_set_cursor(0, { a[1] + #w - 1, math.max(0, #w[#w] - (insert and 0 or 1)) })
+  vim.cmd('let &undolevels = &undolevels') -- 続けて打った分とも分ける
+  return r
+end
+
 --- Ctrl+V: 画像・ファイル・画像の URL は添付、文字はそのまま貼る
 function M._paste()
   if can_attach() then
@@ -814,12 +841,15 @@ function M._paste()
     local tool = media.missing_tool()
     return say(tool and T('画像を貼るには道具が要ります。端末で: ') .. tool or T('貼れるもの（画像・ファイル・文字）がありません'))
   end
-  if fn.mode() == 'i' then api.nvim_paste(text, false, -1) else vim.cmd('normal! "+p') end
+  M._raw = true -- 下の vim.paste では、もう一度整えない
+  put_text(text, function() if fn.mode() == 'i' then api.nvim_paste(text, false, -1) else vim.cmd('normal! "+p') end end)
+  M._raw = nil
 end
 
 --- 端末にファイルを落とすと、その場所が文字で貼られてくる。ファイルなら添付にする
 local function hook_paste()
   local paste, held = vim.paste, nil
+  local got, from -- 分けて届いた文字と、貼り始めた所
   vim.paste = function(lines, phase)
     if not name_of(api.nvim_get_current_buf()) or fn.mode() == 'c' then return paste(lines, phase) end
     if phase == 1 and ((lines[1] or ''):match('^%s*[\'"]?/') or (lines[1] or ''):match('^%s*"?%a:[/\\]')) or phase == 1 and (lines[1] or ''):match('^%s*[\'"]?%a+://') then
@@ -839,6 +869,11 @@ local function hook_paste()
       end
       if #lines <= 2 and paste_url(table.concat(lines, '\n')) then return true end
     end
+    if M._raw then return paste(lines, phase) end
+    if phase == -1 then return put_text(table.concat(lines, '\n'), function() return paste(lines, phase) end) end
+    if phase == 1 then got, from = '', fn.mode() == 'i' and api.nvim_win_get_cursor(0) or nil end
+    got = (got or '') .. table.concat(lines, '\n')
+    if phase == 3 and from then return put_text(got, function() return paste(lines, phase) end, from) end
     return paste(lines, phase)
   end
 end

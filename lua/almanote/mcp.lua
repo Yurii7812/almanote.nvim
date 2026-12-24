@@ -21,9 +21,11 @@ almanote は、本人が自分の言葉で書くジャーナルです。あな�
 - 聞き取りが怪しい言葉は、推測で決めずに本人に聞く。
 - あなたの返事・感想・まとめ・見出しは、絶対に入れない。
 - 「ジャーナルに入れて」「書いて」と言われた時、または本人がジャーナルとして話している時だけ入れる。
-- 直す（fix_journal）のは、本人に「ここを直して」と言われた時だけ。
+- 直す（fix_journal）のは、本人に「直して」「誤字がある」「整えて」と言われた時だけ。
+  - 最後に入れた話なら、topics で丸ごと渡し直す。誤字・改行・空行・話題の区切りを、一度に全部整える。1か所ずつ聞き返さない。言葉は変えない。
+  - それより前に入れた話なら、fixes で、間違っている言葉を全部まとめて渡す。
 - 入れた文章に、前に書いたブロックへのリンクを付けられる（下の「リンク」）。
-- 取り消す（undo_journal）のは、本人に「取り消して」「今のは消して」と言われた時だけ。言葉の間違いは、取り消さずに fix_journal で直す。
+- 取り消す（undo_journal）のは、本人に「取り消して」「今のは消して」と言われた時だけ。
 - 入れた後は、入った文章をそのまま見せる。それ以上の感想は、聞かれない限り言わない。
 
 # 画像・資料を付ける
@@ -133,15 +135,25 @@ local TOOLS = {
   },
   {
     name = 'fix_journal',
-    title = '入れた言葉を直す',
-    description = '本人に頼まれた時だけ使う。add_journal で入れた文章の中の言葉を1か所、置き換える。本人が手で書いた文章や、後から書き換えた行は直せない。書き足すことには使えない。',
+    title = '入れた文章を直す',
+    description = '本人に頼まれた時だけ使う。add_journal で入れた文章を直す。最後に入れた話は topics で丸ごと渡し直すと、誤字・改行・空行・区切りを一度に整えられる（言葉は変えない）。それより前の話は fixes で、間違っている言葉を何か所でもまとめて置き換える。本人が手で書いた文章や、後から書き換えた行は直せない。',
     inputSchema = {
       type = 'object',
       properties = {
-        old = { type = 'string', description = '間違っている言葉。1行の中の、そのままの文字' },
-        new = { type = 'string', description = '正しい言葉' },
+        topics = { type = 'array', minItems = 1, items = { type = 'string' }, description = '最後に入れた話の全文を、整え直したもの。話題ごとに1つ。fixes と一緒には使わない' },
+        fixes = {
+          type = 'array', minItems = 1, description = '直す言葉の並び。全部直せる時だけ、まとめて直る',
+          items = {
+            type = 'object',
+            properties = {
+              old = { type = 'string', description = '間違っている言葉。1行の中の、そのままの文字' },
+              new = { type = 'string', description = '正しい言葉' },
+            },
+            required = { 'old', 'new' },
+            additionalProperties = false,
+          },
+        },
       },
-      required = { 'old', 'new' },
       additionalProperties = false,
     },
     annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false },
@@ -374,13 +386,16 @@ function M.new(opts)
     save_log(t)
   end
 
+  --- 改行されずに届いた話だけ、読みやすい所で改行する
+  local function tidy(t) return conf.wrap ~= false and not vim.trim(t):find('\n') and require('almanote.wrap').wrap(vim.trim(t)) or t end
+
   function self.add_journal(a)
     local topics = type(a.topics) == 'string' and { a.topics } or a.topics
     if type(topics) ~= 'table' or #topics == 0 then return nil, 'topics が要ります' end
     local parts = {}
     for _, t in ipairs(topics) do
       if type(t) ~= 'string' then return nil, 'topics は文字の並びにしてください' end
-      local l, why = clean(t)
+      local l, why = clean(tidy(t))
       if not l then return nil, why end
       parts[#parts + 1] = l
     end
@@ -429,8 +444,8 @@ function M.new(opts)
     return attach(line)
   end
 
-  local function fix(a)
-    local old, new = a.old, a.new
+  --- 1か所直す。t = 入れた文章の控え、files = 読んだファイル。どちらも書き換えるだけで、まだ保存しない
+  local function replace(old, new, t, files)
     if type(old) ~= 'string' or type(new) ~= 'string' or old == '' then return nil, 'old と new が要ります' end
     if (old .. new):find('\n') then return nil, '直せるのは1行の中の言葉だけです' end
     if not new:match('%S') then return nil, '消すことはできません。本人が almanote で消してください' end
@@ -438,11 +453,9 @@ function M.new(opts)
     if n(old) > 100 then return nil, 'old が長すぎます。間違っている言葉だけを指定してください' end
     if n(new) > n(old) * 2 + 10 then return nil, '元より長くなりすぎます。書き足すことには使えません' end
     if new:match('^#+%s') or new:find('<a id=', 1, true) or new:find('<time ', 1, true) then return nil, '見出しや目印は書けません' end
-    local all, hits = log(), {}
-    local t = all
+    local hits = {}
     t = vim.tbl_filter(function(e) return not e.attached end, t)
     local last = t[#t] and t[#t].n
-    local files = {}
     for k, e in ipairs(t) do
       -- 読めない設定の時は、最後に入れた文章だけ。前のものは、有るかどうかも教えない
       if blind() and not (k == #t or last and e.n == last) then goto next end
@@ -469,40 +482,97 @@ function M.new(opts)
     if not vim.deep_equal(links(h.line), links(fixed)) then return nil, 'リンクは直せません。本人が almanote で直してください' end
     local lines = files[h.e.file]
     lines[h.at] = fixed
-    tree.save(file(h.e.file), lines)
     h.e.lines[h.i] = fixed
-    save_log(all)
-    return ('%s を直しました。\n\n前: %s\n後: %s'):format(h.e.file, h.line, fixed)
+    return ('前: %s\n後: %s'):format(h.line, fixed), h.e.file
+  end
+
+  --- 最後に入れた1回分が、今どこにあるか。入れた時のまま、続いて残っている時だけ
+  local function latest(t)
+    local last = t[#t]
+    if not last or not last.n or last.undone then return nil, 'できるのは、最後に入れた1回分だけです。それが、もうありません' end
+    local b = { file = last.file, want = {}, entries = {}, lines = read(file(last.file)) or {} }
+    for _, e in ipairs(t) do
+      if e.n == last.n then
+        vim.list_extend(b.want, e.pre or {})
+        vim.list_extend(b.want, e.lines)
+        table.insert(b.entries, e)
+      end
+    end
+    local many
+    for i = 1, #b.lines - #b.want + 1 do
+      local same = true
+      for k, l in ipairs(b.want) do if b.lines[i + k - 1] ~= l then same = false break end end
+      if same then b.at, many = i, b.at ~= nil end
+    end
+    if not b.at or many then return nil, '入れた後に書き換えられているか、目印が付いているので、まとめては変えられません' end
+    return b
+  end
+
+  --- 最後に入れた話を、整え直したものと入れ替える
+  local function redo(topics)
+    local parts, size, was = {}, 0, 0
+    for _, x in ipairs(topics) do
+      if type(x) ~= 'string' then return nil, 'topics は文字の並びにしてください' end
+      local l, why = clean(tidy(x))
+      if not l then return nil, why end
+      parts[#parts + 1] = l
+    end
+    local t = log()
+    local b, why = latest(t)
+    if not b then return nil, why .. '。fixes で、間違っている言葉だけを直してください' end
+    if b.entries[1].attached then return nil, '最後に付けたのは画像や資料です。文章は fixes で直してください' end
+    local bad = link(parts)
+    if bad then return nil, bad end
+    local function count(l) return vim.fn.strchars((table.concat(l):gsub('%s', ''))) end
+    for _, p in ipairs(parts) do size = size + count(p) end
+    for _, e in ipairs(b.entries) do was = was + count(e.lines) end
+    if size > was * 1.3 + 20 or size < was * 0.7 - 20 then return nil, '元の文章と長さが違いすぎます。言葉は足さず、減らさず、間違いと改行だけを直してください' end
+    local new, n = {}, b.entries[1].n
+    for i, p in ipairs(parts) do new[i] = { file = b.file, lines = p, pre = i == 1 and b.entries[1].pre or { '', '---', '' }, n = n } end
+    local out = vim.list_slice(b.lines, 1, b.at - 1)
+    for _, e in ipairs(new) do vim.list_extend(out, e.pre) vim.list_extend(out, e.lines) end
+    vim.list_extend(out, b.lines, b.at + #b.want)
+    tree.save(file(b.file), out)
+    t = vim.tbl_filter(function(e) return e.n ~= n end, t)
+    vim.list_extend(t, new)
+    save_log(t)
+    return b.file .. ' の、最後に入れた話を整え直しました。\n\n' .. table.concat(vim.tbl_map(function(p) return table.concat(p, '\n') end, parts), '\n\n---\n\n')
+  end
+
+  local function fix(a)
+    if type(a.topics) == 'table' and #a.topics > 0 then
+      if a.fixes or a.old then return nil, 'topics と fixes は、どちらか一つにしてください' end
+      return redo(a.topics)
+    end
+    local list = a.fixes or { { old = a.old, new = a.new } } -- old と new だけの形は、前につないだ AI アプリから来る
+    if type(list) ~= 'table' or #list == 0 then return nil, 'topics か fixes が要ります' end
+    local t, files, out, touched = log(), {}, {}, {}
+    for i, x in ipairs(list) do
+      if type(x) ~= 'table' then return nil, 'fixes は old と new の並びにしてください' end
+      local text, why = replace(x.old, x.new, t, files)
+      if not text then return nil, (#list > 1 and ('%d番目で止まりました。まだ何も直していません。'):format(i) or '') .. why end
+      out[i] = text
+      touched[why] = true
+    end
+    for name in pairs(touched) do tree.save(file(name), files[name]) end
+    save_log(t)
+    return table.concat(vim.tbl_keys(touched), '・') .. ' を直しました。\n\n' .. table.concat(out, '\n\n')
   end
 
   function self.fix_journal(a)
     local text, why = fix(a)
     if not blind() then return text, why end
-    if text then return '直しました。\n\n前: ' .. a.old .. '\n後: ' .. a.new end
-    return nil, '直せませんでした。直せるのは、最後に入れた文章の中の、1か所に決まる短い言葉だけです。前後の言葉も含めて指定するか、本人に almanote で直してもらってください'
+    if text then return '直しました。' end
+    return nil, '直せませんでした。直せるのは、最後に入れた話だけです。topics で全文を渡し直すか、本人に almanote で直してもらってください'
   end
 
   --- 最後に入れた1回分を消す。入れた時のまま、続いて残っている時だけ
   function self.undo_journal()
     local t = log()
-    local last = t[#t]
-    if not last or not last.n or last.undone then return nil, '取り消せるものがありません。取り消せるのは、最後に入れた1回分だけです' end
-    local want, texts = {}, {}
-    for _, e in ipairs(t) do
-      if e.n == last.n then
-        vim.list_extend(want, e.pre or {})
-        vim.list_extend(want, e.lines)
-        texts[#texts + 1] = table.concat(e.lines, '\n')
-      end
-    end
-    local lines = read(file(last.file)) or {}
-    local at, many
-    for i = 1, #lines - #want + 1 do
-      local same = true
-      for k, l in ipairs(want) do if lines[i + k - 1] ~= l then same = false break end end
-      if same then at, many = i, at ~= nil end
-    end
-    if not at or many then return nil, '入れた後に書き換えられているので、取り消せません。本人が almanote で消してください' end
+    local b, why = latest(t)
+    if not b then return nil, why .. '。本人が almanote で消してください' end
+    local at, want, lines, last = b.at, b.want, b.lines, b.entries[1]
+    local texts = vim.tbl_map(function(e) return table.concat(e.lines, '\n') end, b.entries)
     local out = vim.list_slice(lines, 1, at - 1)
     vim.list_extend(out, lines, at + #want)
     -- 目次から指されているブロックが空になるなら、消さない

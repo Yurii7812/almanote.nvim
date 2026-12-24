@@ -188,6 +188,25 @@ do
   eq((u.undo_journal()), nil) -- 続けて前のものまでは消さない
   eq((u.fix_journal({ old = '参', new = 'x' })), nil)
   eq(now(), one)
+  -- 最後に入れた話を、誤字も改行も区切りもまとめて整え直す
+  assert(u.add_journal({ topics = { '雨だから加差を持って行く\nリンゴも飼う' } }))
+  assert(u.fix_journal({ topics = { '雨だから\n傘を持って行く', 'リンゴも買う' } }))
+  eq(now(), vim.list_extend(vim.deepcopy(one), { '', '---', '', '雨だから', '傘を持って行く', '', '---', '', 'リンゴも買う' }))
+  eq((u.fix_journal({ topics = { '全然ちがう長い話に書き換えてしまうのはだめ。' .. ('長い'):rep(30) } })), nil)
+  -- 何か所でも一度に。一つでもだめなら、何も直さない
+  local b4 = now()
+  eq((u.fix_journal({ fixes = { { old = '傘', new = '日傘' }, { old = '無い言葉', new = 'x' } } })), nil)
+  eq(now(), b4)
+  assert(u.fix_journal({ fixes = { { old = '傘', new = '日傘' }, { old = 'リンゴ', new = 'りんご' }, { old = '日傘を', new = '雨傘を' } } }))
+  eq(now()[#now()], 'りんごも買う')
+  assert(vim.tbl_contains(now(), '雨傘を持って行く'))
+  assert(u.undo_journal()) -- 整え直した後も、まとめて取り消せる
+  eq(now(), one)
+  -- 改行されずに届いた長い話だけ、改行と空行を入れる
+  local long = '今日は朝から雨だったから洗濯はやめて部屋の片付けをしてたんだけど途中で昔のノートが出てきてつい読んじゃったそういえばりんごが安かった'
+  assert(u.add_journal({ topics = { long } }))
+  assert(#now() > #one + 5 and table.concat(now()):find(long, 1, true))
+  assert(u.undo_journal())
   -- 後ろに手で書いた文は残る
   assert(u.add_journal({ topics = { '四' } }))
   edit(function(l) vim.list_extend(l, { '', '手書き' }) end)
@@ -246,6 +265,7 @@ do
   local _, f2 = call('fix_journal', { old = '手書き', new = 'x' })
   local _, f3 = call('fix_journal', { old = '無い言葉', new = 'x' })
   eq(f1, f2) eq(f2, f3)
+  assert(call('fix_journal', { topics = { '新しい言葉' } }))
   assert(call('fix_journal', { old = '新しい', new = '真新しい' })) -- 今入れたものは直せる
   eq(tree.read(bd .. '/2026-12-23.md')[#tree.read(bd .. '/2026-12-23.md')], '真新しい言葉')
   local _, u1 = call('undo_journal')
