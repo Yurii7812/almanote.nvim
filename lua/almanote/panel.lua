@@ -11,6 +11,20 @@ local at = 2 -- 前に選んでいた項目
 local function width(s) return fn.strdisplaywidth(s) end
 local function pad(s, n) return s .. (' '):rep(math.max(0, n - width(s))) end
 
+--- 幅 n に収まるように分ける
+local function fold(s, n)
+  local out, line = {}, ''
+  for w in s:gmatch('%S+%s*') do
+    if line ~= '' and width(line .. vim.trim(w)) > n then out[#out + 1] = line line = '' end
+    for _, c in ipairs(fn.split(w, '\\zs')) do
+      if width(line .. c) > n and c ~= ' ' then out[#out + 1] = line line = '' end
+      line = line .. c
+    end
+  end
+  out[#out + 1] = line
+  return out
+end
+
 --- 真ん中に浮かぶ窓。閉じたら画像を元に戻す
 local function float(buf, title, foot, w, h)
   local function place()
@@ -39,6 +53,7 @@ local function shown(it, conf, dir)
   local v = settings.get(conf, it.key)
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
   if it.key == 'lang' then return lang.NAMES[v] end
+  if it.from then return v == 0 and T('端末のまま') or tostring(v) end
   if it.percent then return ('%d%%'):format(math.floor(v * 100 + 0.5)) end
   return T('%d行'):format(v)
 end
@@ -57,8 +72,16 @@ function M.open(o)
     for i, it in ipairs(items) do
       lines[i] = it.section and ' ' .. T(it.section) or '   ' .. pad(T(it.label), left + 3) .. shown(it, o.conf, o.dir)
     end
-    lines[#lines + 1] = ''
-    lines[#lines + 1] = ' ' .. (note or T(items[at].help or ''))
+    -- 説明は一番下。入りきらない時は、選んでいる項目のすぐ下
+    local help = fold(note or T(items[at].help or ''), (win and api.nvim_win_get_width(win) or 86) - 5)
+    local hl, below = note and 'AlmanoteHit' or 'AlmanoteInfo', {}
+    local fits = not win or #items + 1 + #help <= api.nvim_win_get_height(win)
+    if fits then
+      lines[#lines + 1] = ''
+      for _, h in ipairs(help) do lines[#lines + 1] = ' ' .. h end
+    else
+      for _, h in ipairs(help) do below[#below + 1] = { { '     ' .. h, hl } } end
+    end
     vim.bo[buf].modifiable = true
     api.nvim_buf_set_lines(buf, 0, -1, false, lines)
     vim.bo[buf].modifiable = false
@@ -68,8 +91,18 @@ function M.open(o)
       local off = it.key and settings.get(o.conf, it.key) == false
       api.nvim_buf_set_extmark(buf, ns, i - 1, from, { end_col = #lines[i], hl_group = it.section and 'AlmanoteH2' or off and 'AlmanoteDim' or 'AlmanoteLabel' })
     end
-    api.nvim_buf_set_extmark(buf, ns, #lines - 1, 0, { end_col = #lines[#lines], hl_group = note and 'AlmanoteHit' or 'AlmanoteInfo' })
-    if win then api.nvim_win_set_cursor(win, { at, 0 }) end
+    for i = #items + 2, #lines do api.nvim_buf_set_extmark(buf, ns, i - 1, 0, { end_col = #lines[i], hl_group = hl }) end
+    if #below > 0 then api.nvim_buf_set_extmark(buf, ns, at - 1, 0, { virt_lines = below }) end
+    if win then
+      api.nvim_win_set_cursor(win, { at, 0 })
+      -- 選んだ項目と、その下の説明が見える所まで送る
+      local h = api.nvim_win_get_height(win)
+      api.nvim_win_call(win, function()
+        local top = fn.line('w0')
+        if fits then top = 1 elseif at + #below - top + 1 > h then top = at + #below - h + 1 elseif at <= top then top = math.max(1, at - 1) end
+        fn.winrestview({ topline = top })
+      end)
+    end
   end
   local function head() return T('設定'), T('↑↓ 選ぶ  ←→ 変える  Enter 開く・変える  Esc 閉じる') end
 
@@ -97,6 +130,19 @@ function M.open(o)
       return o[it.act]()
     end
     local v = settings.step(it, settings.get(o.conf, it.key), d == 0 and 1 or d)
+    if it.key == 'font' then
+      if d == 0 then v = 0 end
+      if v == o.conf.font then return draw() end
+      -- 端末が聞いてくれた時だけ覚える
+      return require('almanote.font').set(v, function(why)
+        if not why then
+          local ok, e = pcall(settings.save, o.conf, 'font', v)
+          if not ok then why = T('設定を保存できませんでした: ') .. tostring(e) end
+        end
+        note = why
+        if api.nvim_buf_is_valid(buf) then draw() end
+      end)
+    end
     local ok, why = pcall(settings.save, o.conf, it.key, v)
     if not ok then note = T('設定を保存できませんでした: ') .. tostring(why) end
     o.changed(it.key)
@@ -108,10 +154,12 @@ function M.open(o)
   end
 
   local t, f = head()
-  win = float(buf, t, f, 86, #items + 2)
+  win = float(buf, t, f, 86, #items + 3)
   local wo = vim.wo[win][0]
-  wo.cursorline, wo.wrap, wo.linebreak = true, true, false
+  wo.cursorline, wo.wrap, wo.linebreak, wo.breakindent = true, true, false, true
+  wo.scrolloff = 0
   draw()
+  api.nvim_create_autocmd('VimResized', { group = 'almanote.panel', callback = function() if api.nvim_buf_is_valid(buf) and api.nvim_win_is_valid(win) then draw() end end })
   local function map(keys, cb) for _, k in ipairs(keys) do vim.keymap.set('n', k, cb, { buffer = buf, silent = true, nowait = true }) end end
   map({ 'j', '<Down>', '<Tab>' }, function() move(1) end)
   map({ 'k', '<Up>', '<S-Tab>' }, function() move(-1) end)

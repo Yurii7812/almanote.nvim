@@ -368,6 +368,12 @@ for f in vim.fs.dir(wd) do done[f] = vim.fn.readfile(wd .. '/' .. f) end
 for f, l in pairs(olds) do if f:find('-W', 1, true) then vim.fn.writefile(l, wd .. '/' .. f) end end
 weeks.migrate(wd, wb)
 for f in vim.fs.dir(wd) do eq(vim.fn.readfile(wd .. '/' .. f), done[f]) end
+-- 文字の大きさ。0（端末のまま）と、決めた大きさを行き来する
+do
+  local set, it = require('almanote.settings'), nil
+  for _, x in ipairs(set.ITEMS) do if x.key == 'font' then it = x end end
+  eq({ set.step(it, 0, 1), set.step(it, 0, -1), set.step(it, 12, 1), set.step(it, 8, -1), set.step(it, 40, 1) }, { 12, 0, 13, 0, 40 })
+end
 -- 言葉。コードにある文言は全部訳があり、差し込む所の数も合う
 local lang = require('almanote.lang')
 do

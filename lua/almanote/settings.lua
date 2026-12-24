@@ -4,6 +4,7 @@ local fn, uv = vim.fn, vim.uv
 
 M.DEFAULT = {
   lang = 'ja', -- 画面の言葉。ja・en・ru
+  font = 0, -- 文字の大きさ。0 なら端末のまま（変えられるのは kitty と Alacritty）
   lines = 30, -- 何行ごとに区切るか
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
@@ -20,6 +21,7 @@ M.DEFAULT = {
 M.ITEMS = {
   { section = '表示' },
   { key = 'lang', label = '言語', choices = { 'ja', 'en', 'ru' }, help = '画面の言葉。ノートの中身は書き換わりません' },
+  { key = 'font', label = '文字の大きさ', range = { 8, 40, 1 }, from = 12, help = '←→ で変え、Enter で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります' },
   { key = 'left', label = '書く画面の左の幅', range = { 0.3, 0.8, 0.05 }, percent = true, help = 'gm の左の窓の幅' },
   { key = 'write_at', label = '書いている行の高さ', range = { 0.3, 1, 0.05 }, percent = true, help = '画面の上からどのくらいの所で書くか。100% で一番下' },
   { key = 'show_time', label = '書いた時刻', help = '行の先頭に時刻を出す。gt でも切り替わります' },
@@ -64,6 +66,7 @@ end
 --- その項目に入れてよい値か
 local function fits(it, v)
   if it.choices then return vim.list_contains(it.choices, v) end
+  if it.from and v == 0 then return true end
   if it.range then return type(v) == 'number' and v >= it.range[1] and v <= it.range[2] end
   return type(v) == 'boolean'
 end
@@ -118,6 +121,8 @@ function M.step(it, v, dir)
     for i, c in ipairs(it.choices) do if c == v then return it.choices[(i - 1 + dir) % #it.choices + 1] end end
     return it.choices[1]
   end
+  if it.from and v == 0 then return dir > 0 and it.from or 0 end -- 0 は「決めない」
+  if it.from and v + dir * it.range[3] < it.range[1] then return 0 end
   if it.range then
     local n = math.floor((v + dir * it.range[3]) * 100 + 0.5) / 100
     return math.min(it.range[2], math.max(it.range[1], n))

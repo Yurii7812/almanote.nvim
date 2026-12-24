@@ -206,11 +206,21 @@ almanote mcp web
 
 言語は日本語・英語・ロシア語です。変わるのは画面だけで、ノートの中身（`# 目次` など）は書き換わりません。
 
+「文字の大きさ」を変えられる端末は、kitty と Alacritty です。閉じると端末は元の大きさに戻ります。kitty は、`~/.config/kitty/kitty.conf` に次の2行を足して、開き直しておきます。
+
+```
+allow_remote_control socket-only
+listen_on unix:/tmp/kitty
+```
+
+ほかの端末では、端末のキー（だいたい `Ctrl` と `+` `-`、Mac は `Cmd` と `+` `-`）で変えてください。
+
 キーを変える時などは、`~/.config/almanote/config.lua` に書きます（無くても動きます）。両方にあるものは `gH` で変えた方が使われます。
 
 ```lua
 return {
   lang = 'ja', -- ja・en・ru
+  font = 0, -- 文字の大きさ。0 で端末のまま
   lines = 30,
   show_time = false, -- true で、初めから時刻を出す
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ

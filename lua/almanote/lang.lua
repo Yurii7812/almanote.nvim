@@ -114,6 +114,11 @@ M.TEXT = {
   -- 設定
   ['表示'] = { 'Display', 'Вид' }, ['言語'] = { 'Language', 'Язык' },
   ['画面の言葉。ノートの中身は書き換わりません'] = { 'Language of the interface. Your notes are not changed', 'Язык интерфейса. Сами заметки не меняются' },
+  ['文字の大きさ'] = { 'Font size', 'Размер шрифта' }, ['端末のまま'] = { 'as in terminal', 'как в терминале' },
+  ['←→ で変え、Enter で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります'] = { '←→ to change, Enter to go back to the terminal\'s size. Closing almanote restores the terminal', '←→ — изменить, Enter — вернуть размер терминала. После закрытия almanote размер восстановится' },
+  ['kitty.conf に「allow_remote_control socket-only」と「listen_on unix:/tmp/kitty」を足して、kitty を開き直すと変えられます'] = { 'Add "allow_remote_control socket-only" and "listen_on unix:/tmp/kitty" to kitty.conf, then reopen kitty', 'Добавьте в kitty.conf «allow_remote_control socket-only» и «listen_on unix:/tmp/kitty», затем перезапустите kitty' },
+  ['この端末では、ここから変えられません。Cmd と + か - で変えてください'] = { 'This terminal can\'t be changed from here. Use Cmd with + or -', 'В этом терминале отсюда изменить нельзя. Используйте Cmd и + или -' },
+  ['この端末では、ここから変えられません。Ctrl と + か - で変えてください'] = { 'This terminal can\'t be changed from here. Use Ctrl with + or -', 'В этом терминале отсюда изменить нельзя. Используйте Ctrl и + или -' },
   ['書く画面の左の幅'] = { 'Left pane width', 'Ширина левой панели' }, ['gm の左の窓の幅'] = { 'Width of the left window in gm', 'Ширина левого окна в gm' },
   ['書いている行の高さ'] = { 'Position of the writing line', 'Положение строки ввода' },
   ['画面の上からどのくらいの所で書くか。100% で一番下'] = { 'How far down the screen you write. 100% is the very bottom', 'Насколько низко на экране вы пишете. 100% — самый низ' },

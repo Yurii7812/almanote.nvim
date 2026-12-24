@@ -1682,6 +1682,7 @@ function M.setup(opts)
   M.set_dir(M.config.dir)
   lang.set(M.config.lang)
   set_colors()
+  require('almanote.font').setup(tonumber(M.config.font) or 0)
   media.width = M.config.image_width
   media.thumb = math.max(1, tonumber(M.config.thumb) or 12)
   media.setup(function()
