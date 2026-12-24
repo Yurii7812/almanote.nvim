@@ -3,22 +3,38 @@ vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local dates, doc = require('almanote.dates'), require('almanote.doc')
 local function eq(a, b) assert(vim.deep_equal(a, b), ('%s ≠ %s'):format(vim.inspect(a), vim.inspect(b))) end
 
-eq(dates.parent('2026-12-23'), '2026-W52')
-eq(dates.parent('2026-W52'), '2026-12')
-eq(dates.parent('2026-12-19'), '2026-W51') -- 土曜
-eq(dates.parent('2026-12-20'), '2026-W52') -- 日曜から
-eq(dates.parent('2026-12-26'), '2026-W52') -- 土曜まで
-eq(dates.parent('2026-12-27'), '2026-W53')
-eq(dates.parent('2027-01-03'), '2027-W01')
-eq(dates.parent('2027-W01'), '2027-01')
-eq(dates.parent('2027-01-01'), '2026-W53')
-eq(dates.parent('2026-W53'), '2026-12') -- 12/27 の日曜
-eq(dates.parent('2026-W01'), '2025-12')
+eq(dates.parent('2026-12-23'), '2026-12-w4')
+eq(dates.parent('2026-12-w4'), '2026-12')
+eq(dates.parent('2026-12-19'), '2026-12-w3') -- 土曜
+eq(dates.parent('2026-12-20'), '2026-12-w4') -- 日曜から
+eq(dates.parent('2026-12-26'), '2026-12-w4') -- 土曜まで
+eq(dates.parent('2026-12-31'), '2026-12-w5') -- 5日あるので、それで1つの週
+eq(dates.parent('2027-01-01'), '2027-01-w1') -- 2日の端切れは後ろへ
+eq(dates.parent('2027-01-09'), '2027-01-w1')
+eq(dates.parent('2027-01-10'), '2027-01-w2')
+eq(dates.parent('2027-01-31'), '2027-01-w4') -- 1日の端切れは前へ
+eq(dates.label('2027-01-w1'), '第1週（1/1〜9）')
+eq(dates.label('2027-01-w4'), '第4週（1/24〜31）')
+eq(dates.label('2027-04-w1'), '第1週（4/1〜10）') -- 3日はくっつく
+eq(dates.label('2027-09-w1'), '第1週（9/1〜4）') -- 4日はくっつかない
+eq(dates.label('2027-08-w1'), '第1週（8/1〜7）') -- 日曜から始まる月
+eq(dates.kind('2027-01-w5'), nil) -- 4週までの月
+eq(dates.kind('2026-W52'), nil)
+-- どの日も、名前に書いてある範囲の週に入り、週は4〜10日
+do
+  for i = 0, 28 * 366 do
+    local d = os.date('%Y-%m-%d', os.time({ year = 2024, month = 1, day = 1 + i, hour = 12 }))
+    local w = dates.parent(d)
+    local m, a, z = dates.label(w):match('（(%d+)/(%d+)〜(%d+)）')
+    local dd = tonumber(d:sub(9))
+    assert(dates.kind(w) == 'week' and tonumber(m) == tonumber(d:sub(6, 7)) and tonumber(a) <= dd and dd <= tonumber(z), d)
+    assert(z - a + 1 >= 4 and z - a + 1 <= 10, w)
+  end
+end
 eq(dates.parent('2026-12'), '2026')
 eq(dates.parent('2026'), 'index')
 eq(dates.parent('index'), nil)
-eq(dates.label('2026-W52'), 'W52（12/20〜26）')
-eq(dates.label('2026-W53'), 'W53（12/27〜1/2）')
+eq(dates.label('2026-12-w4'), '第4週（12/20〜26）')
 
 local function buf(lines)
   local b = vim.api.nvim_create_buf(false, true)
@@ -104,13 +120,13 @@ local m = require('almanote.mcp').new({ dir = dir, state = dir .. '/s/added.json
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
 eq(tree.read(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
-eq(vim.list_slice(tree.read(f), 4), { '# 2026-12-23（水）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
+eq(vim.list_slice(tree.read(f), 4), { '# 2026-12-23（水）', '[第4週（12/20〜26）](2026-12-w4.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
 assert(m.add_journal({ topics = { '続き' }, continue = true }))
 assert(m.add_journal({ topics = { '新しい話' } }))
 eq(vim.list_slice(tree.read(f), 15), { '別の話', '', '続き', '', '---', '', '新しい話' })
 assert(m.fix_journal({ old = '樹種', new = '数珠' }))
 eq(tree.read(f)[9], '数珠の話')
-eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-W52.md'), 4), { '# 2026年 W52（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
+eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-12-w4.md'), 4), { '# 2026年12月 第4週（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '[index](index.md)', '', '# [12月](2026-12.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/index.md'), 4), { '# index', '', '# [2026年](2026.md)' })
 eq(m.read_journal({ name = 'index' }):match('# index.*'), '# index\n\n# 2026')
@@ -129,30 +145,30 @@ eq((m.fix_journal({ old = '続き', new = 'x' })), nil) -- 後から書き換え
 eq(tree.read(f), hand)
 -- 読む・探す
 vim.fn.writefile({ '# 目次', '  - [1](#1) 見出し', '', doc.JOURNAL, '', '<a id="1"></a>', '本文 Index', '<a id="r1"></a>', '大事' }, dir .. '/2026-12-22.md')
-vim.fn.writefile({ '# [12-22](2026-12-22.md)', '- [大事](2026-12-22.md#r1)' }, dir .. '/2026-W52.md')
+vim.fn.writefile({ '# [12-22](2026-12-22.md)', '- [大事](2026-12-22.md#r1)' }, dir .. '/2026-12-w4.md')
 vim.fn.writefile({ 'secret' }, dir .. '/note.md')
 eq(m.read_journal({ name = '2026-12-22' }), '2026-12-22\n# 目次\n  - 見出し\n\n# ジャーナル\n\n［2026-12-22(1)］\n本文 Index\n大事')
-eq(m.read_journal({ name = '2026-W52' }), '2026-W52\n# 2026-12-22\n- 大事（2026-12-22）')
+eq(m.read_journal({ name = '2026-12-w4' }), '2026-12-w4\n# 2026-12-22\n- 大事（2026-12-22）')
 assert(m.read_journal({}):find('数珠の話', 1, true))
 eq((m.read_journal({ name = 'note' })), nil)
 eq((m.read_journal({ name = '../note' })), nil)
 eq((m.read_journal({ name = '2026-12-01' })), nil)
 eq(m.search_journal({ query = '本文　index' }), '2026-12-22(1) 7行目: 本文 Index')
-eq(m.list_journal({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-W52\n日: 2026-12-23 2026-12-22')
+eq(m.list_journal({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-12-w4\n日: 2026-12-23 2026-12-22')
 vim.fn.writefile({ doc.JOURNAL, '', ('あ'):rep(15000), ('い'):rep(15000), 'う' }, dir .. '/2026-12-20.md')
 assert(m.read_journal({ name = '2026-12-20' }):find('from = 4', 1, true))
 assert(m.read_journal({ name = '2026-12-20', from = 4 }):find('う', 1, true))
-b = buf({ '# [W52（12/21〜27）](2026-W52.md)', '- 結論' })
-doc.add_section(b, '2026-W52', dates.label('2026-W52'))
-eq(get(b), { '# [W52（12/20〜26）](2026-W52.md)', '- 結論' })
+b = buf({ '# [第4週（12/21〜27）](2026-12-w4.md)', '- 結論' })
+doc.add_section(b, '2026-12-w4', dates.label('2026-12-w4'))
+eq(get(b), { '# [第4週（12/20〜26）](2026-12-w4.md)', '- 結論' })
 -- 一番上の決まった行
-b = buf({ '[W51（12/14〜20）](2026-W51.md)', '', doc.JOURNAL })
+b = buf({ '[第3週（12/14〜20）](2026-12-w3.md)', '', doc.JOURNAL })
 doc.ensure_head(b, '2026-12-20', '2026-12-20')
-eq(get(b), { '---', 'created: 2026-12-20', '---', '# 2026-12-20（日）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL })
+eq(get(b), { '---', 'created: 2026-12-20', '---', '# 2026-12-20（日）', '[第4週（12/20〜26）](2026-12-w4.md)', '', doc.JOURNAL })
 b = buf({ '---', 'mood: x', '---', '# 2026-12-20（日） 大掃除', doc.JOURNAL })
 doc.ensure_head(b, '2026-12-20', '2026-12-20')
 doc.ensure_head(b, '2026-12-20', 'z')
-eq(get(b), { '---', 'created: 2026-12-20', 'mood: x', '---', '# 2026-12-20（日） 大掃除', '[W52（12/20〜26）](2026-W52.md)', doc.JOURNAL })
+eq(get(b), { '---', 'created: 2026-12-20', 'mood: x', '---', '# 2026-12-20（日） 大掃除', '[第4週（12/20〜26）](2026-12-w4.md)', doc.JOURNAL })
 -- index。前からある中身は残し、年は順に並び、二度やっても変わらない
 local xd = vim.fn.tempname()
 vim.fn.mkdir(xd, 'p')
@@ -211,7 +227,7 @@ for i = 1, 65 do j[#j + 1] = 'x' .. i end
 j[5], j[20], j[40] = '紙でやる ABC', '[区切り](2026-12-01.md#1) の話', '紙だけ'
 vim.fn.writefile(j, pd .. '/2026-12-22.md')
 vim.fn.writefile({ doc.JOURNAL, '', '<a id="1"></a>', '紙', '', '---', '', '続き' }, pd .. '/2026-12-23.md')
-vim.fn.writefile({ '# [12-23](2026-12-23.md)', '- 紙の結論' }, pd .. '/2026-W52.md')
+vim.fn.writefile({ '# [12-23](2026-12-23.md)', '- 紙の結論' }, pd .. '/2026-12-w4.md')
 local blocks = pick.blocks(pd, 30)
 local function labels(q) return vim.tbl_map(function(h) return h.item.label end, pick.filter(blocks, pick.words(q))) end
 eq(labels(''), { '2026-12-23(1)', '2026-12-22(3)', '2026-12-22(2)', '2026-12-22(1)' })
@@ -220,7 +236,7 @@ eq(labels('区切り　abc'), { '2026-12-22(1)' }) -- 別々の行でも、同�
 eq(labels('2026-12-01'), {}) -- リンクの飛び先は探さない
 eq(vim.fn.readfile(pd .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
 local hits = pick.filter(pick.lines(pd), pick.words('紙'))
-eq(vim.tbl_map(function(h) return h.item.label .. ':' .. h.item.lnum end, hits), { '2026-W52:2', '2026-12-23:4', '2026-12-22:5', '2026-12-22:40' })
+eq(vim.tbl_map(function(h) return h.item.label .. ':' .. h.item.lnum end, hits), { '2026-12-w4:2', '2026-12-23:4', '2026-12-22:5', '2026-12-22:40' })
 -- MCP からのリンク
 local ld = vim.fn.tempname()
 local lm = require('almanote.mcp').new({ dir = ld, state = ld .. '/s/a.json', today = function() return '2026-12-23' end, lines = 30 })
@@ -294,4 +310,45 @@ b = buf({ doc.JOURNAL, '', 'a', 'b', '![サムネイル](attachments/a.png)', '[
 doc.ensure_marks(b, 3)
 eq(get(b)[7], '[t](https://x.example)')
 eq(get(b)[8], '<a id="2"></a>')
+-- 前の版の週（ISO の番号で、月をまたぐ）を移す
+local weeks = require('almanote.weeks')
+local wd, wb = vim.fn.tempname(), vim.fn.tempname()
+vim.fn.mkdir(wd, 'p')
+local function w(n, l) vim.fn.writefile(l, wd .. '/' .. n .. '.md') end
+local function r2(n) return vim.fn.readfile(wd .. '/' .. n .. '.md') end
+w('2026-W52', { '---', 'created: 2026-12-23', 'mood: x', '---', '# 2026年 W52（12/20〜26） 冬至', '[12月](2026-12.md)', '', 'まえがき', '', '# [12-23](2026-12-23.md) メモ', '- 結論', '  - 続き', '', '# 自分の見出し', '- 自由', '', '# [12-24](2026-12-24.md)' })
+w('2026-W53', { '---', 'created: 2026-12-28', '---', '# 2026年 W53（12/27〜1/2）', '[12月](2026-12.md)', '', '# [12-28](2026-12-28.md)', '- 年末', '', '# [01-01](2027-01-01.md)', '- 元日 [前の週](2026-W52.md)' })
+w('2027-W04', { '# [01-25](2027-01-25.md)', '- a' })
+w('2027-W05', { '# [01-31](2027-01-31.md)', '- b', '', '# [02-01](2027-02-01.md)', '- c' })
+w('2026-12', { '---', 'created: 2026-12-23', '---', '# 2026年12月', '[2026年](2026.md)', '', '# [W52（12/20〜26）](2026-W52.md)', '- 週の結論', '', '# [W53（12/27〜1/2）](2026-W53.md)', '- 年末の結論' })
+w('2027-01', { '# [W04（1/24〜30）](2027-W04.md)', '- 一', '', '# [W05（1/31〜2/6）](2027-W05.md)', '- 二' })
+w('2026-12-23', { '---', 'created: x', '---', '# 2026-12-23（水）', '[W52（12/20〜26）](2026-W52.md)', '', doc.JOURNAL, '', '<time datetime="2026-12-23T10:00:00"></time>本文 2026-W52 と [W53](2026-W53.md)' })
+w('2027-01-01', { '---', 'created: x', '---', '# 2027-01-01（金）', '[W53（12/27〜1/2）](2026-W53.md)', '', doc.JOURNAL, '', '元日' })
+w('memo', { 'ただのメモ' })
+-- 別の週に同じ言葉があっても、抜けない
+w('2027-02', { '# [W06（2/7〜13）](2027-W06.md)', '- 同じ', '', '# [W08（2/21〜27）](2027-W08.md)', '- 違う', '', '# [W09（2/28〜3/6）](2027-W09.md)', '- 同じ' })
+local olds = {}
+for f in vim.fs.dir(wd) do olds[f] = vim.fn.readfile(wd .. '/' .. f) end
+assert(weeks.migrate(wd, wb):find('移しました', 1, true))
+for f, l in pairs(olds) do eq(vim.fn.readfile(vim.fn.glob(wb .. '/*/' .. f)), l) end -- 控え
+eq(vim.fn.glob(wd .. '/*-W*.md'), '')
+eq(r2('2026-12-w4'), { '---', 'created: 2026-12-23', 'mood: x', '---', '# 2026年12月 第4週（12/20〜26） 冬至', '[12月](2026-12.md)', '', 'まえがき', '', '# [12-23](2026-12-23.md) メモ', '- 結論', '  - 続き', '', '# 自分の見出し', '- 自由', '', '# [12-24](2026-12-24.md)' })
+eq(vim.list_slice(r2('2026-12-w5'), 4), { '# 2026年12月 第5週（12/27〜31）', '[12月](2026-12.md)', '', '# [12-28](2026-12-28.md)', '- 年末' })
+eq(vim.list_slice(r2('2027-01-w1'), 4), { '# 2027年1月 第1週（1/1〜9）', '[1月](2027-01.md)', '', '# [01-01](2027-01-01.md)', '- 元日 [前の週](2026-12-w4.md)' })
+eq(vim.list_slice(r2('2027-01-w4'), 4), { '# 2027年1月 第4週（1/24〜31）', '[1月](2027-01.md)', '', '# [01-25](2027-01-25.md)', '- a', '', '# [01-31](2027-01-31.md)', '- b' })
+eq(vim.list_slice(r2('2027-02-w1'), 7), { '# [02-01](2027-02-01.md)', '- c' })
+eq(vim.list_slice(r2('2026-12'), 7), { '# [第4週（12/20〜26）](2026-12-w4.md)', '- 週の結論', '', '# [第5週（12/27〜31）](2026-12-w5.md)', '- 年末の結論' })
+eq(vim.list_slice(r2('2027-01'), 6), { '', '# [第1週（1/1〜9）](2027-01-w1.md)', '', '# [第4週（1/24〜31）](2027-01-w4.md)', '- 一', '', '- 二' })
+eq(r2('2026-12-23')[5], '[第4週（12/20〜26）](2026-12-w4.md)')
+eq(r2('2026-12-23')[9], '<time datetime="2026-12-23T10:00:00"></time>本文 2026-W52 と [W53](2026-12-w5.md)')
+eq(r2('2027-01-01')[5], '[第1週（1/1〜9）](2027-01-w1.md)')
+eq(vim.list_slice(r2('2027-02'), 9), { '# [第2週（2/7〜13）](2027-02-w2.md)', '- 同じ', '', '# [第4週（2/21〜28）](2027-02-w4.md)', '- 違う', '', '- 同じ' })
+eq(r2('memo'), { 'ただのメモ' })
+eq(weeks.migrate(wd, wb), nil) -- 二度目は何もしない
+-- 途中で止まって古いファイルが残っていても、やり直して二重にならない
+local done = {}
+for f in vim.fs.dir(wd) do done[f] = vim.fn.readfile(wd .. '/' .. f) end
+for f, l in pairs(olds) do if f:find('-W', 1, true) then vim.fn.writefile(l, wd .. '/' .. f) end end
+weeks.migrate(wd, wb)
+for f in vim.fs.dir(wd) do eq(vim.fn.readfile(wd .. '/' .. f), done[f]) end
 print('ok')

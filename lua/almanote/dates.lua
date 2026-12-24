@@ -7,24 +7,33 @@ local function time(y, m, d) return os.time({ year = y, month = m, day = d, hour
 
 function M.today() return os.date('%Y-%m-%d') end
 
---- その日を含む週の月曜（時刻）
-local function monday(t)
-  local d = os.date('*t', t)
-  return time(d.year, d.month, d.day - (d.wday + 5) % 7)
+M.SHORT = 3 -- 月で切れた週がこの日数以下なら、同じ月の隣の週にくっつける
+
+--- その月の週の始まりの日の並びと、月の日数。週は日曜から土曜までで、月はまたがない
+local function weeks(y, m)
+  local days = os.date('*t', time(y, m + 1, 0)).day
+  local at = { 1 }
+  for d = 2, days do
+    if os.date('*t', time(y, m, d)).wday == 1 then at[#at + 1] = d end
+  end
+  if at[2] - at[1] <= M.SHORT then table.remove(at, 2) end -- 月初の端切れは、後ろの週に
+  if days - at[#at] + 1 <= M.SHORT then at[#at] = nil end -- 月末の端切れは、前の週に
+  return at, days
 end
 
---- 週は日曜から土曜まで。番号は、その中の月曜の ISO 週番号を使う
---- 週の名前（2026-W52）から、始まりの日曜の時刻
-local function week_start(name)
-  local y, w = name:match('^(%d%d%d%d)%-W(%d%d)$')
-  local d = os.date('*t', monday(time(tonumber(y), 1, 4))) -- 1/4 はいつも第1週に入る
-  return time(d.year, d.month, d.day + 7 * (tonumber(w) - 1) - 1)
+--- 週の名前（2026-12-w4 = 12月の4番目）から、年、月、始まりの日、終わりの日。無い週なら nil
+local function week(name)
+  local y, m, n = name:match('^(%d%d%d%d)%-(%d%d)%-w(%d)$')
+  y, m, n = tonumber(y), tonumber(m), tonumber(n)
+  if not y or m < 1 or m > 12 then return end
+  local at, days = weeks(y, m)
+  if at[n] then return y, m, at[n], at[n + 1] and at[n + 1] - 1 or days end
 end
 
 --- 'day' | 'week' | 'month' | 'year' | 'index' | nil
 function M.kind(name)
   if name:match('^%d%d%d%d%-%d%d%-%d%d$') then return 'day' end
-  if name:match('^%d%d%d%d%-W%d%d$') then return 'week' end
+  if week(name) then return 'week' end
   if name:match('^%d%d%d%d%-%d%d$') then return 'month' end
   if name:match('^%d%d%d%d$') then return 'year' end
   if name == M.INDEX then return 'index' end
@@ -36,15 +45,18 @@ function M.newer(a, b)
   return a > b
 end
 
---- 一つ上の名前。月をまたぐ週は、始まりの日曜がある月に入れる
+--- 一つ上の名前
 function M.parent(name)
   local kind = M.kind(name)
   if kind == 'day' then
     local y, m, d = name:match('(%d+)%-(%d+)%-(%d+)')
-    local t = os.date('*t', time(tonumber(y), tonumber(m), tonumber(d)))
-    return os.date('%G-W%V', time(t.year, t.month, t.day + (t.wday == 1 and 1 or 0))) -- 日曜は次の月曜と同じ週
+    local n = 0
+    for i, at in ipairs((weeks(tonumber(y), tonumber(m)))) do
+      if at <= tonumber(d) then n = i end
+    end
+    return ('%s-%s-w%d'):format(y, m, n)
   elseif kind == 'week' then
-    return os.date('%Y-%m', week_start(name))
+    return name:sub(1, 7)
   elseif kind == 'month' then
     return name:sub(1, 4)
   elseif kind == 'year' then
@@ -63,7 +75,7 @@ function M.title(name)
     local w = os.date('*t', time(tonumber(y), tonumber(m), tonumber(d))).wday
     return ('%s（%s）'):format(name, ({ '日', '月', '火', '水', '木', '金', '土' })[w])
   end
-  if kind == 'week' then return name:sub(1, 4) .. '年 ' .. M.label(name) end
+  if kind == 'week' then return name:sub(1, 4) .. '年' .. tonumber(name:sub(6, 7)) .. '月 ' .. M.label(name) end
   if kind == 'month' then return name:sub(1, 4) .. '年' .. M.label(name) end
   if kind == 'index' then return name end
   return name .. '年'
@@ -75,10 +87,8 @@ function M.label(name)
   if kind == 'day' then return name:sub(6) end
   if kind == 'month' then return tonumber(name:sub(6)) .. '月' end
   if kind == 'week' then
-    local a = os.date('*t', week_start(name))
-    local b = os.date('*t', time(a.year, a.month, a.day + 6))
-    local to = a.month == b.month and tostring(b.day) or (b.month .. '/' .. b.day)
-    return ('%s（%d/%d〜%s）'):format(name:sub(6), a.month, a.day, to)
+    local _, m, from, to = week(name)
+    return ('第%s週（%d/%d〜%d）'):format(name:sub(-1), m, from, to)
   end
   if kind == 'year' then return name .. '年' end
   return name

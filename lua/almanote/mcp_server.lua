@@ -18,6 +18,10 @@ if not dir then
   io.stderr:write(missing and 'almanote: vault が見つかりません: ' .. missing .. '\n' or 'almanote: 先に almanote を起動して、vault（置き場所）を決めてください。\n')
   os.exit(1)
 end
+if mode ~= 'setup' then
+  local moved = require('almanote.weeks').migrate(dir)
+  if moved then io.stderr:write('almanote: ' .. moved .. '\n') end
+end
 local srv = require('almanote.mcp').new({
   dir = dir,
   state = vim.fn.stdpath('state') .. '/mcp-added.json',

@@ -31,7 +31,8 @@ almanote は、本人が自分の言葉で書くジャーナルです。あな�
 
 # 読む・探す
 - 読むのは、前に書いたことについて聞かれた時や、読んでほしいと頼まれた時だけ。入れるだけの時は読まない（リンクを頼まれた時は別）。
-- ファイルは日（2026-12-23）・週（2026-W52）・月（2026-12）・年（2026）・index（一番上）。日には目次とジャーナルの本文、週には日ごとの結論、月には週ごとの結論、年には月ごとの結論、index には年ごとの結論がある。
+- ファイルは日（2026-12-23）・週（2026-12-w4）・月（2026-12）・年（2026）・index（一番上）。日には目次とジャーナルの本文、週には日ごとの結論、月には週ごとの結論、年には月ごとの結論、index には年ごとの結論がある。
+- 週の 2026-12-w4 は「12月の4番目の週」。日曜から土曜までだが、月をまたがない。月の始めと終わりの3日以下の端切れは、同じ月の隣の週に入る（何日から何日までかは、週のファイルの一番上にある）。
 - 広く知りたい時は上（index・年・月・週）から読み、要る日だけ本文を読む。言葉で探すなら search_journal。
 - 答える時は、いつ書かれたものか（日付）を添え、本人の言葉と自分の解釈を混ぜない。書かれていないことを補わない。
 - 目次や結論を頼まれずに提案しない。書き込む道具も無い。
@@ -55,7 +56,7 @@ local TOOLS = {
     inputSchema = {
       type = 'object',
       properties = {
-        name = { type = 'string', description = '2026-12-23（日）、2026-W52（週）、2026-12（月）、2026（年）、index（一番上。年ごとの結論）。省くと今日' },
+        name = { type = 'string', description = '2026-12-23（日）、2026-12-w4（週）、2026-12（月）、2026（年）、index（一番上。年ごとの結論）。省くと今日' },
         from = { type = 'integer', minimum = 1, description = '何行目から読むか。省くと最初から' },
       },
       additionalProperties = false,
@@ -169,7 +170,7 @@ function M.new(opts)
   function self.read_journal(a)
     local name = a.name or opts.today()
     if type(name) ~= 'string' or not dates.kind(name) then
-      return nil, 'name は 2026-12-23・2026-W52・2026-12・2026・index のどれかの形にしてください'
+      return nil, 'name は 2026-12-23・2026-12-w4・2026-12・2026・index のどれかの形にしてください'
     end
     local lines = read(file(name))
     if not lines then return nil, name .. ' はまだ書かれていません。list_journal で一覧を見られます' end

@@ -51,6 +51,8 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback =
       msg = text
     end
   end
+  local moved = require('almanote.weeks').migrate(almanote.dir)
+  msg = moved and (msg and msg .. ' / ' .. moved or moved) or msg
   almanote.today()
   if msg then
     -- 1行に収める（はみ出すと Enter を求められて止まる）
