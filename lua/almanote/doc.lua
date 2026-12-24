@@ -103,7 +103,8 @@ function M.chunk(d, id)
 end
 
 --- ジャーナルに、size 行ごとの目印を入れる。一度入れた目印は動かさず、最後の目印より後ろにだけ足す
-function M.ensure_marks(buf, size)
+--- upto があれば、その番号までしか付けない
+function M.ensure_marks(buf, size, upto)
   local d = M.parse(buf)
   if not d.journal then
     local _, top = M.head(d.lines)
@@ -136,9 +137,52 @@ function M.ensure_marks(buf, size)
     pos = pos + size
   end
   for i = #at, 1, -1 do
-    put(buf, at[i], at[i] - 1, { ('<a id="%d"></a>'):format(maxid + i) })
+    if maxid + i <= (upto or math.huge) then put(buf, at[i], at[i] - 1, { ('<a id="%d"></a>'):format(maxid + i) }) end
   end
   return true
+end
+
+--- row から始まる画面に目印を付けるなら、どの行の上か。空行は飛ばす。
+--- 「---」のすぐ上と、サムネイルとタイトルの間には置けないので、少し上（無理なら下）にする
+function M.place(lines, row, from)
+  while lines[row] and not lines[row]:match('%S') do row = row + 1 end
+  local function bad(r) return lines[r]:match('^%s*[-=]+%s*$') or M.is_thumb(lines[r - 1] or '') end
+  if not lines[row] or not bad(row) then return lines[row] and row end
+  local up = row
+  while up > from and bad(up) do up = up - 1 end
+  if up > from then return up end
+  while lines[row] and bad(row) do row = row + 1 end
+  return lines[row] and row
+end
+
+--- lnum 行の上に、次の番号の目印を付けて、その番号を返す
+function M.add_mark(buf, lnum)
+  local d, id = M.parse(buf), 0
+  for _, t in ipairs({ d.items, d.marks }) do
+    for _, x in ipairs(t) do id = math.max(id, x.id) end
+  end
+  put(buf, lnum, lnum - 1, { ('<a id="%d"></a>'):format(id + 1) })
+  return id + 1
+end
+
+--- 目印 id の行を消す（まだどこからも指されていないものだけに使う）
+function M.drop_mark(buf, id)
+  for i, l in ipairs(lines_of(buf)) do
+    if l == ('<a id="%d"></a>'):format(id) then return put(buf, i, i, {}) end
+  end
+end
+
+--- 目次や本文から指されている、一番大きい番号。name はこの日の名前
+function M.used(lines, name)
+  local max = 0
+  for _, l in ipairs(lines) do
+    local id, len = M.item(l)
+    if id and l:sub(len + 1):match('%S') then max = math.max(max, id) end
+    for n, i in l:gmatch('%]%(([%d%-]*)%.md#(%d+)%)') do
+      if n == name then max = math.max(max, tonumber(i)) end
+    end
+  end
+  return max
 end
 
 --- 親へのリンクだけの行か
@@ -149,11 +193,11 @@ end
 
 --- 日のファイルの中身に目印を付けたら、どの行からが何番のブロックになるか。
 --- 返すのは { {lnum = 元の行, id} } と、目印を付けた後の中身
-function M.blocks(lines, size)
+function M.blocks(lines, size, upto)
   if not vim.list_contains(lines, M.JOURNAL) then return {}, lines end
   local b = api.nvim_create_buf(false, true)
   api.nvim_buf_set_lines(b, 0, -1, false, lines)
-  M.ensure_marks(b, size)
+  M.ensure_marks(b, size, upto)
   local new, d = lines_of(b), M.parse(b)
   api.nvim_buf_delete(b, { force = true })
   local out, n, k = {}, 0, 1

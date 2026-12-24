@@ -110,5 +110,66 @@ local at = fn.line('.')
 for _ = 1, 6 do if fn.line('.') == at then M._step(1) end end
 assert(fn.line('.') > at)
 M.finish()
+-- 日の gm では、見えている範囲がそのまま1つのブロックになる
+local long = '2026-12-10'
+local body = { doc.JOURNAL, '' }
+for i = 1, 100 do body[#body + 1] = i % 9 == 0 and '' or 'row ' .. i end
+fn.writefile(body, dir .. '/' .. long .. '.md')
+local function ids() return vim.tbl_map(function(m) return m.id end, doc.parse(0).marks) end
+local function text() return table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n') end
+local function windows() left, right = unpack(api.nvim_tabpage_list_wins(0)) end
+local function seen() return api.nvim_win_call(left, function() return fn.getline(fn.line('w0'), fn.line('w$')) end) end
+local function range() local r = vim.tbl_filter(function(l) return l:match('^row') end, seen()) return r[1], r[#r] end
+local function add(t) api.nvim_set_current_line(api.nvim_get_current_line() .. t) end
+M._open_name(long)
+local plain_text = text()
+M.write() windows()
+M._step(-1)
+M.finish()
+eq(text(), plain_text) -- 見ただけでは、何も付かない
+M.write() windows()
+M._step(-1) M._step(-1)
+local a, z = range()
+hint(ids()[#ids() - 2], 1, 1) -- 1画面＝1ブロック。「1/2」にはならない
+add('ここの話')
+local id = doc.item(api.nvim_get_current_line())
+M.finish()
+eq(ids()[#ids()], id) -- 書いた所より後ろの目印は残らない
+-- その目次から飛ぶと、書いた時に見えていた所
+fn.search('ここの話', 'w')
+M._follow()
+local d = doc.parse(0)
+assert(fn.line('w0') >= doc.target(d.lines, tostring(id)) - 1 and fn.line('w0') <= fn.line('.'))
+eq(api.nvim_get_current_line(), a)
+-- 開き直しても同じ範囲。前のブロックも動いていない
+local was = ids()
+M.write() windows()
+while true do
+  local r = { range() }
+  if r[1] == a then eq(r[2], z) break end
+  M._step(-1)
+end
+-- 左を好きな所まで動かして書くと、そこから始まる
+while M.hint():find('last one', 1, true) == nil do M._step(1) vim.wait(20) end
+api.nvim_win_call(left, function() fn.winrestview({ topline = fn.search('^row 70$', 'nw'), lnum = fn.search('^row 71$', 'nw'), col = 0 }) end)
+eq((range()), 'row 70')
+api.nvim_set_current_win(right)
+M._open(false)
+add('70から')
+eq((range()), 'row 70')
+id = doc.item(api.nvim_get_current_line())
+M.finish()
+eq(vim.list_slice(ids(), 1, #was), was)
+eq(d.lines[1] and api.nvim_buf_get_lines(0, 0, -1, false)[doc.target(api.nvim_buf_get_lines(0, 0, -1, false), tostring(id))], 'row 70')
+eq(#vim.tbl_filter(function(l) return l:match('^row') end, api.nvim_buf_get_lines(0, 0, -1, false)), 89) -- 本文は1行も変わらない
+-- 番号は上から順
+local sorted = ids() table.sort(sorted) eq(ids(), sorted)
+-- ほかの日から指されている目印は、使っていなくても残す
+M.write() windows()
+local tail = ids()[#ids()]
+assert(tail > id)
+fn.writefile({ doc.JOURNAL, '', ('[%s(%d)](%s.md#%d)'):format(long, tail, long, tail) }, dir .. '/2026-12-11.md')
+M.finish()
+eq(ids()[#ids()], tail)
 fn.delete(dir, 'rf')
 print('GM page navigation passed')

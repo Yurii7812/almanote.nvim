@@ -340,7 +340,8 @@ export def EnsureHead(lines: list<string>, name: string, created: string): list<
 enddef
 
 # ジャーナルに size 行ごとの目印を入れる。前からある目印は動かさない。まだ何も書いていなければ []
-export def EnsureMarks(lines0: list<string>, size: number): list<string>
+# upto があれば、その番号までしか付けない
+export def EnsureMarks(lines0: list<string>, size: number, upto = 0): list<string>
   var lines = copy(lines0)
   var d = Parse(lines)
   if d.journal == 0
@@ -384,9 +385,70 @@ export def EnsureMarks(lines0: list<string>, size: number): list<string>
     pos += size
   endwhile
   for i in range(len(at) - 1, 0, -1)
-    insert(lines, printf('<a id="%d"></a>', most + i + 1), at[i] - 1)
+    if upto == 0 || most + i + 1 <= upto
+      insert(lines, printf('<a id="%d"></a>', most + i + 1), at[i] - 1)
+    endif
   endfor
   return lines
+enddef
+
+# row から始まる画面に目印を付けるなら、どの行の上か（無ければ 0）。空行は飛ばす。
+# 「---」のすぐ上と、サムネイルとタイトルの間には置けないので、少し上（無理なら下）にする
+export def Place(lines: list<string>, row0: number, from: number): number
+  const n = len(lines)
+  var row = row0
+  while row <= n && !Text(lines[row - 1])
+    row += 1
+  endwhile
+  const Bad = (r: number): bool => match(lines[r - 1], '^\s*[-=]\+\s*$') >= 0 || (r > 1 && IsThumb(lines[r - 2]))
+  if row > n || !Bad(row)
+    return row > n ? 0 : row
+  endif
+  var up = row
+  while up > from && Bad(up)
+    up -= 1
+  endwhile
+  if up > from
+    return up
+  endif
+  while row <= n && Bad(row)
+    row += 1
+  endwhile
+  return row > n ? 0 : row
+enddef
+# lnum 行の上に、次の番号の目印を付ける。[新しい並び, 番号]
+export def AddMark(lines: list<string>, lnum: number): list<any>
+  const d = Parse(lines)
+  var id = 1
+  for x in d.items + d.marks
+    id = max([id, x.id + 1])
+  endfor
+  return [insert(copy(lines), printf('<a id="%d"></a>', id), lnum - 1), id]
+enddef
+# 目印 id の行を消す（まだどこからも指されていないものだけに使う）
+export def DropMark(lines: list<string>, id: number): list<string>
+  const i = index(lines, printf('<a id="%d"></a>', id))
+  return i < 0 ? lines : filter(copy(lines), (k, _) => k != i)
+enddef
+# 目次や本文から指されている、一番大きい番号。name はこの日の名前。own = 0 ならほかのファイルの中身
+export def Used(lines: list<string>, name: string, own = true): number
+  var most = 0
+  for l in lines
+    const it = own ? Item(l) : []
+    if !empty(it) && Text(strpart(l, it[1]))
+      most = max([most, it[0]])
+    endif
+    var at = 0
+    while true
+      const m = matchlist(l, '\](' .. name .. '\.md#\(\d\+\))', at)
+      if empty(m)
+        break
+      endif
+      most = max([most, str2nr(m[1])])
+      at = matchend(l, '\](' .. name .. '\.md#\(\d\+\))', at)
+    endwhile
+  endfor
+  return most
 enddef
 
 export def EnsureToc(lines: list<string>): list<string>

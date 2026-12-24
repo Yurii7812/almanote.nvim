@@ -36,7 +36,7 @@ almanote は、本人が自分の言葉で書くジャーナルです。あな�
 - 画像の説明や中身の書き起こしは、頼まれない限り入れない。
 
 # リンク
-- ジャーナルは約30行ごとのブロックに分かれていて、2026-12-22(1) のような番号が付いている。番号は search_journal と read_journal の結果に出る。
+- ジャーナルはいくつかのブロックに分かれていて、2026-12-22(1) のような番号が付いている。番号は search_journal と read_journal の結果に出る。
 - 本人に「前に話した〇〇にリンクして」などと頼まれたら、search_journal で探し、add_journal の文章の中に [[2026-12-22(1)]] と書く。リンクに変わる。話の中で触れている文のすぐ下に、それだけの行として置く。
 - もう入れた話に後から付ける時は、continue を true にして、リンクだけの topics を入れる（一番下に付く）。
 - 頼まれていないリンクは付けない。合いそうなブロックが複数あって決められない時は、日付と中身を短く見せて、どれか聞く。番号を推測で書かない。
@@ -323,7 +323,7 @@ function M.new(opts)
 
   --- 文章の中の [[2026-12-22(1)]] を、gb で入れるのと同じリンクにする。飛び先に目印が無ければ付ける
   local function link(parts)
-    local marked = {}
+    local marked, upto, _ = {}, {}, nil
     for _, p in ipairs(parts) do
       for _, l in ipairs(p) do
         -- 有る・無いの返事だけでも、何がいつ書かれたかが分かってしまう
@@ -336,6 +336,9 @@ function M.new(opts)
           local found = false
           for _, b in ipairs(blocks) do found = found or b.id == id end
           if not found then return ('%s(%d) というブロックはありません。search_journal で番号を確かめてください'):format(name, id) end
+          -- 目印は、リンクする所までしか付けない
+          upto[name] = math.max(upto[name] or 0, id)
+          _, new = doc.blocks(lines, per, upto[name])
           if not vim.deep_equal(lines, new) then marked[name] = new end
         end
         if l:gsub(LINK, ''):find('%[%[') then return 'リンクは [[2026-12-22(1)]] の形で書いてください' end

@@ -130,7 +130,7 @@ M.TEXT = {
   ['↑↓ 選ぶ  Enter 決める  Esc やめる'] = { '↑↓ choose  Enter set  Esc cancel', '↑↓ выбрать  Enter — применить  Esc — отмена' },
   ['サムネイルの高さ'] = { 'Thumbnail height', 'Высота миниатюр' }, ['ページの URL を貼った時のサムネイルの行数'] = { 'Rows used by the thumbnail of a pasted page URL', 'Сколько строк занимает миниатюра вставленной страницы' },
   ['書く'] = { 'Writing', 'Письмо' }, ['1ブロックの行数'] = { 'Lines per block', 'Строк в блоке' },
-  ['これから付く区切りだけが変わります。もう付いた区切りは動きません'] = { 'Only affects new blocks. Existing ones stay where they are', 'Действует только на новые блоки. Существующие не сдвигаются' },
+  ['gb や AI がリンクする時の区切りです。gm では、見えている範囲が1ブロックになります'] = { 'Used when gb or an AI links to a block. In gm, what you see is one block', 'Для ссылок через gb и AI. В gm блок — это то, что видно на экране' },
   ['日本語入力を自動で切る'] = { 'Turn off IME automatically', 'Отключать IME автоматически' }, ['ノーマルモードに戻った時に、日本語入力を切る'] = { 'Turn off the input method when returning to normal mode', 'Отключать метод ввода при возврате в обычный режим' },
   ['URL のタイトルを取ってくる'] = { 'Fetch titles for URLs', 'Загружать заголовки ссылок' },
   ['URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける'] = { 'When you paste a URL, visit the page and add its title and thumbnail', 'При вставке ссылки открыть страницу и добавить заголовок и миниатюру' },

@@ -107,6 +107,35 @@ func s:Run()
   call s:Key("\<Esc>", ":qa\r")
   call s:Wait({-> term_getstatus(s:buf) =~# 'finished'}, '終わらない')
   if s:File(s:day) !=# was | throw '開いただけで変わった' | endif
+  " 見えている範囲が、そのまま1つのブロックになる
+  let long = ['# ジャーナル', ''] + map(range(1, 100), 'v:val % 9 == 0 ? "" : "row " . v:val . " end"')
+  call writefile(long, f)
+  call s:Start()
+  call s:See('row 100 end')
+  call s:Key("\<Esc>", 'gm', "\<Esc>")
+  call s:See('Block \d  1/1')
+  call s:Key("\<S-Tab>", "\<S-Tab>")
+  let seen = filter(split(s:Screen(), "\n"), 'v:val =~# "row \\d"')
+  let first = matchstr(seen[0], 'row \d\+ end')
+  call s:Key('o', 'KOKO', "\<Esc>", 'gm')
+  call s:Gone('Block \d')
+  call s:Has(s:day, '(#\d\+) KOKO')
+  let id = matchstr(s:File(s:day), '(#\zs\d\+\ze) KOKO')
+  if s:File(s:day) !~# '<a id="' . id . '"></a>\n' . first | throw '始まりが違う: ' . first . "\n" . s:File(s:day) | endif
+  if s:File(s:day) =~# '<a id="' . (id + 1) . '"></a>' | throw '使わない目印が残った' | endif
+  call s:Key('gg', "/KOKO\r", "\<CR>")
+  call s:Wait({-> join(split(s:Screen(), "\n")[0:1]) =~# first}, '見えていた所に飛ばない: ' . first)
+  " 左を動かして書くと、そこから
+  call s:Key('gm', "\<Esc>")
+  for _ in range(9) | call s:Key("\<Tab>") | endfor
+  call s:Key("\<C-w>h", ":68\r", 'zt', "\<C-w>l", 'o', 'SOKO', "\<Esc>", 'gm')
+  call s:Has(s:day, '(#\d\+) SOKO')
+  let id = matchstr(s:File(s:day), '(#\zs\d\+\ze) SOKO')
+  let at = matchstr(s:File(s:day), '<a id="' . id . '"></a>\nrow \zs\d\+')
+  if at < 55 || at > 70 | throw '動かした所から始まらない: ' . at . "\n" . s:File(s:day) | endif
+  if len(filter(split(s:File(s:day), "\n"), 'v:val =~# "^row"')) != 89 | throw '本文が変わった' | endif
+  call s:Key(":qa\r")
+  call s:Wait({-> term_getstatus(s:buf) =~# 'finished'}, '終わらない')
 endfunc
 try
   call s:Run()

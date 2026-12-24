@@ -392,7 +392,8 @@ def CloseScreen(keep0 = 0)
   for w in [s.left, s.right]
     const b = winbufnr(w)
     if b > 0 && NameOf(b) != ''
-      Put(b, doc.Clean(Lines(b)))
+      const clean = doc.Clean(Lines(b))
+      Put(b, s.kind == 'toc' && b == s.buf ? Untile(s, clean) : clean)
       prop_remove({types: ['alma_on', 'alma_off', 'alma_out'], bufnr: b, all: true})
       Render(b)
       Save(b)
@@ -504,6 +505,84 @@ def ShowChunk(id: number, target = 0, row = 0)
     endif
   endfor
   Tell()
+enddef
+# 日の gm では、画面に入る分ずつが1つのブロックになる。もう付いている目印は動かさず、最後の目印より後ろを、
+# 今の窓の高さで分ける。ここで付けた目印（S.fresh）は、使わなければ閉じる時に消す
+def Tile()
+  while true
+    const lines = Lines(S.buf)
+    const d = doc.Parse(lines)
+    if empty(d.marks)
+      return
+    endif
+    const [first, last; _] = doc.Chunk(d, d.marks[-1].id)
+    var at = 0
+    for p in Pages(first, last)
+      if p[0] > first && p[1] == 0
+        at = doc.Place(lines, p[0], first)
+        break
+      endif
+    endfor
+    if at <= first || at > last
+      return
+    endif
+    const [new, id] = doc.AddMark(lines, at)
+    S.fresh[id] = true
+    Put(S.buf, new)
+  endwhile
+enddef
+# 使わなかった目印を消した並び。ほかのファイルから指されていれば残す
+def Untile(s: dict<any>, lines0: list<string>): list<string>
+  const name = NameOf(s.buf)
+  var keep = doc.Used(lines0, name)
+  if empty(filter(keys(s.fresh), (_, id) => str2nr(id) > keep))
+    return lines0
+  endif
+  for f in readdir(dir, (n) => n =~ '\.md$' && n !=# name .. '.md')
+    keep = max([keep, doc.Used(readfile(dir .. '/' .. f), name, false)])
+  endfor
+  var lines = lines0
+  for id in keys(s.fresh)
+    if str2nr(id) > keep
+      lines = doc.DropMark(lines, str2nr(id))
+    endif
+  endfor
+  return lines
+enddef
+# 左を動かして見ていたら、今見えている所から始まるブロックにする。もう使っているブロックは変えない
+def Settle()
+  var lines = Lines(S.buf)
+  var d = doc.Parse(lines)
+  const top = line('w0', S.left)
+  if doc.IsMark(lines[top - 1])
+    return
+  endif
+  const n = len(filter(copy(d.marks), (_, m) => m.lnum < top)) - 1
+  if n < 0
+    return
+  endif
+  const used = doc.Used(lines, NameOf(S.buf))
+  const Free = (m: dict<any>): bool => has_key(S.fresh, m.id) && m.id > used
+  var after = d.marks[n + 1 :]
+  var at = doc.Place(lines, top, d.marks[n].lnum + 1)
+  if !empty(filter(copy(after), (_, m) => !Free(m))) || at <= d.marks[n].lnum + 1
+    return
+  endif
+  for m in after
+    lines = doc.DropMark(lines, m.id)
+    remove(S.fresh, m.id)
+  endfor
+  if n > 0 && Free(d.marks[n])
+    lines = doc.DropMark(lines, d.marks[n].id)
+    remove(S.fresh, d.marks[n].id)
+    at -= 1
+  endif
+  const [new, id] = doc.AddMark(lines, at)
+  S.fresh[id] = true
+  Put(S.buf, new)
+  Tile()
+  Repaint(S.buf)
+  ShowChunk(id, 1)
 enddef
 # 目次に id の行を用意して、そこで書き始める
 def WriteItem(id: number, ind = '', target = 0)
@@ -625,10 +704,7 @@ export def Step(d0: number)
     StepSection(d0)
     return
   endif
-  const marked = doc.EnsureMarks(Lines(S.buf), conf.conf.lines)
-  if !empty(marked)
-    Put(S.buf, marked)
-  endif
+  Tile()
   const d = doc.Parse(Lines(S.buf))
   const c = doc.Chunk(d, S.id)
   if !empty(c)
@@ -662,12 +738,13 @@ export def Step(d0: number)
 enddef
 # 目次で Enter: 同じ区切り、同じ段の行をもう一つ
 export def Enter()
-  const [row, col] = Cur()
   const line = getline('.')
   const it = doc.Item(line)
   if !empty(it) && !doc.Text(strpart(line, it[1]))
     return
   endif
+  Settle()
+  const [row, col] = Cur()
   if !empty(it) && it[0] != S.id && col == len(line)
     WriteItem(S.id, it[2]) # 左を先へ進めていたら、その区切りの行
     return
@@ -725,6 +802,7 @@ export def BackMark()
 enddef
 # o / O（目次の中）
 export def Open(above: bool)
+  Settle()
   const row = line('.')
   const it = doc.Item(getline('.'))
   if empty(it) || it[0] != S.id
@@ -760,7 +838,8 @@ export def Write(quiet = false)
     WriteSection(quiet)
     return
   endif
-  const marked = doc.EnsureMarks(Lines(), conf.conf.lines)
+  const bare = empty(doc.Parse(Lines()).marks)
+  const marked = doc.EnsureMarks(Lines(), 1 << 30)
   if empty(marked)
     Say(T('ジャーナルにまだ何も書いてありません'))
     return
@@ -773,11 +852,16 @@ export def Write(quiet = false)
   const right = win_getid()
   Plain(left)
   Plain(right)
-  S = {kind: 'toc', left: left, right: right, buf: buf, from: {name: name, section: ''}, id: 0, page: 1, total: 1, edge: 0, child: '', back: 0, folded: hlget('Folded')}
+  S = {kind: 'toc', left: left, right: right, buf: buf, from: {name: name, section: ''}, id: 0, page: 1, total: 1, edge: 0, child: '', back: 0, fresh: {}, folded: hlget('Folded')}
+  if bare
+    S.fresh[doc.Parse(Lines()).marks[0].id] = true
+  endif
   hlset([{name: 'Folded', cleared: true, force: true}])
   SetWidth()
   setlocal foldmethod=manual foldenable foldminlines=0 foldtext='' fillchars=vert:│,fold:\ ,eob:\  concealcursor=nvic
   win_execute(left, 'setlocal fillchars=vert:│,eob:\ ' .. (exists('+smoothscroll') ? ' smoothscroll' : ''))
+  Repaint(buf)
+  Tile()
   busy = false
   # 直前に書いた文のあるブロックから。時刻の無い日は、最後のブロック
   const wrote = doc.Latest(Track(buf)) ?? line('$')
@@ -1463,12 +1547,12 @@ def MarkBlock(name: string, id: number)
   endif
   const buf = bufnr('^' .. escape(p, '.*[]^$~\') .. '$')
   if buf > 0 && has_key(st, buf) && bufloaded(buf)
-    Put(buf, doc.EnsureMarks(Lines(buf), conf.conf.lines))
+    Put(buf, doc.EnsureMarks(Lines(buf), conf.conf.lines, id))
     After(buf)
     Save(buf)
   else
     const e = doc.Entries(raw)
-    doc.Write(p, doc.Join(doc.Update(e, doc.EnsureMarks(doc.Texts(e), conf.conf.lines), doc.Now(), {})))
+    doc.Write(p, doc.Join(doc.Update(e, doc.EnsureMarks(doc.Texts(e), conf.conf.lines, id), doc.Now(), {})))
   endif
 enddef
 # gb: 区切りごとに探して、カーソルの下にリンクを入れる
@@ -1985,7 +2069,8 @@ export def Quit()
   if Valid()
     for w in [S.left, S.right]
       const b = winbufnr(w)
-      Put(b, doc.Clean(Lines(b)))
+      const clean = doc.Clean(Lines(b))
+      Put(b, S.kind == 'toc' && b == S.buf ? Untile(S, clean) : clean)
     endfor
   endif
   SaveAll()

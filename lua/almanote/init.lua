@@ -372,6 +372,7 @@ after_sync = function(buf)
   if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end
 end
 
+local untile
 --- 2画面を終える。keep の窓だけを残す
 local function close_screen(keep)
   if not S then return end
@@ -382,6 +383,7 @@ local function close_screen(keep)
       local b = api.nvim_win_get_buf(w)
       if name_of(b) then
         doc.clean(b)
+        if s.kind == 'toc' and b == s.buf and w == s.left then untile(s) end
         api.nvim_buf_clear_namespace(b, ns_dim, 0, -1)
         api.nvim_buf_clear_namespace(b, ns_label, 0, -1)
         render(b)
@@ -442,6 +444,37 @@ local function toc_pages(first, last)
   end)
 end
 
+--- 日の gm では、画面に入る分ずつが1つのブロックになる。もう付いている目印は動かさず、最後の目印より後ろを、
+--- 今の窓の高さで分ける。ここで付けた目印（S.fresh）は、使わなければ閉じる時に消す
+local function tile()
+  for _ = 1, 2000 do
+    local d = doc.parse(S.buf)
+    local m = d.marks[#d.marks]
+    if not m then return end
+    local first, last = doc.chunk(d, m.id)
+    local at
+    for _, p in ipairs(toc_pages(first, last)) do
+      if p.row > first and p.offset == 0 then at = doc.place(d.lines, p.row, first) break end
+    end
+    if not at or at <= first or at > last then return end
+    S.fresh[doc.add_mark(S.buf, at)] = true
+    render(S.buf)
+  end
+end
+
+--- 使わなかった目印を消す。ほかのファイルから指されていれば残す
+function untile(s)
+  if not next(s.fresh) then return end
+  local name, lines = name_of(s.buf), api.nvim_buf_get_lines(s.buf, 0, -1, false)
+  local keep = doc.used(lines, name)
+  local rest = vim.tbl_filter(function(id) return id > keep end, vim.tbl_keys(s.fresh))
+  if #rest == 0 then return end
+  for f in vim.fs.dir(M.dir) do
+    if f:match('%.md$') and f ~= name .. '.md' then keep = math.max(keep, doc.used(vim.tbl_map(function(l) return doc.item(l) and l:gsub('%(#%d+%)', '', 1) or l end, fn.readfile(M.dir .. '/' .. f)), name)) end
+  end
+  for _, id in ipairs(rest) do if id > keep then doc.drop_mark(s.buf, id) end end
+end
+
 --- 左に id の区切りの指定ページを出す。右のカーソル・目次のリンクはそのまま。
 --- row は、左で本文を読んでいる行。その時は左の画面を動かさず、今いるページだけを合わせる
 local function show_chunk(id, target, row)
@@ -487,6 +520,33 @@ local function write_item(id, ind, target)
   show_chunk(id, target)
   vim.cmd('startinsert!')
   api.nvim_win_set_cursor(S.right, { lnum, #api.nvim_buf_get_lines(S.buf, lnum - 1, lnum, false)[1] })
+end
+
+--- 左を動かして見ていたら、今見えている所から始まるブロックにする。もう使っているブロックは変えない
+local function settle()
+  local d = doc.parse(S.buf)
+  local top = api.nvim_win_call(S.left, function() return fn.line('w0') end)
+  if doc.is_mark(d.lines[top] or '') then return end
+  local n
+  for i, m in ipairs(d.marks) do if m.lnum < top then n = i end end
+  if not n then return end
+  local used = doc.used(d.lines, name_of(S.buf))
+  local function free(m) return S.fresh[m.id] and m.id > used end
+  for i = n + 1, #d.marks do if not free(d.marks[i]) then return end end
+  local at = doc.place(d.lines, top, d.marks[n].lnum + 1)
+  if not at or at <= d.marks[n].lnum + 1 then return end
+  for i = #d.marks, n + 1, -1 do doc.drop_mark(S.buf, d.marks[i].id) S.fresh[d.marks[i].id] = nil end
+  if n > 1 and free(d.marks[n]) then
+    doc.drop_mark(S.buf, d.marks[n].id)
+    S.fresh[d.marks[n].id] = nil
+    at = at - 1
+  end
+  local id = doc.add_mark(S.buf, at)
+  S.fresh[id] = true
+  render(S.buf)
+  tile()
+  fold_journal()
+  show_chunk(id, 1)
 end
 
 --- 左の画面の下に隠れている、last 行までの高さ
@@ -622,7 +682,7 @@ function M._step(dir)
   S.edge = nil
   tell_soon()
   if S.kind == 'up' then return M._step_section(dir) end
-  doc.ensure_marks(S.buf, M.config.lines)
+  tile()
   local d = doc.parse(S.buf)
   local first, last, i = doc.chunk(d, S.id)
   if first then
@@ -651,6 +711,8 @@ function M._enter()
   local line = api.nvim_get_current_line()
   local id, len, ind = doc.item(line)
   if id and not line:sub(len + 1):match('%S') then return end
+  settle()
+  row = api.nvim_win_get_cursor(0)[1]
   if id and id ~= S.id and col == #line then return write_item(S.id, ind) end -- 左を先へ進めていたら、その区切りの行
   local new = doc.prefix(id or S.id, ind)
   api.nvim_buf_set_lines(0, row - 1, row, false, { line:sub(1, col), new .. line:sub(col + 1) })
@@ -947,6 +1009,7 @@ end
 
 --- o / O（目次の中）
 function M._open(above)
+  settle()
   local row = api.nvim_win_get_cursor(0)[1]
   local id, _, ind = doc.item(api.nvim_get_current_line())
   if id ~= S.id then return write_item(S.id) end -- 左を先へ進めていたら、その区切りの行を足す
@@ -972,7 +1035,8 @@ function M.write(quiet)
   local name = name_of(buf)
   if not name then return say(T('almanote のファイルで使います')) end
   if dates.kind(name) ~= 'day' then return M._write_section(buf, quiet) end
-  if not doc.ensure_marks(buf, M.config.lines) then return say(T('ジャーナルにまだ何も書いてありません')) end
+  local bare = #doc.parse(buf).marks == 0
+  if not doc.ensure_marks(buf, math.huge) then return say(T('ジャーナルにまだ何も書いてありません')) end
   doc.ensure_toc(buf)
   busy = true
   vim.cmd('silent! only')
@@ -981,7 +1045,8 @@ function M.write(quiet)
   local right = api.nvim_get_current_win()
   plain(left)
   plain(right)
-  S = { kind = 'toc', left = left, right = right, buf = buf, from = { name = name } }
+  S = { kind = 'toc', left = left, right = right, buf = buf, from = { name = name }, fresh = {} }
+  if bare then S.fresh[doc.parse(buf).marks[1].id] = true end
   set_width()
   local o = vim.wo[right][0]
   o.foldmethod, o.foldenable, o.foldtext = 'manual', true, '""'
@@ -990,6 +1055,7 @@ function M.write(quiet)
   vim.wo[left][0].scrolloff, o.scrolloff = 0, 0
   vim.wo[left][0].smoothscroll = true
   render(buf)
+  tile()
   fold_journal()
   busy = false
   -- 直前に書いた文のあるブロックから。時刻の無い日は、最後のブロック
@@ -1348,12 +1414,12 @@ local function mark_block(name, id)
   local buf = fn.bufadd(path(name))
   fn.bufload(buf)
   if not base[buf] then load(buf) end
-  doc.ensure_marks(buf, M.config.lines)
+  doc.ensure_marks(buf, M.config.lines, id)
   after_sync(buf)
   save(buf)
 end
 
---- gb: 区切り（30行）ごとに探して、カーソルの下にリンクを入れる
+--- gb: 区切りごとに探して、カーソルの下にリンクを入れる
 function M.link_block()
   local buf = api.nvim_get_current_buf()
   if not name_of(buf) then return say(T('almanote のファイルで使います')) end
@@ -1859,7 +1925,13 @@ function M.setup(opts)
   au('VimResized', set_width)
   au('FocusLost', save_all)
   au('FocusGained', function() vim.cmd('silent! checktime') end)
-  au('ExitPre', function() if valid() then for _, w in ipairs({ S.left, S.right }) do doc.clean(api.nvim_win_get_buf(w)) end end save_all() end)
+  au('ExitPre', function()
+    if valid() then
+      for _, w in ipairs({ S.left, S.right }) do doc.clean(api.nvim_win_get_buf(w)) end
+      if S.kind == 'toc' then untile(S) S.fresh = {} end
+    end
+    save_all()
+  end)
   au('WinClosed', function(a)
     if busy or not S then return end
     local w = tonumber(a.match)
