@@ -18,7 +18,7 @@ local ns_dim = api.nvim_create_namespace('almanote.dim')
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -645,6 +645,25 @@ function M._rule()
   if d.lines[first] == '---' then return end -- もう区切ってある
   api.nvim_buf_set_lines(0, first, row, false, { '', '---', '', '' })
   api.nvim_win_set_cursor(0, { first + 4, 0 })
+end
+
+--- [ と ]: 区切り（---）の間を移動する。[ は今の話の頭へ、もう頭にいれば前の話の頭へ。] は次の話の頭へ
+function M._topic(dir)
+  if in_toc() then return end
+  local row, to = api.nvim_win_get_cursor(0)[1], nil
+  local all = doc.topics(api.nvim_buf_get_lines(0, 0, -1, false))
+  for _ = 1, vim.v.count1 do
+    local at
+    for _, l in ipairs(all) do
+      if dir > 0 and l > row then at = l break end
+      if dir < 0 and l < row then at = l end
+    end
+    if not at then break end
+    row, to = at, at
+  end
+  if not to then return end
+  vim.cmd("normal! m'")
+  api.nvim_win_set_cursor(0, { to, 0 })
 end
 
 --- Ctrl+J: その日のジャーナルの一番下で書く（週・月・年・indexにいれば今日の）。もう一番下で書いていれば、区切り（---）を入れる
@@ -1587,6 +1606,9 @@ local function attach(buf)
   expr('n', '>>', function() return bullet() and act('_indent', '1') end)
   expr('n', '<lt><lt>', function() return bullet() and act('_indent', '-1') end)
   if day then
+    -- nowait: [ で始まる Vim の2文字のキー（[[ など）を待たずに、すぐ動く
+    map({ 'n', 'x' }, M.config.keys.topic_prev, function() M._topic(-1) end, { nowait = true, desc = 'almanote: 前の区切りへ' })
+    map({ 'n', 'x' }, M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
     map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'almanote: 区切り' })
     expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
     expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)

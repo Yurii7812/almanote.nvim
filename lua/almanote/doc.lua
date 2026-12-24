@@ -79,6 +79,17 @@ function M.parse(buf)
   return d
 end
 
+--- ジャーナルの、区切り（---）で分けた話ごとの、最初の文の行
+function M.topics(lines)
+  local out, on, new = {}, false, true
+  for i, l in ipairs(lines) do
+    if l == M.JOURNAL then on = true
+    elseif on and l:match('^%s*%-%-%-+%s*$') then new = true
+    elseif on and new and l:match('%S') and not M.is_mark(l) then out[#out + 1], new = i, false end
+  end
+  return out
+end
+
 --- 目印の区切り n 番目の、最初と最後の行（最後の空行は除く）
 function M.chunk(d, id)
   for i, m in ipairs(d.marks) do

@@ -67,6 +67,7 @@ Windows 版は、実機でまだ十分に試していません。
 | `Enter` | リンクを開く（下へ） |
 | `Backspace` | 元の場所に戻る。続けて押せば、来た道をさかのぼる |
 | `Tab` / `Shift+Tab` | 次／前のリンクへ |
+| `[` / `]` | 前／次の区切り（`---`）へ。`[` は今の話の頭へ、頭で押すと前の話の頭へ。`3]` のように数も付けられる |
 | `gs` | 全部のファイルから検索（新しい順）。`Enter` でその行へ飛ぶ |
 | `gM` | いつものアプリで開く。カーソルの行に画像・PDF・リンクがあればそれを、無ければ今開いている md を |
 | `gH` | 設定の画面（言語・見た目・vault・AI に許すこと・書き方のマニュアル） |
@@ -228,7 +229,7 @@ return {
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像の幅。0.5 で窓の半分
   write_at = 0.75, -- 書いている行の高さ。0.5 で画面の真ん中、1 で普通の Vim と同じ（一番下）
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', rule = '<C-l>', bottom = '<C-j>', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 }
 ```
 
