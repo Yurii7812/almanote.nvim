@@ -193,7 +193,26 @@ local COLORS = {
   },
 }
 
+-- 色が「vim」の時：Vim の標準の色の、どの組を使うか
+local VIM = {
+  H1 = 'Title', H2 = 'Statement', H3 = 'Type', Rule = 'PreProc', B1 = 'Constant', B2 = 'Statement', B3 = 'Type', B4 = 'Special',
+  Link = 'Underlined', Quote = 'Comment', Code = 'Special', Hit = 'WarningMsg', Label = 'Directory', Prompt = 'Question', Info = 'Comment',
+  Pointer = 'WarningMsg', Border = 'Comment', Pick = 'Visual',
+}
+local rgb
 local function set_colors()
+  if rgb == nil then rgb = vim.o.termguicolors end
+  local plain_vim = M.config.colors == 'vim'
+  vim.o.termguicolors = rgb and not plain_vim -- vim では、端末の色をそのまま使う
+  vim.cmd.colorscheme(plain_vim and 'vim' or 'default')
+  if plain_vim then -- 背景と文字は、端末のまま
+    for name, to in pairs(VIM) do api.nvim_set_hl(0, 'Almanote' .. name, { link = to }) end
+    local dark = vim.o.background ~= 'light'
+    api.nvim_set_hl(0, 'AlmanoteDim', { fg = dark and '#767676' or '#9e9e9e', ctermfg = dark and 243 or 247 })
+    api.nvim_set_hl(0, 'AlmanoteBold', { bold = true, cterm = { bold = true } })
+    api.nvim_set_hl(0, 'NormalFloat', { link = 'Normal' }) -- 探す画面・設定の背景も同じに（標準は桃色）
+    return
+  end
   for name, c in pairs(COLORS[vim.o.background] or COLORS.dark) do
     local hl = { fg = c[1], ctermfg = c[2] }
     if c[3] then hl[c[3]], hl.cterm = true, { [c[3]] = true } end
@@ -1506,6 +1525,7 @@ M.bar = bar
 --- 設定を、今の画面に効かせる
 local function apply(key)
   if key == 'lang' then lang.set(M.config.lang) bar() tell()
+  elseif key == 'colors' then set_colors() bar()
   elseif key == 'web' then M.web()
   elseif key == 'left' then set_width()
   elseif key == 'image_width' then media.width = M.config.image_width

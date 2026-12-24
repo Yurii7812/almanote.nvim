@@ -222,6 +222,7 @@ listen_on unix:/tmp/kitty
 return {
   lang = 'ja', -- ja・en・ru
   font = 0, -- 文字の大きさ。0 で端末のまま
+  colors = 'vim', -- 色。vim（普通の Vim と同じ。背景と文字は端末のまま）か almanote
   lines = 30,
   show_time = false, -- true で、初めから時刻を出す
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ

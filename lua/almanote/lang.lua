@@ -126,6 +126,7 @@ M.TEXT = {
   ['画面の上からどのくらいの所で書くか。100% で一番下'] = { 'How far down the screen you write. 100% is the very bottom', 'Насколько низко на экране вы пишете. 100% — самый низ' },
   ['書いた時刻'] = { 'Show time written', 'Время записи' }, ['行の先頭に時刻を出す。gt でも切り替わります'] = { 'Show the time at the start of each line. gt also toggles it', 'Показывать время в начале строки. Также переключается через gt' },
   ['画像の幅'] = { 'Image width', 'Ширина изображений' }, ['窓の幅のどのくらいで画像を出すか'] = { 'Image width relative to the window', 'Ширина изображения относительно окна' },
+  ['色'] = { 'Colors', 'Цвета' }, ['vim は普通の Vim と同じ色で、背景と文字は端末のまま。almanote は専用の色'] = { 'vim: the usual Vim colors, with your terminal\'s own background and text. almanote: its own colors', 'vim — обычные цвета Vim, фон и текст как в терминале. almanote — собственные цвета' },
   ['サムネイルの高さ'] = { 'Thumbnail height', 'Высота миниатюр' }, ['ページの URL を貼った時のサムネイルの行数'] = { 'Rows used by the thumbnail of a pasted page URL', 'Сколько строк занимает миниатюра вставленной страницы' },
   ['書く'] = { 'Writing', 'Письмо' }, ['1ブロックの行数'] = { 'Lines per block', 'Строк в блоке' },
   ['これから付く区切りだけが変わります。もう付いた区切りは動きません'] = { 'Only affects new blocks. Existing ones stay where they are', 'Действует только на новые блоки. Существующие не сдвигаются' },
