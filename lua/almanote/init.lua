@@ -471,6 +471,7 @@ local function tell()
       end
       new = table.concat(out, '  ')
     end
+    if S.edge then new = new .. (new ~= '' and '  ' or '') .. T(S.edge > 0 and 'ここが最後です' or 'ここが最初です') end
   end
   if new == M._hint then return end
   M._hint = new
@@ -525,8 +526,12 @@ local function neighbor(name, dir)
   for i, n in ipairs(all) do if n == name then return all[i + dir] end end
 end
 
---- Tab は今のファイルの中だけ。端では止まる（隣のファイルへは gh / gl）
-local function stop(dir) say(dir > 0 and T('ここが最後です') or T('ここが最初です')) end
+--- Tab は今のファイルの中だけ。端では止まる（隣のファイルへは gh / gl）。
+--- 書いている間は通知が「-- INSERT --」に消されるので、一番下の行に出す
+local function stop(dir)
+  S.edge = dir
+  tell_soon()
+end
 
 --- ノーマルモードで、左を id の区切りにする。目次にその行があれば、そこへ。
 --- 無くて、空の行を持ってきていれば（ind はその字下げ）、それを id の行にする
@@ -546,6 +551,8 @@ end
 
 --- Tab / Shift+Tab: 左を次（前）へ
 function M._step(dir)
+  S.edge = nil
+  tell_soon()
   if S.kind == 'up' then return M._step_section(dir) end
   doc.ensure_marks(S.buf, M.config.lines)
   local d = doc.parse(S.buf)
@@ -1126,7 +1133,7 @@ function M.sibling(dir)
     open(to)
     api.nvim_win_set_cursor(0, { 1, 0 })
   else
-    stop(dir)
+    say(dir > 0 and T('ここが最後です') or T('ここが最初です'))
   end
   if writing then M.write(true) end
 end

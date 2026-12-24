@@ -46,13 +46,10 @@ M._step(-1)
 hint(1, 2, 2)
 eq(view().topline, second.topline)
 -- 端では止まり、隣のファイルへは移らない
-local said
-vim.notify = function(m) said = m end
 local function here() return fn.fnamemodify(api.nvim_buf_get_name(0), ':t:r') end
 local function stops(dir, name, msg)
-  said = nil
-  for _ = 1, 12 do M._step(dir) if said then break end end
-  assert(said and said:find(msg, 1, true), vim.inspect(said))
+  for _ = 1, 12 do M._step(dir) end
+  assert(vim.wait(1000, function() return M.hint():find(msg, 1, true) ~= nil end), M.hint())
   eq(here(), name)
 end
 for _, d in ipairs({ '2026-12-22', '2026-12-24', '2026-12-16' }) do
