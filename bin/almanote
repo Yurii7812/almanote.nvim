@@ -38,4 +38,14 @@ if [ "${1:-}" = "mcp" ]; then
   while kill -0 "$pid" 2>/dev/null; do wait "$pid"; done
   exit 0
 fi
+# 開いた日の日付を出してから開く。書いている間は隠れていて、閉じると見える
+case "${1:-}" in
+  -*) ;; # nvim への指定（--headless など）が付いている時は出さない
+  *)
+    if [ -t 0 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+      size=$(stty size 2>/dev/null) || size=
+      awk -v today="$(date +%Y-%m-%d)" -v rows="${size% *}" -v cols="${size#* }" -f "$base/app/bin/date.awk" 2>/dev/null || :
+    fi
+    ;;
+esac
 exec "$nvim" -u "$base/app/init.lua" "$@"

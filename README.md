@@ -1,3 +1,5 @@
+<img src="assets/almanote-icon.svg" width="128" alt="">
+
 # almanote
 
 **暦ノート術**のためのノート。almanac（暦）+ note で almanote。何も考えずに書いて、あとから目次、週、月へと縮めていくジャーナル。Neovim で動きます。全部オフラインで、中身はただの md ファイルです。
@@ -11,6 +13,8 @@ curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote/main/install.sh 
 専用の Neovim ごと入ります。普段の Neovim と設定には混ざりません。管理者権限も要りません。
 
 更新は `almanote --update`、起動は `almanote` です。
+
+閉じると、開いた日の日付が端末に残ります。
 
 ### 初めて起動した時
 
