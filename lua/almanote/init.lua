@@ -210,6 +210,8 @@ local function set_colors()
     local dark = vim.o.background ~= 'light'
     api.nvim_set_hl(0, 'AlmanoteDim', { fg = dark and '#767676' or '#9e9e9e', ctermfg = dark and 243 or 247 })
     api.nvim_set_hl(0, 'AlmanoteBold', { bold = true, cterm = { bold = true } })
+    -- 下のバー。標準は反転した白い帯で目立ちすぎるので、背景なしの薄い文字に
+    for _, n in ipairs({ 'StatusLine', 'StatusLineNC' }) do api.nvim_set_hl(0, n, { fg = dark and '#8a8a8a' or '#767676', ctermfg = dark and 245 or 243 }) end
     api.nvim_set_hl(0, 'NormalFloat', { link = 'Normal' }) -- 探す画面・設定の背景も同じに（標準は桃色）
     return
   end
