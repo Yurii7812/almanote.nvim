@@ -473,7 +473,7 @@ enddef
 # ---- 差分。[前の始まり, 前の行数, 後の始まり, 後の行数]。行数が 0 の時の始まりは、そのすぐ前の行
 def Hunks(a: list<string>, b: list<string>): list<list<number>>
   if exists('*diff')
-    return mapnew(diff(a, b, {output: 'indices'}), (_, h) => [h.from_idx + (h.from_count > 0 ? 1 : 0), h.from_count, h.to_idx + (h.to_count > 0 ? 1 : 0), h.to_count])
+    return mapnew(call('diff', [a, b, {output: 'indices'}]), (_, h) => [h.from_idx + (h.from_count > 0 ? 1 : 0), h.from_count, h.to_idx + (h.to_count > 0 ? 1 : 0), h.to_count])
   endif
   return PlainHunks(a, b)
 enddef
