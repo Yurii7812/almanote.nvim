@@ -45,6 +45,37 @@ hint(2, 1, 1)
 M._step(-1)
 hint(1, 2, 2)
 eq(view().topline, second.topline)
+-- 端では止まり、隣のファイルへは移らない
+local said
+vim.notify = function(m) said = m end
+local function here() return fn.fnamemodify(api.nvim_buf_get_name(0), ':t:r') end
+local function stops(dir, name, msg)
+  said = nil
+  for _ = 1, 12 do M._step(dir) if said then break end end
+  assert(said and said:find(msg, 1, true), vim.inspect(said))
+  eq(here(), name)
+end
+for _, d in ipairs({ '2026-12-22', '2026-12-24', '2026-12-16' }) do
+  fn.writefile({ doc.TOC, '', doc.JOURNAL, '', 'text ' .. d }, dir .. '/' .. d .. '.md')
+end
+stops(1, date, 'last one')
+stops(-1, date, 'first one')
+M.finish()
+for _, name in ipairs({ '2026-12-w4', '2026-12-w3', '2026-12', '2026', 'index' }) do
+  M._open_name(name)
+  M.write()
+  stops(1, name, 'last one')
+  stops(-1, name, 'first one')
+  M.finish()
+end
+-- 週の中では、次の日付へ進む
+M._open_name('2026-12-w4')
+M.write(true)
+api.nvim_win_set_cursor(0, { 1, 0 })
+fn.search('2026-12-22.md', 'w')
+local at = fn.line('.')
+for _ = 1, 6 do if fn.line('.') == at then M._step(1) end end
+assert(fn.line('.') > at)
 M.finish()
 fn.delete(dir, 'rf')
 print('GM page navigation passed')

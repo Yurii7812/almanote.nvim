@@ -525,23 +525,8 @@ local function neighbor(name, dir)
   for i, n in ipairs(all) do if n == name then return all[i + dir] end end
 end
 
---- 端まで来たら、書く画面のまま隣のファイルへ
-local function next_file(dir)
-  local to = neighbor(name_of(S.buf), dir)
-  if not to then return say(dir > 0 and T('ここが最後です') or T('ここが最初です')) end
-  local insert, from = fn.mode() == 'i', S.from
-  close_screen()
-  M._open_name(to)
-  if dates.kind(to) ~= 'day' then vim.cmd('normal! ' .. (dir > 0 and 'gg' or 'G')) end
-  M.write(true, dir)
-  if not valid() then return end
-  S.from = from -- 終える時は、書き始めた所へ戻る
-  if S.kind == 'up' then
-    if insert then M._write_here() end
-  elseif insert then
-    write_item(S.id)
-  end
-end
+--- Tab は今のファイルの中だけ。端では止まる（隣のファイルへは gh / gl）
+local function stop(dir) say(dir > 0 and T('ここが最後です') or T('ここが最初です')) end
 
 --- ノーマルモードで、左を id の区切りにする。目次にその行があれば、そこへ。
 --- 無くて、空の行を持ってきていれば（ind はその字下げ）、それを id の行にする
@@ -571,7 +556,7 @@ function M._step(dir)
     if target >= 1 and target <= total then return show_chunk(S.id, target) end
   end
   local to = d.marks[(i or 0) + dir]
-  if not to then return next_file(dir) end
+  if not to then return stop(dir) end
   -- まだ何も書いていない「-」は、どの区切りのものでもない。字下げごと、次の区切りへ持っていく
   local row = api.nvim_win_get_cursor(S.right)[1]
   local id, len, ind = doc.item(d.lines[row])
@@ -851,7 +836,7 @@ function M._change()
 end
 
 --- 書く画面: 右に今いる所、左にその一つ下を出す。もう一度で閉じる
-function M.write(quiet, dir)
+function M.write(quiet)
   if valid() then return M.finish() end
   S = nil
   local buf = api.nvim_get_current_buf()
@@ -880,11 +865,6 @@ function M.write(quiet, dir)
   busy = false
   -- 続きから。全部終わっていれば、読み返せるように最初の行へ
   local d = doc.parse(buf)
-  if quiet then -- 隣の日から Tab で来た時は、端から順に
-    api.nvim_win_set_cursor(right, { d.toc, 0 })
-    look(d.marks[dir > 0 and 1 or #d.marks].id, nil, dir < 0 and 'last' or 1)
-    return
-  end
   local done = 0
   for _, it in ipairs(d.items) do
     local _, _, i = doc.chunk(d, it.id)
@@ -1097,7 +1077,7 @@ function M._step_section(dir)
   local to = at and all[at + dir]
   -- 先に、左の続きを終わりまで見せる（日ならジャーナルの本文も）
   if page(dir, span()) then return end
-  if not to then return next_file(dir) end
+  if not to then return stop(dir) end
   if fn.mode() ~= 'i' then
     local _, last = doc.section(S.buf, to)
     api.nvim_win_set_cursor(S.right, { last, 0 })
@@ -1146,7 +1126,7 @@ function M.sibling(dir)
     open(to)
     api.nvim_win_set_cursor(0, { 1, 0 })
   else
-    say(dir > 0 and T('ここが最後です') or T('ここが最初です'))
+    stop(dir)
   end
   if writing then M.write(true) end
 end
