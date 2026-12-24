@@ -1,5 +1,5 @@
 # almanote のインストールと更新（Windows 10 / 11）。PowerShell に貼る:
-#   irm https://raw.githubusercontent.com/Yurii7812/almanote/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.ps1 | iex
 # ・%LOCALAPPDATA%\almanote-data に、動作を確かめた版の Neovim と本体を置く（管理者権限は不要。普段の Neovim には混ざらない）
 # ・almanote コマンドと、スタートメニューの almanote を作る
 # もう一度動かすと更新する。書いたもの（vault）には触らない。
@@ -39,9 +39,9 @@
     if ($env:ALMANOTE_SRC) { $src = $env:ALMANOTE_SRC }
     else {
       $zip = Join-Path $tmp 'app.zip'
-      Invoke-WebRequest -UseBasicParsing 'https://codeload.github.com/Yurii7812/almanote/zip/refs/heads/main' -OutFile $zip
+      Invoke-WebRequest -UseBasicParsing 'https://codeload.github.com/Yurii7812/almanote.nvim/zip/refs/heads/main' -OutFile $zip
       Expand-Archive $zip (Join-Path $tmp 'src')
-      $src = Join-Path $tmp 'src/almanote-main'
+      $src = (Get-ChildItem -Directory (Join-Path $tmp 'src') | Select-Object -First 1).FullName # 名前はリポジトリの名前で変わる
     }
     $new = Join-Path $tmp 'app'
     New-Item -ItemType Directory $new | Out-Null

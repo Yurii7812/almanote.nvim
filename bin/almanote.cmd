@@ -1,6 +1,6 @@
 @echo off
 setlocal
-if /i "%~1"=="--update" powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Yurii7812/almanote/main/install.ps1 | iex" & exit /b
+if /i "%~1"=="--update" powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.ps1 | iex" & exit /b
 set "base=%LOCALAPPDATA%\almanote-data"
 set "nvim=%base%\nvim\v0.12.7\bin\nvim.exe"
 if defined ALMANOTE_NVIM set "nvim=%ALMANOTE_NVIM%"

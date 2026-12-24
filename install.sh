@@ -1,6 +1,6 @@
 #!/bin/sh
 # almanote のインストールと更新（Linux / macOS）。
-#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.sh | sh
 # ・動作を確かめた版の Neovim を ~/.local/share/almanote/nvim/ に置く（管理者権限は不要。普段の Neovim には混ざらない）
 # ・本体を ~/.local/share/almanote/app/ に、起動コマンドを ~/.local/bin/almanote に置く（前の名前の koyomi・almalog を使っていれば、それでも起動する）
 # もう一度動かすと更新する。書いたもの（vault）には触らない。
@@ -81,7 +81,7 @@ mkdir "$tmp/app"
 if [ -n "${ALMANOTE_SRC:-}" ]; then
   cp -R "$ALMANOTE_SRC/init.lua" "$ALMANOTE_SRC/lua" "$ALMANOTE_SRC/bin" "$tmp/app/"
 else
-  curl -fsSL https://codeload.github.com/Yurii7812/almanote/tar.gz/refs/heads/main -o "$tmp/app.tar.gz" || die "本体の取得に失敗しました。"
+  curl -fsSL https://codeload.github.com/Yurii7812/almanote.nvim/tar.gz/refs/heads/main -o "$tmp/app.tar.gz" || die "本体の取得に失敗しました。"
   tar -xzf "$tmp/app.tar.gz" -C "$tmp/app" --strip-components=1
 fi
 [ -f "$tmp/app/init.lua" ] && [ -f "$tmp/app/bin/almanote" ] || die "本体の取得に失敗しました。"

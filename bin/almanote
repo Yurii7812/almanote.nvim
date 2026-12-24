@@ -6,7 +6,7 @@ case "${1:-}" in
     installer=$(mktemp)
     trap 'rm -f "$installer"' EXIT
     # 最後まで取得できてから実行する
-    curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote/main/install.sh -o "$installer" || {
+    curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.sh -o "$installer" || {
       echo 'almanote: 更新を取得できませんでした。' >&2
       exit 1
     }

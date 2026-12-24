@@ -9,13 +9,13 @@
 **Linux / Mac**：ターミナルを開いて、これを貼って Enter
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.sh | sh
 ```
 
 **Windows 10 / 11**（お試し版）：スタートメニューで「PowerShell」と打って開き、これを貼って Enter
 
 ```powershell
-irm https://raw.githubusercontent.com/Yurii7812/almanote/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.ps1 | iex
 ```
 
 これだけで、必要なものが全部入ります。管理者権限は要りません。Neovim も専用のものが入るので、普段の Neovim と設定には混ざりません。
