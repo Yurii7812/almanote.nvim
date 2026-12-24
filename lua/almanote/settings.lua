@@ -37,7 +37,7 @@ M.ITEMS = {
   { act = 'connect', label = 'AI とつなぐ', help = 'Enter で、スマホやブラウザの AI（Claude など）とつなぐ。初めてなら、用意から案内します' },
   { key = 'web', label = '開いている間つないでおく', help = 'almanote を開くだけで、外の AI から使えるようにする' },
   { act = 'manual', label = '書き方のマニュアル', help = 'Enter で開いて書き換える。AI は入れる前に必ずこれを読みます' },
-  { key = 'mcp.read', label = '読む・探す', help = 'AI がノートを読んだり、言葉で探したりする' },
+  { key = 'mcp.read', label = '読む・探す', help = 'AI がノートを読んだり、言葉で探したりする。オフなら、AI は書き込むだけで、中身は読めません' },
   { key = 'mcp.add', label = '入れる', help = 'AI が話した言葉を今日のジャーナルに足す' },
   { key = 'mcp.fix', label = '直す', help = 'AI が、自分で入れた言葉を1か所ずつ直す' },
   { key = 'mcp.attach', label = '添付', help = 'AI が画像や資料を今日のジャーナルに付ける' },
@@ -71,12 +71,14 @@ local function fits(it, v)
   return type(v) == 'boolean'
 end
 
+--- 覚えた値。読めない時は、AI に「読む」を許さない（オフにしていたかもしれないので）
 local function saved()
+  local shut = { mcp = { read = false } }
   local f = io.open(file(), 'r')
-  if not f then return {} end
+  if not f then return uv.fs_stat(file()) and shut or {} end
   local ok, t = pcall(vim.json.decode, f:read('*a'))
   f:close()
-  return ok and type(t) == 'table' and t or {}
+  return ok and type(t) == 'table' and t or shut
 end
 
 --- 今の設定と、config.lua を読めなかった時の理由。キーなど gH に無いものも入る
@@ -90,9 +92,11 @@ function M.load()
   if type(conf.mcp) ~= 'table' then conf.mcp = nil end
   conf = vim.tbl_deep_extend('force', M.DEFAULT, conf)
   local s = saved()
+  if err then conf.mcp.read = false end -- config.lua でオフにしていたかもしれない
   for _, it in ipairs(M.ITEMS) do
     if it.key then
       local v = M.get(s, it.key)
+      if it.key == 'mcp.read' and v ~= nil and type(v) ~= 'boolean' then v = false end
       if fits(it, v) then put(conf, it.key, v) end
       if type(M.get(conf, it.key)) ~= type(M.get(M.DEFAULT, it.key)) then put(conf, it.key, M.get(M.DEFAULT, it.key)) end
     end

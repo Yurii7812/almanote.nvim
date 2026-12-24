@@ -135,7 +135,7 @@ M.TEXT = {
   ['場所'] = { 'Location', 'Место' }, ['Enter で、書いたものを置くフォルダを変える'] = { 'Press Enter to change the folder your notes are kept in', 'Enter — сменить папку, где хранятся заметки' },
   ['AI（MCP）'] = { 'AI (MCP)', 'ИИ (MCP)' }, ['書き方のマニュアル'] = { 'Writing manual', 'Правила записи' },
   ['Enter で開いて書き換える。AI は入れる前に必ずこれを読みます'] = { 'Press Enter to edit. The AI always reads this before adding anything', 'Enter — изменить. ИИ всегда читает это перед записью' },
-  ['読む・探す'] = { 'Read and search', 'Читать и искать' }, ['AI がノートを読んだり、言葉で探したりする'] = { 'Let the AI read and search your notes', 'ИИ может читать заметки и искать по ним' },
+  ['読む・探す'] = { 'Read and search', 'Читать и искать' }, ['AI がノートを読んだり、言葉で探したりする。オフなら、AI は書き込むだけで、中身は読めません'] = { 'Let the AI read and search your notes. When off, the AI can only write and cannot read anything', 'ИИ может читать и искать в записях. Если выключено, ИИ только записывает и ничего не может прочитать' },
   ['入れる'] = { 'Add', 'Добавлять' }, ['AI が話した言葉を今日のジャーナルに足す'] = { "Let the AI add your spoken words to today's journal", 'ИИ может добавлять сказанное вами в сегодняшний журнал' },
   ['直す'] = { 'Fix', 'Исправлять' }, ['AI が、自分で入れた言葉を1か所ずつ直す'] = { 'Let the AI fix words it added itself, one at a time', 'ИИ может исправлять добавленные им слова, по одному месту' },
   ['添付'] = { 'Attach', 'Прикреплять' }, ['AI が画像や資料を今日のジャーナルに付ける'] = { "Let the AI attach images and files to today's journal", 'ИИ может прикреплять изображения и файлы к сегодняшнему журналу' },

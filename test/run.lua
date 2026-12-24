@@ -171,6 +171,44 @@ eq((m.read_journal({ name = '../note' })), nil)
 eq((m.read_journal({ name = '2026-12-01' })), nil)
 eq(m.search_journal({ query = '本文　index' }), '2026-12-22(1) 7行目: 本文 Index')
 eq(m.list_journal({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-12-w4\n日: 2026-12-23 2026-12-22')
+-- 書き込めるが、読めない設定：どの返事にも、前に書いたものが出ない
+do
+  local bd, on = vim.fn.tempname(), true
+  local b = require('almanote.mcp').new({ dir = bd, state = bd .. '/s/a.json', today = function() return '2026-12-23' end, conf = function() return { mcp = { read = on } } end })
+  assert(b.add_journal({ topics = { '秘密の一 ひみつ', '秘密の二' } }))
+  local w = tree.read(bd .. '/2026-12-23.md')
+  w[#w + 1] = '手書きの秘密'
+  vim.fn.writefile(w, bd .. '/2026-12-23.md')
+  on = false
+  local said = {}
+  local function call(name, a)
+    local r = b.rpc({ id = 1, method = 'tools/call', params = { name = name, arguments = a or {} } }).result
+    said[#said + 1] = r.content[1].text
+    return not r.isError, r.content[1].text
+  end
+  local function hello() local i = b.rpc({ id = 1, method = 'initialize' }).result.instructions said[#said + 1] = i return i end
+  assert(not hello():find('search_journal', 1, true) and hello():find('書き方', 1, true))
+  local names = vim.tbl_map(function(t) assert(not t.description:find('[[', 1, true)) return t.name end, b.rpc({ id = 1, method = 'tools/list' }).result.tools)
+  eq(names, { 'add_journal', 'read_manual', 'attach_journal', 'fix_journal' })
+  for _, n in ipairs({ 'list_journal', 'read_journal', 'search_journal', 'list_almalog', 'read_almalog', 'search_almalog' }) do eq((call(n, { query = '秘密', name = '2026-12-23' })), false) end
+  call('read_manual')
+  local good, text = call('add_journal', { topics = { '新しい言葉' } })
+  assert(good and not text:find('---', 1, true), text)
+  eq(tree.read(bd .. '/2026-12-23.md')[#tree.read(bd .. '/2026-12-23.md')], '新しい言葉')
+  -- 有る日も無い日も、返事は同じ
+  local _, l1 = call('add_journal', { topics = { '[[2026-12-23(1)]]' } })
+  local _, l2 = call('add_journal', { topics = { '[[2020-01-01(1)]]' } })
+  eq(l1, l2)
+  local _, f1 = call('fix_journal', { old = 'ひみつ', new = 'x' }) -- 前に入れたもの
+  local _, f2 = call('fix_journal', { old = '手書き', new = 'x' })
+  local _, f3 = call('fix_journal', { old = '無い言葉', new = 'x' })
+  eq(f1, f2) eq(f2, f3)
+  assert(call('fix_journal', { old = '新しい', new = '真新しい' })) -- 今入れたものは直せる
+  eq(tree.read(bd .. '/2026-12-23.md')[#tree.read(bd .. '/2026-12-23.md')], '真新しい言葉')
+  for _, t in ipairs(said) do assert(not t:find('秘密', 1, true) and not t:find('ひみつの', 1, true), t) end
+  on = true
+  assert(call('search_journal', { query = '秘密' }))
+end
 vim.fn.writefile({ doc.JOURNAL, '', ('あ'):rep(15000), ('い'):rep(15000), 'う' }, dir .. '/2026-12-20.md')
 assert(m.read_journal({ name = '2026-12-20' }):find('from = 4', 1, true))
 assert(m.read_journal({ name = '2026-12-20', from = 4 }):find('う', 1, true))
@@ -459,6 +497,19 @@ assert(am.rpc({ id = 1, method = 'initialize' }).result.instructions:find('も�
 settings.save(settings.load(), 'mcp.read', false)
 eq((call(am, 'read_journal')), false)
 eq(vim.tbl_contains(vim.tbl_map(function(t) return t.name end, am.rpc({ id = 1, method = 'tools/list' }).result.tools), 'read_journal'), false)
+-- 設定を読めない時・形が違う時も、読めるようには戻らない
+do
+  local p = vim.fn.stdpath('config') .. '/settings.json'
+  local keep = vim.fn.readfile(p)
+  for _, x in ipairs({ '{ こわれた', '', '{"mcp":{"read":"false"}}' }) do
+    vim.fn.writefile({ x }, p)
+    eq(settings.load().mcp.read, false)
+  end
+  vim.fn.writefile({ '{ こわれた' }, p)
+  settings.save(settings.load(), 'lines', 40)
+  eq(settings.load().mcp.read, false)
+  vim.fn.writefile(keep, p)
+end
 settings.save(settings.load(), 'mcp.read', true)
 eq((call(am, 'read_journal')), true)
 -- 添付
