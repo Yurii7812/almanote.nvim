@@ -34,6 +34,7 @@ end
 
 local function shown(it, conf, dir)
   if it.act == 'vault' then return fn.fnamemodify(dir, ':~') end
+  if it.act == 'connect' then local l = require('almanote.link') return l.state.url and T('つながっています') or T('開く') end
   if it.act == 'manual' or it.act == 'tutorial' then return T('開く') end
   local v = settings.get(conf, it.key)
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
@@ -90,10 +91,10 @@ function M.open(o)
       if d ~= 0 then return end
       close()
       return M.manual(o)
-    elseif it.act == 'tutorial' then
+    elseif it.act == 'tutorial' or it.act == 'connect' then
       if d ~= 0 then return end
       close()
-      return o.tutorial()
+      return o[it.act]()
     end
     local v = settings.step(it, settings.get(o.conf, it.key), d == 0 and 1 or d)
     local ok, why = pcall(settings.save, o.conf, it.key, v)

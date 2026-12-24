@@ -1,5 +1,5 @@
 -- 外（スマホなど）の AI からパソコンの almanote に来るための入口。
--- 使うもの: ylog で設定した ngrok ＞ 動いている Tailscale ＞ almanote（か ylog）の中に入れた Tailscale
+-- 使うもの: 設定した ngrok（almanote か ylog で） ＞ 動いている Tailscale ＞ almanote（か ylog）の中に入れた Tailscale
 local uv = vim.uv
 local T = require('almanote.lang').t
 local M = {}
@@ -22,17 +22,67 @@ local function run(cmd, ms)
 end
 
 ---------------------------------------------------------------------------
--- ngrok（ドメインと authtoken の両方がある時だけ）
+-- ngrok（authtoken がある時だけ。無料でも、決まった URL が1つ自動で付く）
 ---------------------------------------------------------------------------
+local function token_file() return vim.fn.stdpath('config') .. '/ngrok-token' end
+
+function M.ngrok_exe()
+  for _, p in ipairs({ vim.fn.stdpath('data') .. '/ngrok/ngrok' .. (vim.fn.has('win32') == 1 and '.exe' or ''), share .. '/ordoch/ngrok/ngrok', 'ngrok', vim.fn.expand('~/.local/bin/ngrok') }) do
+    if exe(p) then return p end
+  end
+end
+
 local function ngrok(conf)
   local ok, y = pcall(vim.json.decode, slurp(config .. '/ordoch/settings.json') or '')
   local ym = ok and type(y) == 'table' and type(y.mcp) == 'table' and y.mcp or {}
-  local domain = conf.ngrok_domain or (ym.tunnel ~= 'funnel' and ym.domain) or ''
-  local token = vim.trim(slurp(config .. '/almanote/ngrok-token') or slurp(config .. '/ordoch/mcp-ngrok-token') or '')
-  if type(domain) ~= 'string' or domain == '' or token == '' then return end
-  for _, p in ipairs({ share .. '/ordoch/ngrok/ngrok', 'ngrok', vim.fn.expand('~/.local/bin/ngrok') }) do
-    if exe(p) then return { exe = p, domain = domain:gsub('^https://', ''):gsub('/$', ''), token = token } end
+  local mine = vim.trim(slurp(token_file()) or '')
+  local domain = conf.ngrok_domain
+  local token = mine
+  if mine == '' then -- ylog の鍵は、ylog で決めたドメインと一緒に使う
+    token = vim.trim(slurp(config .. '/ordoch/mcp-ngrok-token') or '')
+    domain = domain or (ym.tunnel ~= 'funnel' and ym.domain) or ''
+    if domain == '' then return end
   end
+  local p = M.ngrok_exe()
+  if token == '' or not p then return end
+  return { exe = p, domain = type(domain) == 'string' and domain ~= '' and domain:gsub('^https://', ''):gsub('/$', '') or nil, token = token }
+end
+
+--- 公式の配布物を almanote の中に入れる。done(true) か done(nil, 理由)
+function M.install_ngrok(done)
+  local dir = vim.fn.stdpath('data') .. '/ngrok'
+  local win, mac = vim.fn.has('win32') == 1, vim.fn.has('mac') == 1
+  local machine = (uv.os_uname().machine or ''):lower()
+  local arch = (machine:match('aarch64') or machine:match('arm64')) and 'arm64' or 'amd64'
+  local name = ('ngrok-v3-stable-%s-%s.%s'):format(win and 'windows' or mac and 'darwin' or 'linux', arch, (win or mac) and 'zip' or 'tgz')
+  local file = dir .. '/' .. name
+  local function fail(why, r)
+    os.remove(file)
+    done(nil, why .. vim.trim(r and r.stderr or ''):sub(-200))
+  end
+  if not exe('curl') then return done(nil, T('curl がありません')) end
+  vim.fn.mkdir(dir, 'p')
+  vim.system({ 'curl', '-fsSL', '--proto', '=https', '--max-time', '600', '-o', file, 'https://bin.ngrok.com/c/bNyj1mQVY4c/' .. name }, { text = true }, vim.schedule_wrap(function(r)
+    if r.code ~= 0 then return fail(T('ngrok をダウンロードできませんでした。ネットにつながっているか確かめてください。') .. ' ', r) end
+    -- Mac と Windows の tar は、zip も開ける
+    local tar = win and (vim.env.SystemRoot or 'C:/Windows') .. '/System32/tar.exe' or 'tar'
+    local ok, err = pcall(vim.system, { tar, '-xf', file, '-C', dir }, { text = true }, vim.schedule_wrap(function(u)
+      if u.code ~= 0 then return fail(T('展開できませんでした。') .. ' ', u) end
+      os.remove(file)
+      if not M.ngrok_exe() then return fail(win and T('ngrok が見つかりません。Windows のセキュリティに消されたかもしれません。保護の履歴で許可してから、もう一度試してください。') or T('展開できませんでした。')) end
+      done(true)
+    end))
+    if not ok then fail(T('展開できませんでした。') .. tostring(err)) end
+  end))
+end
+
+--- 鍵を、本人だけが読めるファイルに置く
+function M.save_token(token)
+  vim.fn.mkdir(vim.fn.stdpath('config'), 'p')
+  local fd = assert(uv.fs_open(token_file(), 'w', 384))
+  uv.fs_write(fd, token .. '\n')
+  uv.fs_close(fd)
+  uv.fs_chmod(token_file(), 384)
 end
 
 ---------------------------------------------------------------------------
@@ -74,6 +124,9 @@ local function daemon(ts)
 end
 
 local function kill(p) if p then pcall(function() p:kill(15) p:wait(3000) end) end end
+
+--- もう入口に使えるものがあるか（動くかどうかは、開いてみないと分からない）
+function M.have(conf) return ngrok(conf) ~= nil or #tailscales() > 0 end
 
 --- ログイン済みの Tailscale と、その名前、動かした tailscaled
 local function ready()
@@ -136,6 +189,10 @@ end
 --- 入口を使えるようにする（要る時だけ聞く）
 function M.setup(conf)
   if ngrok(conf) then return true end
+  if vim.fn.has('win32') == 1 then
+    say(T('先に、almanote を開いて g H の「AI とつなぐ」で用意してください。'))
+    return false
+  end
   local ts, _, d = ready()
   kill(d)
   if ts then return true end
@@ -169,7 +226,9 @@ function M.open(conf, port, cb)
   local ng = ngrok(conf)
   if ng then
     local rest = ''
-    procs[1] = vim.system({ ng.exe, 'http', 'http://127.0.0.1:' .. port, '--url=https://' .. ng.domain, '--log=stdout', '--log-format=json' }, {
+    local cmd = { ng.exe, 'http', 'http://127.0.0.1:' .. port, '--log=stdout', '--log-format=json' }
+    if ng.domain then cmd[#cmd + 1] = '--url=https://' .. ng.domain end
+    procs[1] = vim.system(cmd, {
       text = true, env = { NGROK_AUTHTOKEN = ng.token }, stderr = function(_, x) errs = errs .. (x or '') end,
       stdout = function(_, data)
         rest = rest .. (data or '')

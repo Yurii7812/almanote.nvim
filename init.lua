@@ -62,6 +62,7 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback =
   msg = moved and (msg and msg .. ' / ' .. moved or moved) or msg
   if first then practice = require('almanote.tutorial').offer() end
   almanote.today()
+  almanote.web()
   if practice then return require('almanote.tutorial').start() end
   if msg then
     -- 1行に収める（はみ出すと Enter を求められて止まる）

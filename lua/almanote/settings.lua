@@ -12,6 +12,7 @@ M.DEFAULT = {
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
+  web = false, -- 開いている間、外の AI（スマホなど）からの入口も開いておくか
   mcp = { read = true, add = true, fix = true, attach = true }, -- AI に許すこと
 }
 
@@ -31,6 +32,8 @@ M.ITEMS = {
   { section = '場所' },
   { act = 'vault', label = 'vault', help = 'Enter で、書いたものを置くフォルダを変える' },
   { section = 'AI（MCP）' },
+  { act = 'connect', label = 'AI とつなぐ', help = 'Enter で、スマホやブラウザの AI（Claude など）とつなぐ。初めてなら、用意から案内します' },
+  { key = 'web', label = '開いている間つないでおく', help = 'almanote を開くだけで、外の AI から使えるようにする' },
   { act = 'manual', label = '書き方のマニュアル', help = 'Enter で開いて書き換える。AI は入れる前に必ずこれを読みます' },
   { key = 'mcp.read', label = '読む・探す', help = 'AI がノートを読んだり、言葉で探したりする' },
   { key = 'mcp.add', label = '入れる', help = 'AI が話した言葉を今日のジャーナルに足す' },

@@ -1430,11 +1430,41 @@ M.bar = bar
 --- 設定を、今の画面に効かせる
 local function apply(key)
   if key == 'lang' then lang.set(M.config.lang) bar() tell()
+  elseif key == 'web' then M.web()
   elseif key == 'left' then set_width()
   elseif key == 'image_width' then media.width = M.config.image_width
   elseif key == 'thumb' then media.thumb = M.config.thumb end
   repaint()
   if valid() and S.kind == 'toc' and S.id then show_chunk(S.id) end
+end
+
+--- 「AI とつなぐ」を開き、終わったら元の画面へ戻る
+function M.connect()
+  if require('almanote.tutorial').running() then return say(T('練習を終えてから変えてください')) end
+  M.finish()
+  save_all()
+  local back = api.nvim_get_current_buf()
+  require('almanote.connect').open(M.config, function()
+    if api.nvim_buf_is_valid(back) and name_of(back) then
+      api.nvim_win_set_buf(0, back)
+      plain(0)
+      render(back)
+    else
+      M.today()
+    end
+  end)
+end
+
+--- 設定に合わせて、外の AI からの入口を開く・閉じる
+function M.web()
+  local link = require('almanote.link')
+  if not M.config.web then return link.stop() end
+  link.on('app', function(ev)
+    if ev.event == 'closed' and not require('almanote.connect').running() then
+      say(T('AI との接続が切れました。g H の「AI とつなぐ」から、つなぎ直せます。'))
+    end
+  end)
+  if require('almanote.tunnel').have(M.config) then link.start() end
 end
 
 --- gH: 設定の画面
@@ -1443,6 +1473,7 @@ function M.settings()
   require('almanote.panel').open({
     conf = M.config, dir = M.dir, changed = apply, ime = M._ime_off,
     tutorial = function() require('almanote.tutorial').start() end,
+    connect = M.connect,
     vault = function()
       if require('almanote.tutorial').running() then return say(T('練習を終えてから変えてください')) end
       if M.fixed_dir then return say(T('vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください')) end

@@ -38,7 +38,6 @@ irm https://raw.githubusercontent.com/Yurii7812/almanote/main/install.ps1 | iex
 |---|---|---|
 | 画像の表示 | kitty・Ghostty・WezTerm で出る。標準のターミナルでは名前だけ | 名前だけ（`gM` でいつものアプリで開く） |
 | `Esc` で日本語入力を切る | [macism](https://github.com/laishulu/macism) か im-select を入れると効く | そのまま効く |
-| スマホなど外の AI から使う（`almanote mcp web`） | Tailscale のアプリを入れると使える | まだ使えない（パソコンの AI アプリの `almanote mcp` は使える） |
 
 Windows 版は、実機でまだ十分に試していません。
 
@@ -181,15 +180,22 @@ claude mcp add almanote -- ~/.local/bin/almanote mcp
 
 Windows では、コマンドは `%LOCALAPPDATA%\almanote-data\bin\almanote.cmd` です（`%LOCALAPPDATA%` は実際の場所に書き換えて）。
 
-スマホや Web の AI から使う時：
+スマホや Web の AI から使う時は、`gH` の「AI とつなぐ」を開きます（練習の終わりにも聞いてきます）。画面の案内どおりに進むと、5分くらいでつながります。
+
+1. **ngrok**（無料の入口）を almanote の中に入れる：自動
+2. ブラウザで ngrok に登録し、出てきた鍵（authtoken）をコピーする：コピーすると自動で次へ進む
+3. 入口を開く：自動。URL もコピーされる
+4. [Claude のコネクタ](https://claude.ai/customize/connectors)に、その URL を足す（無料でも1つまで足せます）。つながると画面に出るので、そのまま試しに1つ入れてもらう
+
+一度つながれば、次からは **almanote を開いている間だけ**、自動でつながります。やめるには `gH` の「開いている間つないでおく」をオフにします。Tailscale がもうあるパソコンでは、ngrok の代わりにそれを使います。
+
+almanote を開かずに、入口だけ動かすこともできます：
 
 ```sh
 almanote mcp web
 ```
 
-出てきた URL を、AI アプリのコネクタに入れます。
-
-- 初めてなら [Tailscale](https://tailscale.com)（無料）を almanote の中に入れるか聞いてきます。`Enter` で入れて、ブラウザで1回ログインします。管理者権限は要りません（Linux。macOS は Tailscale のアプリを入れてください）
+- ngrok を用意していなければ、[Tailscale](https://tailscale.com)（無料）を almanote の中に入れるか聞いてきます。`Enter` で入れて、ブラウザで1回ログインします。管理者権限は要りません（Linux。macOS は Tailscale のアプリを入れてください）
 - Tailscale がもうあれば、それを使います。ylog で ngrok や Tailscale を設定していれば、それも使います（ylog は閉じておいてください）
 - このコマンドを動かしている間だけ使えます。止めるには `Ctrl+C`
 - URL には鍵が入っているので、人に見せないでください。鍵を変えるには `~/.config/almanote/mcp-key` を消して、もう一度動かします

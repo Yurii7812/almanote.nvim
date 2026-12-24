@@ -4,15 +4,13 @@ local here = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h')
 package.path = here .. '/?.lua;' .. here .. '/?/init.lua;' .. package.path
 local uv = vim.uv
 local mode = _G.arg[1]
+local app = _G.arg[2] == 'app' -- almanote の中から動かしている。様子を1行ずつの JSON で伝える
+local function event(t) if app then io.write(vim.json.encode(t), '\n') io.flush() end end
 
 local settings, lang = require('almanote.settings'), require('almanote.lang')
 local conf = settings.load()
 lang.set(conf.lang)
 local T = lang.t
-if mode and vim.fn.has('win32') == 1 then
-  io.stderr:write('almanote: ' .. T('Windows では、スマホなど外からの接続（mcp web）はまだ使えません。') .. '\n')
-  os.exit(1)
-end
 local vault = require('almanote.vault')
 local dir, missing = vault.find(conf)
 dir = dir or not missing and vault.legacy()
@@ -44,6 +42,12 @@ local function handle(body)
     if #out == 0 then out = nil end
   else
     out = srv.rpc(msg)
+    if msg.method == 'initialize' then
+      local info = type(msg.params) == 'table' and msg.params.clientInfo
+      event({ event = 'hello', name = type(info) == 'table' and tostring(info.title or info.name or '') or nil })
+    elseif msg.method == 'tools/call' and type(msg.params) == 'table' and msg.params.name == 'add_journal' and out and out.result and not out.result.isError then
+      event({ event = 'added' })
+    end
   end
   return out and vim.json.encode(out)
 end
@@ -60,7 +64,7 @@ if mode ~= 'serve' then
   return
 end
 
-local function say(s) io.write(s, '\n') io.flush() end
+local function say(s) if not app then io.write(s, '\n') io.flush() end end
 
 local http = require('almanote.http')
 --- 鍵（32 バイトの乱数。本人だけが読めるファイル）
@@ -84,6 +88,7 @@ local port = tonumber(vim.env.ALMANOTE_MCP_PORT or conf.mcp_port) or 47831
 upload = require('almanote.upload').new(srv.receive, http.token)
 local bound, why = http.listen({ port = port, key = k, handle = handle, upload = upload })
 if not bound then
+  event({ event = 'busy' })
   io.stderr:write(('almanote: ' .. T('ポート %d を開けません（%s）。もう動いていませんか。\n')):format(port, tostring(why)))
   os.exit(1)
 end
@@ -91,17 +96,24 @@ end
 -- Ctrl+C は bin/almanote が受けて、SIGUSR2 で知らせてくる（Neovim は SIGINT をもらうとすぐ落ちて、入口が残るため）
 local stop = false
 local sig = uv.new_signal()
-sig:start('sigusr2', function() stop = true end)
+pcall(function() sig:start('sigusr2', function() stop = true end) end) -- Windows には無い
+if app then -- almanote が終わると、標準入力が閉じる
+  local pipe = uv.new_pipe(false)
+  pipe:open(0)
+  pipe:read_start(function(err, data) if err or not data then stop = true end end)
+end
 
 say(T('外への入口を開いています…'))
 local tunnel = require('almanote.tunnel').open(conf, port, {
   opened = function(url)
     base = url
+    event({ event = 'url', url = base .. '/mcp/' .. k })
     say(T('\nつながります。AI アプリのコネクタに、この URL を入れてください（鍵が入っているので、人に見せないでください）:\n\n  ') .. base .. '/mcp/' .. k)
     say(T('\nこの画面を開いている間だけ使えます。止めるには Ctrl+C。'))
   end,
-  need = function(url) say(T('\nTailscale の許可が要ります。この URL をブラウザで開いて、許可してください（1回だけ）:\n\n  ') .. url) end,
+  need = function(url) event({ event = 'need', url = url }) say(T('\nTailscale の許可が要ります。この URL をブラウザで開いて、許可してください（1回だけ）:\n\n  ') .. url) end,
   closed = function(why)
+    if not stop then event({ event = 'closed', why = why }) end
     if not stop then io.stderr:write('\nalmanote: ' .. T('入口が閉じました。') .. why .. '\n') end
     stop = true
   end,

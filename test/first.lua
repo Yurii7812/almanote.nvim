@@ -54,6 +54,8 @@ vim.wait(300)
 keys('<Esc>gj') at(10)
 local practice = lua("return require('almanote').dir")
 keys('<CR>')
+vim.wait(1500)
+call('input', '2') -- AI とつなぐのは、あとで
 until_('自分の vault に戻る', function() return lua("return require('almanote').dir") == vault end)
 vim.wait(500)
 assert(fn.isdirectory(practice) == 0, '練習のノートが残っている')

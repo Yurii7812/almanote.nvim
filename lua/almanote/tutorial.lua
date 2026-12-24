@@ -40,7 +40,7 @@ M.STEPS = {
   { text = '今度は g u で、一つ上の「週」へ上がります。', more = '日 → 週 → 月 → 年 と、上へ行くほど短くなります。', need = 'n', done = function() return dates.kind(name()) == 'week' end },
   { text = 'ここでも g m です。左にその日を見ながら、右にその日の結論を1行書いてください。', more = '月も年も、同じやり方です。', need = 'n', free = true, done = function(s) return s.kind == 'up' and listed(s) end },
   { text = 'Ctrl+Q で終えて、g j で今日に戻ります。', more = 'g j は、どこにいても今日のページの一番下へ行きます。', need = 'n', free = true, done = function(s) return not s.kind and name() == dates.today() end },
-  { text = 'これで全部です。Enter で練習を終えて、自分のノートを開きます。', more = 'アプリを閉じるには、Esc のあと :q と打って Enter。設定（g H）から、いつでもまた練習できます。', last = true, done = function() end },
+  { text = 'これで一通りです。Enter で練習を終えます。', more = 'アプリを閉じるには、Esc のあと :q と打って Enter。設定（g H）から、いつでもまた練習できます。', last = true, done = function() end },
 }
 
 --- 幅 w に収まるように折り返す。空白のある言葉では、単語の途中で切らない
@@ -107,7 +107,10 @@ local function tick()
     if uv.now() - on.passed < 700 then return end
     on.passed, on.at = nil, on.at + 1
     if M.STEPS[on.at].last then
-      vim.keymap.set({ 'n', 'i' }, '<CR>', function() vim.schedule(M.stop) end, { buffer = 0 })
+      vim.keymap.set({ 'n', 'i' }, '<CR>', function() vim.schedule(function()
+        M.stop()
+        M.after()
+      end) end, { buffer = 0 })
     end
   elseif M.STEPS[on.at].done(s, mode) then
     on.passed = uv.now()
@@ -140,6 +143,21 @@ function M.stop()
   app._switch(was.back)
   app.today()
   clean(was.dir)
+end
+
+--- 終わりまで来たら、続けて AI とつなぐか聞く
+function M.after()
+  if require('almanote.link').running() then return end
+  vim.cmd('stopinsert')
+  local function wait() -- 書くモードを抜け切ってから聞く。急ぐと、後で書くモードに入れなくなる
+    if fn.mode() ~= 'n' then return vim.defer_fn(wait, 20) end
+    local yes = require('almanote.connect').offer()
+    vim.schedule(yes and function()
+      require('almanote').today()
+      require('almanote').connect()
+    end or require('almanote').today)
+  end
+  vim.defer_fn(wait, 50)
 end
 
 function M.running() return on ~= nil end
