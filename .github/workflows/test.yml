@@ -1,0 +1,13 @@
+name: test
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          curl -fsSL https://github.com/neovim/neovim/releases/download/v0.12.7/nvim-linux-x86_64.tar.gz | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/format.lua
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/run.lua
