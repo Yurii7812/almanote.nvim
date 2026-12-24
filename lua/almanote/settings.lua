@@ -4,7 +4,7 @@ local fn, uv = vim.fn, vim.uv
 
 M.DEFAULT = {
   lang = 'ja', -- 画面の言葉。ja・en・ru
-  colors = 'vim', -- 色。vim（普通の Vim と同じ。背景と文字は端末のまま）か almanote
+  colors = 'vim', -- 色。vim は端末の色のまま。ほかは lua/almanote/colors.lua の名前
   font = 0, -- 文字の大きさ。0 なら端末のまま（変えられるのは Konsole・kitty・Alacritty）
   lines = 30, -- 何行ごとに区切るか
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
@@ -23,7 +23,7 @@ M.DEFAULT = {
 M.ITEMS = {
   { section = '表示' },
   { key = 'lang', label = '言語', choices = { 'ja', 'en', 'ru' }, help = '画面の言葉。ノートの中身は書き換わりません' },
-  { key = 'colors', label = '色', choices = { 'vim', 'almanote' }, help = 'vim は普通の Vim と同じ色で、背景と文字は端末のまま。almanote は専用の色' },
+  { key = 'colors', label = '色', choices = require('almanote.colors').NAMES, list = true, help = 'Enter で一覧から選ぶ。vim は端末の色のまま、ほかは背景と文字の色も変わる' },
   { key = 'font', label = '文字の大きさ', range = { 8, 40, 1 }, from = 12, help = '←→ で変え、0 で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります' },
   { key = 'left', label = '書く画面の左の幅', range = { 0.3, 0.8, 0.05 }, percent = true, help = 'gm の左の窓の幅' },
   { key = 'write_at', label = '書いている行の高さ', range = { 0.3, 1, 0.05 }, percent = true, help = '画面の上からどのくらいの所で書くか。100% で一番下' },

@@ -26,11 +26,11 @@ local function fold(s, n)
 end
 
 --- 真ん中に浮かぶ窓。閉じたら画像を元に戻す
-local function float(buf, title, foot, w, h)
+local function float(buf, title, foot, w, h, right)
   local function place()
     local W, H = vim.o.columns, vim.o.lines - vim.o.cmdheight - 1
     local ww, hh = math.max(20, math.min(w, W - 4)), math.max(5, math.min(h, H - 2))
-    return { relative = 'editor', width = ww, height = hh, row = math.max(0, math.floor((H - hh - 2) / 2)), col = math.max(0, math.floor((W - ww - 2) / 2)),
+    return { relative = 'editor', width = ww, height = hh, row = math.max(0, math.floor((H - hh - 2) / 2)), col = math.max(0, right and W - ww - 2 or math.floor((W - ww - 2) / 2)),
       border = 'rounded', title = { { ' ' .. title .. ' ', 'AlmanotePrompt' } }, footer = { { ' ' .. foot .. ' ', 'AlmanoteDim' } }, footer_pos = 'right', zindex = 60 }
   end
   media.hidden = true
@@ -130,6 +130,10 @@ function M.open(o)
       close()
       return o[it.act]()
     end
+    if it.list and d == 0 then
+      close()
+      return M.choose(o, it)
+    end
     local v = settings.step(it, settings.get(o.conf, it.key), d == 0 and 1 or d)
     if it.key == 'font' then
       if d == 0 then return draw() end -- Enter は「これでいい」。元に戻すのは 0
@@ -175,6 +179,44 @@ function M.open(o)
   map({ '0' }, function() if items[at].key == 'font' then change(-1, true) end end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gH' }, close)
   map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gg', 'G' }, function() end)
+end
+
+--- 一覧から選ぶ。動かすと、その場で試せる。右に寄せて、書いたものが見えるようにする
+function M.choose(o, it)
+  local was, done = settings.get(o.conf, it.key), false
+  local buf = api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = 'wipe'
+  api.nvim_buf_set_lines(buf, 0, -1, false, vim.tbl_map(function(c) return '  ' .. c end, it.choices))
+  vim.bo[buf].modifiable = false
+  local win = float(buf, T(it.label), T('↑↓ 選ぶ  Enter 決める  Esc やめる'), 36, #it.choices, true)
+  vim.wo[win][0].cursorline, vim.wo[win][0].wrap = true, false
+  for i, c in ipairs(it.choices) do if c == was then api.nvim_win_set_cursor(win, { i, 0 }) end end
+  local function try(v)
+    if o.conf[it.key] == v then return end
+    o.conf[it.key] = v
+    o.changed(it.key)
+  end
+  local function move(d)
+    local i = (api.nvim_win_get_cursor(win)[1] - 1 + d) % #it.choices + 1
+    api.nvim_win_set_cursor(win, { i, 0 })
+    try(it.choices[i])
+  end
+  api.nvim_create_autocmd('WinClosed', { pattern = tostring(win), once = true, callback = function() if not done then try(was) end end })
+  local function back()
+    if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
+    M.open(o)
+  end
+  local function map(keys, cb) for _, k in ipairs(keys) do vim.keymap.set('n', k, cb, { buffer = buf, silent = true, nowait = true }) end end
+  map({ 'j', '<Down>', '<Tab>' }, function() move(1) end)
+  map({ 'k', '<Up>', '<S-Tab>' }, function() move(-1) end)
+  map({ '<CR>', '<Space>' }, function()
+    done = true
+    local ok, why = pcall(settings.save, o.conf, it.key, it.choices[api.nvim_win_get_cursor(win)[1]])
+    if not ok then vim.notify('almanote: ' .. T('設定を保存できませんでした: ') .. tostring(why), vim.log.levels.ERROR) end
+    back()
+  end)
+  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>' }, back)
+  map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
 end
 
 --- マニュアルを書き換える。保存は自動

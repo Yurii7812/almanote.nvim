@@ -40,6 +40,36 @@ for _, code in ipairs({ 'ja', 'en', 'ru' }) do
   key('<Esc>')
   assert(not api.nvim_win_is_valid(win))
 end
+-- 色の一覧：動かすとその場で変わり、Esc で戻り、Enter で覚える
+local at
+for i, it in ipairs(settings.ITEMS) do if it.key == 'colors' then at = i end end
+local function bg() local h = api.nvim_get_hl(0, { name = 'Normal' }) return h.bg and ('#%06x'):format(h.bg) end
+local function list()
+  M.settings()
+  while api.nvim_win_get_cursor(0)[1] > at do key('k') end
+  while api.nvim_win_get_cursor(0)[1] < at do key('j') end
+  key('<CR>')
+end
+local C = require('almanote.colors')
+list()
+assert(api.nvim_buf_line_count(0) == #C.NAMES and api.nvim_win_get_cursor(0)[1] == 1)
+for i = 2, #C.NAMES do
+  key('j')
+  assert(M.config.colors == C.NAMES[i])
+  if C.PALETTE[C.NAMES[i]] then
+    assert(bg() == C.PALETTE[C.NAMES[i]].bg, C.NAMES[i])
+    assert(vim.o.background == (C.PALETTE[C.NAMES[i]].light and 'light' or 'dark'))
+  end
+end
+key('<Esc>') -- やめる。設定に戻る
+assert(M.config.colors == 'vim' and bg() == nil and vim.o.background == 'dark')
+key('<Esc>')
+assert(settings.load().colors == 'vim')
+list()
+key('jj<CR>')
+key('<Esc>')
+assert(settings.load().colors == 'gruvbox-dark' and bg() == '#282828')
+assert(vim.v.errmsg == '', vim.v.errmsg)
 vim.fn.delete(root, 'rf')
 print('設定: ok')
 os.exit(0)

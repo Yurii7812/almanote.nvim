@@ -199,12 +199,26 @@ local VIM = {
   Link = 'Underlined', Quote = 'Comment', Code = 'Special', Hit = 'WarningMsg', Label = 'Directory', Prompt = 'Question', Info = 'Comment',
   Pointer = 'WarningMsg', Border = 'Comment', Pick = 'Visual',
 }
-local rgb
-local function set_colors()
+local rgb, own_bg, painting -- own_bg は、色の見本が明るさを変える前の値
+local function paint()
   if rgb == nil then rgb = vim.o.termguicolors end
   local plain_vim = M.config.colors == 'vim'
+  local groups, light = require('almanote.colors').groups(M.config.colors)
+  if groups then own_bg = own_bg or vim.o.background end
+  local bg = groups and (light and 'light' or 'dark') or own_bg
+  if bg and vim.o.background ~= bg then vim.o.background = bg end
+  if not groups then own_bg = nil end
   vim.o.termguicolors = rgb and not plain_vim -- vim では、端末の色をそのまま使う
   vim.cmd.colorscheme(plain_vim and 'vim' or 'default')
+  if groups then
+    local near = require('almanote.colors').near
+    for name, c in pairs(groups) do
+      local hl = { fg = c[1], bg = c[2], ctermfg = c[1] and near(c[1]), ctermbg = c[2] and near(c[2]) }
+      if c[3] then hl[c[3]], hl.cterm = true, { [c[3]] = true } end
+      api.nvim_set_hl(0, name, hl)
+    end
+    return
+  end
   if plain_vim then -- 背景と文字は、端末のまま
     for name, to in pairs(VIM) do api.nvim_set_hl(0, 'Almanote' .. name, { link = to }) end
     local dark = vim.o.background ~= 'light'
@@ -223,6 +237,14 @@ local function set_colors()
   end
   local dark = vim.o.background ~= 'light'
   api.nvim_set_hl(0, 'AlmanotePick', { bg = dark and '#363b54' or '#dde3f0', ctermbg = dark and 237 or 254 }) -- 探す画面で選んでいる行
+end
+
+local function set_colors()
+  if painting then return end -- 中で配色や明るさを変えると、もう一度呼ばれる
+  painting = true
+  local ok, why = pcall(paint)
+  painting = false
+  if not ok then error(why, 0) end
 end
 
 local LINK = '()%[([^%]]*)%]%(([^)]*)%)()'
