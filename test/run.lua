@@ -3,6 +3,19 @@ vim.opt.runtimepath:prepend(vim.fn.getcwd())
 local dates, doc = require('almanote.dates'), require('almanote.doc')
 local function eq(a, b) assert(vim.deep_equal(a, b), ('%s ≠ %s'):format(vim.inspect(a), vim.inspect(b))) end
 
+-- GM の表示ページはブロックと別。折り返し・画像を含む高さを使い、長い1行も飛ばさない。
+do
+  local paging = require('almanote.paging')
+  local function pages(heights, h)
+    return paging.starts(1, #heights, h, function(row) return heights[row] end)
+  end
+  eq(pages({ 1, 1, 1, 1, 1 }, 3), { { row = 1, offset = 0 }, { row = 4, offset = 0 } })
+  eq(pages({ 2, 3, 1 }, 4), { { row = 1, offset = 0 }, { row = 2, offset = 0 } })
+  eq(pages({ 9, 1 }, 4), { { row = 1, offset = 0 }, { row = 1, offset = 4 }, { row = 1, offset = 8 } })
+  eq(pages({ 4, 4 }, 4), { { row = 1, offset = 0 }, { row = 2, offset = 0 } })
+  eq(pages({ 0, 2, 0, 2 }, 2), { { row = 2, offset = 0 }, { row = 4, offset = 0 } })
+end
+
 eq(dates.parent('2026-12-23'), '2026-12-w4')
 eq(dates.parent('2026-12-w4'), '2026-12')
 eq(dates.parent('2026-12-19'), '2026-12-w3') -- 土曜

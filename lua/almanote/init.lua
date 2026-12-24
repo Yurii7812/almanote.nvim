@@ -1,6 +1,7 @@
 -- almanote: 書く → 目次 → 週 → 月
 local dates = require('almanote.dates')
 local doc = require('almanote.doc')
+local paging = require('almanote.paging')
 
 local tree = require('almanote.tree')
 local media = require('almanote.media')
@@ -24,6 +25,7 @@ M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEF
 local S
 local busy = false
 local write_at_end
+local tell_soon
 
 local function say(msg) vim.notify('almanote: ' .. msg) end
 local function path(name) return M.dir .. '/' .. name .. '.md' end
@@ -277,7 +279,7 @@ local function plain(win)
   o.wrap, o.linebreak, o.breakindent = true, false, true
   o.breakindentopt = 'list:-1' -- 折り返しは、文字の始まりに揃える
   o.conceallevel, o.concealcursor = 2, 'nc'
-  o.foldenable, o.spell, o.list = false, false, false
+  o.foldenable, o.spell, o.list, o.smoothscroll = false, false, false, false
 end
 
 --- 一番上の決まった行の次から見せる（読む時に場所を取らないように）
@@ -344,11 +346,11 @@ end
 
 local LEAST = 8 -- 縮めた画像の、高さの下限
 
---- 書く画面では、左の画像を小さめに出す（Ctrl+G で大小を切り替える）
+--- 日の GM では画像を通常の大きさで読み、必要なら Ctrl+G で小さくする。
 function media.cap(buf)
-  if not valid() or S.big then return end
-  if S.kind == 'toc' then return S.buf == buf and S.cap or nil end
-  if api.nvim_win_get_buf(S.left) == buf then return math.max(LEAST, math.floor(api.nvim_win_get_height(S.left) / 4)) end
+  if not valid() or api.nvim_win_get_buf(S.left) ~= buf then return end
+  if S.kind == 'toc' and not S.small or S.kind == 'up' and S.big then return end
+  return math.max(LEAST, math.floor(api.nvim_win_get_height(S.left) / 4))
 end
 
 --- 書く画面では、画像は左の窓の幅に合わせる
@@ -376,42 +378,32 @@ local function text_height(from, to)
   return h.all - h.fill
 end
 
---- 左に id の区切りを出して、そこ以外を薄くする
-local function show_chunk(id)
+--- 日の GM では区切りと表示ページを分ける。画像と折り返しも高さに入れる。
+local function toc_pages(first, last)
+  return paging.starts(first, last, api.nvim_win_get_height(S.left), function(row)
+    return text_height(row, row) + (media.rows(S.buf, row, row))
+  end)
+end
+
+--- 左に id の区切りの指定ページを出す。右のカーソル・目次のリンクはそのまま。
+local function show_chunk(id, target)
   local d = doc.parse(S.buf)
   local first, last = doc.chunk(d, id)
-  if id ~= S.id then S.big = nil end -- 次の区切りでは、画像は小さめから
-  S.id = id
   if not first then return end
+  if id ~= S.id then
+    local was_small = S.small
+    S.id, S.page, S.small = id, 1, nil
+    if was_small then render(S.buf) end
+  end
   api.nvim_buf_clear_namespace(S.buf, ns_dim, 0, -1)
-  local win = api.nvim_win_get_height(S.left)
-  local text = text_height(first, last)
-  local _, full = media.rows(S.buf, first, last)
-  local cap = not S.big and media.fit(full, win - text, LEAST) or nil
-  if cap ~= S.cap then
-    S.cap = cap
-    render(S.buf)
-  end
-  -- 区切りが画面の上下の真ん中に来るように、上に見せる行を決める。入りきらない時は上から
-  local room = math.max(0, math.floor((win - text - (media.rows(S.buf, first, last))) / 2))
-  local top, fill = first, 0
-  while true do
-    -- 上の画像は、入る分だけ（下の方）を見せる
-    fill = math.min(room, media.gap(S.buf, top))
-    room = room - fill
-    if fill < media.gap(S.buf, top) or top <= d.journal then break end
-    local h = text_height(top - 1, top - 1)
-    if h > room then break end
-    top, room = top - 1, room - h
-  end
-  if top == d.journal and room > 0 then -- 最初の方で上に行が足りなければ、空きを足す
-    fill = fill + room
-    local blank = {}
-    for i = 1, room do blank[i] = { { '' } } end
-    api.nvim_buf_set_extmark(S.buf, ns_dim, d.journal - 1, 0, { virt_lines = blank, virt_lines_above = true })
-  end
+  local pages = toc_pages(first, last)
+  S.page_total = #pages
+  S.page = target == 'last' and #pages or math.max(1, math.min(#pages, target or S.page or 1))
+  local p = pages[S.page]
   api.nvim_win_call(S.left, function()
-    fn.winrestview({ topline = top, topfill = fill, lnum = first, col = 0, leftcol = 0, skipcol = 0 })
+    fn.winrestview({ topline = p.row, topfill = 0, lnum = p.row, col = 0, leftcol = 0, skipcol = 0 })
+    -- 1行だけで一画面より長い場合も smoothscroll で続きを表示する。
+    if p.offset > 0 then vim.cmd('normal! ' .. p.offset .. '\5') end
   end)
   local function dim(a, b)
     if b >= a then
@@ -420,15 +412,16 @@ local function show_chunk(id)
   end
   dim(d.journal, first - 1)
   dim(last + 1, #d.lines)
+  tell_soon()
 end
 
 --- 目次に id の行を用意して、そこで書き始める
-local function write_item(id, ind)
+local function write_item(id, ind, target)
   local lnum = doc.add_item(S.buf, id, ind)
   render(S.buf)
   fold_journal()
   api.nvim_win_set_cursor(S.right, { lnum, 0 })
-  show_chunk(id)
+  show_chunk(id, target)
   vim.cmd('startinsert!')
   api.nvim_win_set_cursor(S.right, { lnum, #api.nvim_buf_get_lines(S.buf, lnum - 1, lnum, false)[1] })
 end
@@ -462,7 +455,9 @@ local function tell()
   local new = ''
   if valid() then
     local first, last = span()
-    if first and last <= api.nvim_buf_line_count(api.nvim_win_get_buf(S.left)) then
+    if S.kind == 'toc' and S.id and S.page_total then
+      new = T('ブロック%d  %d/%d'):format(S.id, S.page, S.page_total)
+    elseif first and last <= api.nvim_buf_line_count(api.nvim_win_get_buf(S.left)) then
       local buf, out = api.nvim_win_get_buf(S.left), {}
       local down = below(last)
       if down > 0 then
@@ -482,7 +477,7 @@ local function tell()
   vim.cmd('redrawstatus!')
 end
 local telling = false
-local function tell_soon()
+tell_soon = function()
   if telling then return end
   telling = true
   vim.schedule(function()
@@ -550,7 +545,7 @@ end
 
 --- ノーマルモードで、左を id の区切りにする。目次にその行があれば、そこへ。
 --- 無くて、空の行を持ってきていれば（ind はその字下げ）、それを id の行にする
-local function look(id, ind)
+local function look(id, ind, target)
   local at
   for _, it in ipairs(doc.parse(S.buf).items) do
     if it.id == id then at = it.lnum break end
@@ -561,7 +556,7 @@ local function look(id, ind)
     fold_journal()
   end
   if at then api.nvim_win_set_cursor(S.right, { at, 0 }) end
-  show_chunk(id)
+  show_chunk(id, target)
 end
 
 --- Tab / Shift+Tab: 左を次（前）へ
@@ -570,7 +565,11 @@ function M._step(dir)
   doc.ensure_marks(S.buf, M.config.lines)
   local d = doc.parse(S.buf)
   local first, last, i = doc.chunk(d, S.id)
-  if first and page(dir, first, last) then return end
+  if first then
+    local total = #toc_pages(first, last)
+    local target = math.min(S.page or 1, total) + dir
+    if target >= 1 and target <= total then return show_chunk(S.id, target) end
+  end
   local to = d.marks[(i or 0) + dir]
   if not to then return next_file(dir) end
   -- まだ何も書いていない「-」は、どの区切りのものでもない。字下げごと、次の区切りへ持っていく
@@ -581,8 +580,9 @@ function M._step(dir)
   else
     ind = nil
   end
-  if fn.mode() ~= 'i' then return look(to.id, ind) end
-  write_item(to.id, ind)
+  local target = dir < 0 and 'last' or 1
+  if fn.mode() ~= 'i' then return look(to.id, ind, target) end
+  write_item(to.id, ind, target)
 end
 
 --- 目次で Enter: 同じ区切り、同じ段の行をもう一つ
@@ -874,6 +874,7 @@ function M.write(quiet, dir)
   o.concealcursor = 'nvic'
   o.fillchars, o.number, o.relativenumber = 'fold: ', false, false
   vim.wo[left][0].scrolloff, o.scrolloff = 0, 0
+  vim.wo[left][0].smoothscroll = true
   render(buf)
   fold_journal()
   busy = false
@@ -881,7 +882,7 @@ function M.write(quiet, dir)
   local d = doc.parse(buf)
   if quiet then -- 隣の日から Tab で来た時は、端から順に
     api.nvim_win_set_cursor(right, { d.toc, 0 })
-    look(d.marks[dir > 0 and 1 or #d.marks].id)
+    look(d.marks[dir > 0 and 1 or #d.marks].id, nil, dir < 0 and 'last' or 1)
     return
   end
   local done = 0
@@ -1108,7 +1109,7 @@ end
 
 --- 書く画面で、左の画像の大小を切り替える
 function M._size()
-  S.big = not S.big or nil
+  if S.kind == 'toc' then S.small = not S.small or nil else S.big = not S.big or nil end
   render(api.nvim_win_get_buf(S.left))
   if S.kind == 'toc' then
     fold_journal()
@@ -1415,6 +1416,7 @@ function M.toggle_time()
     local b = api.nvim_win_get_buf(w)
     if name_of(b) then render(b) end
   end
+  if valid() and S.kind == 'toc' and S.id then show_chunk(S.id) end
 end
 
 --- 全部の窓を描き直す
@@ -1443,6 +1445,7 @@ local function apply(key)
   elseif key == 'image_width' then media.width = M.config.image_width
   elseif key == 'thumb' then media.thumb = M.config.thumb end
   repaint()
+  if valid() and S.kind == 'toc' and S.id then show_chunk(S.id) end
 end
 
 --- gH: 設定の画面
