@@ -3,7 +3,7 @@ vim9script
 import autoload './doc.vim'
 import autoload './data.vim'
 
-const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, links: true, ime: true}
+const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, links: true, ime: true, arrows: true}
 export const ITEMS = [
   {key: 'lang', label: '言語', choices: ['ja', 'en', 'ru']},
   {key: 'colors', label: '色', list: true},
@@ -15,6 +15,11 @@ export const ITEMS = [
   {key: 'wrap', label: '話した言葉の改行'},
   {key: 'links', label: 'URL のタイトルを取ってくる'},
   {key: 'vault', label: 'vault'},
+]
+# gT で切り替えるもの
+export const QUICK = [
+  {key: 'arrows', label: 'Ctrl＋矢印で移動'},
+  {key: 'wrap', label: '話した言葉の改行'},
 ]
 export const LANGS = {ja: '日本語', en: 'English', ru: 'Русский'}
 export var conf: dict<any> = copy(DEFAULT)
@@ -38,7 +43,7 @@ def Saved(): dict<any>
     return {}
   endif
   try
-    const t = json_decode(join(readfile(f), "\n"))
+    var t = json_decode(join(readfile(f), "\n")) # const だと、返した先でも書き換えられない
     return type(t) == v:t_dict ? t : {}
   catch
     return {}

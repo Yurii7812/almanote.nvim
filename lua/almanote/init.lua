@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -129,7 +129,8 @@ end
 local function save(buf)
   if not (api.nvim_buf_is_valid(buf) and name_of(buf)) then return end
   sync(buf)
-  if not vim.bo[buf].modified then return end
+  -- u で戻した時は、Vim には「変更なし」に見えることがあるので、中身でも確かめる
+  if not vim.bo[buf].modified and (not base[buf] or fn.filereadable(api.nvim_buf_get_name(buf)) == 0 or vim.deep_equal(base[buf], buf_lines(buf))) then return end
   fn.mkdir(M.dir, 'p')
   -- 自動実行の中からでは BufWriteCmd が来ず、時刻なしで書かれてしまうので、:write は使わない
   local ok, err = pcall(api.nvim_buf_call, buf, function() write_file(buf, api.nvim_buf_get_name(buf)) end)
@@ -1028,6 +1029,7 @@ function M._change()
 end
 
 --- 書く画面: 右に今いる所、左にその一つ下を出す。もう一度で閉じる
+--- quiet なら、見るだけで書き始めない
 function M.write(quiet)
   if valid() then return M.finish() end
   S = nil
@@ -1064,8 +1066,11 @@ function M.write(quiet)
   for _, m in ipairs(d.marks) do if m.lnum <= wrote then id = m.id end end
   -- まとめがまだ無ければ、すぐ書ける。もうあれば、そのまとめの上で止まる（見返す時に、書き込みにならない）
   local has = vim.iter(d.items):any(function(it) return it.id == id end)
-  if has then look(id) else write_item(id) end
   local toc = doc.parse(buf).toc
+  if has or quiet then
+    if not has then api.nvim_win_set_cursor(right, { toc, 0 }) end
+    look(id)
+  else write_item(id) end
   api.nvim_win_call(right, function() fn.winrestview({ topline = toc }) end)
 end
 
@@ -1147,7 +1152,7 @@ local function leave()
 end
 
 M._leave = leave
-function M._forget() trail = {} end
+function M._forget() trail = {} M._spots() end
 
 function M.back()
   local t = table.remove(trail)
@@ -1319,6 +1324,94 @@ function M.sibling(dir)
     say(dir > 0 and T('ここが最後です') or T('ここが最初です'))
   end
   if writing then M.write(true) end
+end
+
+--- Ctrl＋矢印で動く前にいた所。下の階層へ戻った時に、続きから見られるように
+local spots = {}
+function M._spots() spots = {} end
+
+local function spot()
+  local on = valid()
+  local win = on and S.right or api.nvim_get_current_win()
+  local s = { pos = api.nvim_win_get_cursor(win), view = api.nvim_win_call(win, fn.winsaveview) }
+  if on then
+    s.id, s.page, s.child = S.id, S.page, S.child
+    s.left = api.nvim_win_call(S.left, fn.winsaveview)
+  end
+  return s
+end
+
+local function restore(name, s)
+  if not s then return end
+  local on = valid()
+  local win, last = on and S.right or api.nvim_get_current_win(), api.nvim_buf_line_count(0)
+  local at = { math.min(s.pos[1], last), s.pos[2] }
+  if not on then
+    if s.id then return end -- 書く画面で見ていた所は、1画面では使わない
+    fn.winrestview(s.view)
+    return api.nvim_win_set_cursor(win, at)
+  end
+  if S.kind == 'toc' then
+    if s.id and doc.chunk(doc.parse(S.buf), s.id) then look(s.id, nil, s.page) end
+    return
+  end
+  if not s.child then return end
+  api.nvim_win_set_cursor(win, at)
+  local n = section_at(S.buf, at[1])
+  if n then show_child(n) end
+  if S.child == s.child then api.nvim_win_call(S.left, function() fn.winrestview(s.left) end) end
+end
+
+--- 日に、読むもの（ジャーナル）があるか
+local function has_journal(name)
+  if dates.kind(name) ~= 'day' then return true end
+  if fn.filereadable(path(name)) == 0 then return false end
+  local on = false
+  for _, l in ipairs(stamp.texts(stamp.parse(fn.readfile(path(name))))) do
+    if on and l:match('%S') and not doc.is_mark(l) then return true end
+    on = on or l == doc.JOURNAL
+  end
+  return false
+end
+
+--- Ctrl＋矢印: 上（up）・下（down）の階層、同じ階層の前（prev）・次（next）へ。
+--- 書く画面では、画面を開いたまま、左右の中身だけを入れ替える
+function M._go(dir)
+  local on = valid()
+  local name = name_of(on and S.buf or 0)
+  if not name then return say(T('almanote のファイルで使います')) end
+  save_all()
+  local to
+  if dir == 'up' then
+    to = dates.parent(name)
+    if not to then return say(T('ここが一番上です')) end
+  elseif dir == 'down' then
+    if dates.kind(name) == 'day' then return say(T('ここが一番下です')) end
+    to = section_at(on and S.buf or 0, api.nvim_win_get_cursor(on and S.right or 0)[1])
+    if not to or dates.kind(to) == 'day' and fn.filereadable(path(to)) == 0 or on and not has_journal(to) then return say(T('下にまだ何もありません')) end
+  else
+    local d = dir == 'next' and 1 or -1
+    to = neighbor(name, d)
+    while on and to and not has_journal(to) do to = neighbor(to, d) end
+    if not to then return say(d > 0 and T('ここが最後です') or T('ここが最初です')) end
+  end
+  if fn.mode() == 'i' then vim.cmd('stopinsert') end
+  leave()
+  spots[name] = spot()
+  local wide = on and api.nvim_win_get_width(S.left)
+  local reading = on and api.nvim_get_current_win() == S.left
+  if on then close_screen(S.right) end
+  save(0)
+  open(to)
+  plain(0)
+  goto_section(api.nvim_get_current_buf(), dir == 'up' and name or nil)
+  if on then
+    M.write(true)
+    if not valid() then return end
+    api.nvim_win_set_width(S.left, wide)
+  end
+  if dir == 'down' then restore(to, spots[to]) end
+  if reading then api.nvim_set_current_win(S.left) end
 end
 
 ---------------------------------------------------------------------------
@@ -1659,6 +1752,9 @@ function M.web()
   if require('almanote.tunnel').have(M.config) then link.start() end
 end
 
+--- gT: よく切り替えるもの
+function M.quick() require('almanote.panel').quick({ conf = M.config, dir = M.dir }) end
+
 --- gH: 設定の画面
 function M.settings()
   save_all()
@@ -1765,6 +1861,10 @@ local function attach(buf)
   map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'almanote: 一番下で書く・区切り' })
   map('n', M.config.keys.media, M.open_media, { desc = 'almanote: いつものアプリで開く' })
   map('n', M.config.keys.time, M.toggle_time, { desc = 'almanote: 時刻を出す・隠す' })
+  map('n', M.config.keys.quick, M.quick, { desc = 'almanote: よく切り替えるもの' })
+  for k, to in pairs({ Up = 'up', Down = 'down', Left = 'prev', Right = 'next' }) do
+    expr({ 'n', 'i' }, '<C-' .. k .. '>', function() return M.config.arrows and act('_go', "'" .. to .. "'") end)
+  end
   map('n', '<BS>', M.back, { desc = 'almanote: 元の場所に戻る' })
   map('n', '<CR>', M._follow, { desc = 'almanote: リンクを開く' })
   vim.bo[buf].formatlistpat = [[^\s*-\s]]

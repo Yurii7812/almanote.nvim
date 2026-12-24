@@ -371,6 +371,35 @@ export def Settings(dir: string, Changed: func(string), Vault: func())
   const id = popup_create(Draw(), extend(Box(T('設定')), {filter: Filter, filtermode: 'a', minwidth: 50, callback: (_, _) => 0}))
   win_execute(id, 'call cursor(' .. (at + 1) .. ', 1)')
 enddef
+# gT: よく切り替えるものだけの、小さい窓
+export def Quick()
+  var k = 0
+  const items = conf.QUICK
+  const Draw = (): list<string> => {
+    const w = max(mapnew(items, (_, it) => strdisplaywidth(T(it.label)))) + 3
+    return mapnew(items, (_, it) => T(it.label) .. repeat(' ', w - strdisplaywidth(T(it.label))) .. (conf.conf[it.key] ? T('オン') : T('オフ'))) + ['', T('Enter 切り替え  Esc 閉じる')]
+  }
+  const Filter = (id: number, key: string): bool => {
+    if index(["\<Esc>", 'q', "\<BS>", "\<C-q>", "\<C-c>"], key) >= 0
+      popup_close(id)
+      return true
+    elseif index(['j', "\<Down>", "\<Tab>"], key) >= 0
+      k = min([len(items) - 1, k + 1])
+    elseif index(['k', "\<Up>", "\<S-Tab>"], key) >= 0
+      k = max([0, k - 1])
+    elseif index(["\<CR>", ' ', 'h', 'l', "\<Left>", "\<Right>"], key) >= 0
+      try
+        conf.Save(items[k].key, !conf.conf[items[k].key])
+      catch
+        echomsg 'almanote: ' .. T('設定を保存できませんでした: ') .. v:exception
+      endtry
+    endif
+    popup_settext(id, Draw())
+    win_execute(id, 'call cursor(' .. (k + 1) .. ', 1)')
+    return true
+  }
+  popup_create(Draw(), extend(Box('gT'), {filter: Filter, filtermode: 'a'}))
+enddef
 # 色の一覧。動かすと、その場で試せる
 def ColorList(dir: string, Changed: func(string), Vault: func())
   const names = conf.ColorNames()

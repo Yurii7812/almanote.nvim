@@ -14,6 +14,7 @@ M.DEFAULT = {
   links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
+  arrows = true, -- Ctrl＋矢印で、上下の階層・前後の日付へ動く（gT で切り替え）
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
   web = false, -- 開いている間、外の AI（スマホなど）からの入口も開いておくか
   mcp = { read = true, add = true, fix = true, attach = true }, -- AI に許すこと
@@ -47,6 +48,12 @@ M.ITEMS = {
   { key = 'mcp.attach', label = '添付', help = 'AI が画像や資料を今日のジャーナルに付ける' },
   { section = '使い方' },
   { act = 'tutorial', label = '練習', help = 'Enter で、練習用のノートを使って一通りやってみる（5分くらい）' },
+}
+
+--- gT で切り替えるもの（書いている間に、よく切り替えるもの）
+M.QUICK = {
+  { key = 'arrows', label = 'Ctrl＋矢印で移動' },
+  { key = 'wrap', label = '話した言葉の改行' },
 }
 
 local function file() return fn.stdpath('config') .. '/settings.json' end
@@ -98,7 +105,7 @@ function M.load()
   local s = saved()
   for _, t in ipairs({ conf, s }) do if t.colors == 'almanote' then t.colors = 'nvim' end end -- 前の名前
   if err then conf.mcp.read = false end -- config.lua でオフにしていたかもしれない
-  for _, it in ipairs(M.ITEMS) do
+  for _, it in ipairs(vim.list_extend(vim.list_slice(M.ITEMS), M.QUICK)) do
     if it.key then
       local v = M.get(s, it.key)
       if it.key == 'mcp.read' and v ~= nil and type(v) ~= 'boolean' then v = false end

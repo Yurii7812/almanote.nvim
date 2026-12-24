@@ -203,7 +203,8 @@ def Save(buf: number)
   endif
   try
     Sync(buf)
-    if !getbufvar(buf, '&modified')
+    # u で戻した時は、Vim には「変更なし」に見えることがあるので、中身でも確かめる
+    if !getbufvar(buf, '&modified') && (!filereadable(FileOf(buf)) || st[buf].base == Lines(buf))
       return
     endif
     mkdir(dir, 'p')
@@ -499,10 +500,9 @@ def ShowChunk(id: number, target = 0, row = 0)
   endif
   Labels()
   prop_remove({type: 'alma_out', bufnr: S.buf, all: true})
-  for [a, b] in [[d.journal, first - 1], [last + 1, len(d.lines)]]
-    if b >= a
-      prop_add(a, 1, {type: 'alma_out', bufnr: S.buf, end_lnum: b, end_col: len(d.lines[b - 1]) + 1})
-    endif
+  # 1行ずつ付ける。行をまたぐ印があると、後でその中の行を消した時に Vim の内部エラーになる
+  for l in filter(range(d.journal, first - 1) + (last < len(d.lines) ? range(last + 1, len(d.lines)) : []), (_, x) => d.lines[x - 1] != '')
+    prop_add(l, 1, {type: 'alma_out', bufnr: S.buf, length: len(d.lines[l - 1])})
   endfor
   Tell()
 enddef
@@ -872,8 +872,13 @@ export def Write(quiet = false)
     endif
   endfor
   # まとめがまだ無ければ、すぐ書ける。もうあれば、そのまとめの上で止まる（見返す時に、書き込みにならない）
+  # quiet なら、見るだけで書き始めない
   Repaint(buf)
-  if !empty(filter(doc.Parse(Lines()).items, (_, it) => it.id == id))
+  const has = !empty(filter(doc.Parse(Lines()).items, (_, it) => it.id == id))
+  if has || quiet
+    if !has
+      Goto(doc.Parse(Lines()).toc)
+    endif
     Look(id)
   else
     WriteItem(id)
@@ -1145,18 +1150,8 @@ export def Top()
   Plain()
   GotoSection(child)
 enddef
-# 同じ段の、次（前）へ。書いていない日は飛ばす
-export def Sibling(d: number)
-  const again = Valid() && S.kind == 'up'
-  const name = again ? NameOf(S.buf) : NameOf()
-  if name == ''
-    Say(T('almanote のファイルで使います'))
-    return
-  endif
-  if Valid()
-    CloseScreen(again ? S.right : 0)
-  endif
-  Save(bufnr())
+# 同じ段の、次（前）の名前。書いていない日は飛ばす。無ければ空
+def Neighbor(name: string, d: number): string
   var seen = {[name]: true}
   for n0 in Names_()
     var n = n0
@@ -1169,9 +1164,24 @@ export def Sibling(d: number)
   endfor
   const all = sort(keys(seen))
   const i = index(all, name) + d
-  if i >= 0 && i < len(all)
+  return i >= 0 && i < len(all) ? all[i] : ''
+enddef
+# 同じ段の、次（前）へ。書いていない日は飛ばす
+export def Sibling(d: number)
+  const again = Valid() && S.kind == 'up'
+  const name = again ? NameOf(S.buf) : NameOf()
+  if name == ''
+    Say(T('almanote のファイルで使います'))
+    return
+  endif
+  if Valid()
+    CloseScreen(again ? S.right : 0)
+  endif
+  Save(bufnr())
+  const to = Neighbor(name, d)
+  if to != ''
     Leave()
-    OpenName(all[i])
+    OpenName(to)
     Plain()
     Goto(1)
   else
@@ -1179,6 +1189,127 @@ export def Sibling(d: number)
   endif
   if again
     Write(true)
+  endif
+enddef
+
+# Ctrl＋矢印で動く前にいた所。下の階層へ戻った時に、続きから見られるように
+var spots: dict<dict<any>> = {}
+export def KeepView()
+  kept = winsaveview()
+enddef
+var kept: dict<any> = {}
+def ViewOf(w: number): dict<any>
+  win_execute(w, 'call almanote#KeepView()')
+  return kept
+enddef
+def Spot(): dict<any>
+  const on = Valid()
+  var s = {view: ViewOf(on ? S.right : win_getid()), id: 0, page: 1, child: '', left: {}}
+  return on ? extend(s, {id: S.id, page: S.page, child: S.child, left: ViewOf(S.left)}) : s
+enddef
+export def SetView(v: dict<any>)
+  winrestview(v)
+enddef
+def Restore(name: string)
+  if !has_key(spots, name)
+    return
+  endif
+  const s = spots[name]
+  if !Valid()
+    if s.id == 0 # 書く画面で見ていた所は、1画面では使わない
+      winrestview(s.view)
+    endif
+  elseif S.kind == 'toc'
+    if s.id > 0 && !empty(doc.Chunk(doc.Parse(Lines(S.buf)), s.id))
+      Look(s.id, 0, s.page)
+    endif
+  elseif s.child != ''
+    Goto(s.view.lnum, s.view.col)
+    const n = SectionAt(S.buf, line('.'))
+    if n != ''
+      ShowChild(n)
+    endif
+    if S.child ==# s.child
+      win_execute(S.left, 'call almanote#SetView(' .. string(s.left) .. ')')
+    endif
+  endif
+enddef
+# 日に、読むもの（ジャーナル）があるか
+def HasJournal(name: string): bool
+  if doc.Kind(name) != 'day'
+    return true
+  endif
+  if !filereadable(Path(name))
+    return false
+  endif
+  const l = doc.Texts(doc.Entries(doc.Raw(Path(name))))
+  const j = index(l, doc.JOURNAL)
+  return j >= 0 && !empty(filter(l[j + 1 :], (_, x) => doc.Text(x) && !doc.IsMark(x)))
+enddef
+# Ctrl＋矢印: 上（up）・下（down）の階層、同じ階層の前（prev）・次（next）へ。
+# 書く画面では、画面を開いたまま、左右の中身だけを入れ替える
+export def Go(to0: string)
+  const on = Valid()
+  const name = on ? NameOf(S.buf) : NameOf()
+  if name == ''
+    Say(T('almanote のファイルで使います'))
+    return
+  endif
+  SaveAll()
+  var to = ''
+  if to0 == 'up'
+    to = doc.Parent(name)
+    if to == ''
+      Say(T('ここが一番上です'))
+      return
+    endif
+  elseif to0 == 'down'
+    if doc.Kind(name) == 'day'
+      Say(T('ここが一番下です'))
+      return
+    endif
+    to = SectionAt(on ? S.buf : bufnr(), on ? line('.', S.right) : line('.'))
+    if to == '' || (doc.Kind(to) == 'day' && !filereadable(Path(to))) || (on && !HasJournal(to))
+      Say(T('下にまだ何もありません'))
+      return
+    endif
+  else
+    const d = to0 == 'next' ? 1 : -1
+    to = Neighbor(name, d)
+    while on && to != '' && !HasJournal(to)
+      to = Neighbor(to, d)
+    endwhile
+    if to == ''
+      Say(d > 0 ? T('ここが最後です') : T('ここが最初です'))
+      return
+    endif
+  endif
+  if mode() ==# 'i'
+    stopinsert
+  endif
+  Leave()
+  spots[name] = Spot()
+  const wide = on ? winwidth(S.left) : 0
+  const reading = on && win_getid() == S.left
+  if on
+    CloseScreen(S.right)
+  endif
+  Save(bufnr())
+  OpenName(to)
+  Plain()
+  GotoSection(to0 == 'up' ? name : '')
+  if on
+    Write(true)
+    if !Valid()
+      return
+    endif
+    win_execute(S.left, 'vertical resize ' .. wide)
+  endif
+  if to0 == 'down'
+    Restore(to)
+  endif
+  if reading
+    win_gotoid(S.left)
   endif
 enddef
 
@@ -2020,7 +2151,7 @@ def Attach(buf: number)
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
     ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gb', 'LinkBlock()'],
-    ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
+    ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
   ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()']] : [])
     for m in split(modes, '\zs')
       execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#%s<CR>', m, key, call)
@@ -2029,6 +2160,11 @@ def Attach(buf: number)
   for [m, key, k] in [['i', '<Space>', 'space'], ['i', '　', 'space'], ['n', '>>', '>>'], ['n', '<lt><lt>', '<<'], ['i', '<Tab>', 'tab'], ['i', '<S-Tab>', 'stab'], ['i', '<BS>', 'bs'], ['n', 'o', 'o']]
       + (day ? [['i', '<CR>', 'cr'], ['n', 'O', 'O'], ['n', 'cc', 'cc'], ['n', 'S', 'cc']] : [['n', 'p', 'p'], ['n', 'P', 'P']])
     execute printf('%snoremap <buffer> <silent> <expr> %s almanote#Or(''%s'', "%s")', m, key, k, key =~ '^<' ? substitute(key, '<\ze\a', '\\<', 'g') : key)
+  endfor
+  for [key, to] in items({Up: 'up', Down: 'down', Left: 'prev', Right: 'next'})
+    for m in ['n', 'i']
+      execute printf('%snoremap <buffer> <silent> <expr> <C-%s> almanote#Arrow("%s", "\<C-%s>")', m, key, to, key)
+    endfor
   endfor
   # gj は「今日」に使うので、折り返した行の中の上下は j / k で
   for key in ['j', 'k']
@@ -2055,6 +2191,13 @@ def Attach(buf: number)
     execute printf('autocmd BufUnload <buffer=%d> call almanote#Gone(%d)', buf, buf)
   augroup END
   Render(buf)
+enddef
+# Ctrl＋矢印。gT でオフなら、いつもの Vim の動き
+export def Arrow(to: string, key: string): string
+  return conf.conf.arrows ? "\<Cmd>call almanote#Go('" .. to .. "')\<CR>" : key
+enddef
+export def Quick()
+  pick.Quick()
 enddef
 export def SyncLater()
   timer_start(0, (_) => Watch(0))

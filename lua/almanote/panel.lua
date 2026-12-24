@@ -181,6 +181,36 @@ function M.open(o)
   map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gg', 'G' }, function() end)
 end
 
+--- gT: よく切り替えるものだけの、小さい窓
+function M.quick(o)
+  local buf, items, k = api.nvim_create_buf(false, true), settings.QUICK, 1
+  vim.bo[buf].bufhidden = 'wipe'
+  local w = 0
+  for _, it in ipairs(items) do w = math.max(w, width(T(it.label))) end
+  local win
+  local function draw()
+    vim.bo[buf].modifiable = true
+    api.nvim_buf_set_lines(buf, 0, -1, false, vim.tbl_map(function(it) return ' ' .. pad(T(it.label), w + 3) .. shown(it, o.conf, o.dir) end, items))
+    vim.bo[buf].modifiable = false
+    if win then api.nvim_win_set_cursor(win, { k, 0 }) end
+  end
+  draw()
+  win = float(buf, 'gT', T('Enter 切り替え  Esc 閉じる'), math.max(w + 10, width(T('Enter 切り替え  Esc 閉じる')) + 4), #items)
+  api.nvim_win_set_config(win, { height = #items })
+  vim.wo[win][0].cursorline = true
+  local function map(keys, cb) for _, x in ipairs(keys) do vim.keymap.set('n', x, cb, { buffer = buf, silent = true, nowait = true }) end end
+  local function move(d) return function() k = math.max(1, math.min(#items, k + d)) draw() end end
+  map({ 'j', '<Down>', '<Tab>' }, move(1))
+  map({ 'k', '<Up>', '<S-Tab>' }, move(-1))
+  map({ '<CR>', '<Space>', 'h', 'l', '<Left>', '<Right>' }, function()
+    local ok, why = pcall(settings.save, o.conf, items[k].key, not settings.get(o.conf, items[k].key))
+    if not ok then vim.notify('almanote: ' .. T('設定を保存できませんでした: ') .. tostring(why), vim.log.levels.WARN) end
+    draw()
+  end)
+  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
+  map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
+end
+
 --- 一覧から選ぶ。動かすと、その場で試せる。右に寄せて、書いたものが見えるようにする
 function M.choose(o, it)
   local was, done = settings.get(o.conf, it.key), false
