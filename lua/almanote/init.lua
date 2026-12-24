@@ -1627,7 +1627,10 @@ local function attach(buf)
   local g = api.nvim_create_augroup('almanote.buf' .. buf, { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, buffer = buf, callback = cb }) end
   api.nvim_create_autocmd('BufWriteCmd', { group = g, buffer = buf, callback = function(a)
-    write_file(buf, vim.fn.fnamemodify(a.match, ':p'))
+    local p = vim.fn.fnamemodify(a.match, ':p')
+    -- 見張りが気づく前に外（GUI・AI・同期）で書かれた分を、上書きして消さない
+    if vim.fs.normalize(p) == vim.fs.normalize(api.nvim_buf_get_name(buf)) then sync(buf) end
+    write_file(buf, p)
     watch()
   end })
   au({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, function()
