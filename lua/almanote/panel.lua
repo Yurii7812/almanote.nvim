@@ -53,6 +53,7 @@ local function shown(it, conf, dir)
   local v = settings.get(conf, it.key)
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
   if it.key == 'lang' then return lang.NAMES[v] end
+  if it.choices then return tostring(v) end
   if it.from then return v == 0 and T('端末のまま') or tostring(v) end
   if it.percent then return ('%d%%'):format(math.floor(v * 100 + 0.5)) end
   return T('%d行'):format(v)

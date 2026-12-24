@@ -13,3 +13,4 @@ jobs:
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/run.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/paste.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/gm.lua
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/panel.lua
