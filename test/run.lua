@@ -171,6 +171,49 @@ eq((m.read_journal({ name = '../note' })), nil)
 eq((m.read_journal({ name = '2026-12-01' })), nil)
 eq(m.search_journal({ query = '本文　index' }), '2026-12-22(1) 7行目: 本文 Index')
 eq(m.list_journal({}), '一番上: index\n年: 2026\n月: 2026-12\n週: 2026-12-w4\n日: 2026-12-23 2026-12-22')
+-- 取り消す：最後に入れた1回分だけ
+do
+  local ud = vim.fn.tempname()
+  local u = require('almanote.mcp').new({ dir = ud, state = ud .. '/s/a.json', today = function() return '2026-12-23' end })
+  local uf = ud .. '/2026-12-23.md'
+  local function now() return vim.list_slice(tree.read(uf), 7) end
+  local function edit(f) local l = tree.read(uf) f(l) tree.write(uf, table.concat(l, '\n') .. '\n') end
+  eq((u.undo_journal()), nil)
+  assert(u.add_journal({ topics = { '一' } }))
+  local one = now()
+  assert(u.add_journal({ topics = { '二\n二の続き', '三' } }))
+  assert(u.fix_journal({ old = '三', new = '参' })) -- 直した後でも取り消せる
+  assert(u.undo_journal():find('二の続き\n\n---\n\n参', 1, true))
+  eq(now(), one)
+  eq((u.undo_journal()), nil) -- 続けて前のものまでは消さない
+  eq((u.fix_journal({ old = '参', new = 'x' })), nil)
+  eq(now(), one)
+  -- 後ろに手で書いた文は残る
+  assert(u.add_journal({ topics = { '四' } }))
+  edit(function(l) vim.list_extend(l, { '', '手書き' }) end)
+  assert(u.undo_journal())
+  eq(now(), vim.list_extend(vim.deepcopy(one), { '', '手書き' }))
+  -- 書き換えられていたら、触らない
+  assert(u.add_journal({ topics = { '五\n六' } }))
+  edit(function(l) l[#l] = '六を書き換えた' end)
+  local kept = now()
+  eq((u.undo_journal()), nil)
+  eq(now(), kept)
+  -- 目次にまとめた後は、触らない
+  vim.fn.delete(uf)
+  assert(u.add_journal({ topics = { '七' } }))
+  tree.write(uf, table.concat({ '# 2026-12-23（水）', '', '# 目次', '- [1](#1) まとめ', '', doc.JOURNAL, '', '<a id="1"></a>', '七', '' }, '\n'))
+  eq((u.undo_journal()), nil)
+  assert(vim.tbl_contains(tree.read(uf), '七'))
+  -- 一番上を消しても、区切りだけが頭に残らない
+  vim.fn.delete(uf)
+  assert(u.add_journal({ topics = { '八' } }))
+  edit(function(l) vim.list_extend(l, { '', '---', '', '九' }) end)
+  assert(u.undo_journal())
+  local head = tree.read(uf)
+  eq(head[#head], '九')
+  assert(not vim.tbl_contains(vim.list_slice(head, 4), '---'))
+end
 -- 書き込めるが、読めない設定：どの返事にも、前に書いたものが出ない
 do
   local bd, on = vim.fn.tempname(), true
@@ -189,7 +232,7 @@ do
   local function hello() local i = b.rpc({ id = 1, method = 'initialize' }).result.instructions said[#said + 1] = i return i end
   assert(not hello():find('search_journal', 1, true) and hello():find('書き方', 1, true))
   local names = vim.tbl_map(function(t) assert(not t.description:find('[[', 1, true)) return t.name end, b.rpc({ id = 1, method = 'tools/list' }).result.tools)
-  eq(names, { 'add_journal', 'read_manual', 'attach_journal', 'fix_journal' })
+  eq(names, { 'add_journal', 'read_manual', 'attach_journal', 'fix_journal', 'undo_journal' })
   for _, n in ipairs({ 'list_journal', 'read_journal', 'search_journal', 'list_almalog', 'read_almalog', 'search_almalog' }) do eq((call(n, { query = '秘密', name = '2026-12-23' })), false) end
   call('read_manual')
   local good, text = call('add_journal', { topics = { '新しい言葉' } })
@@ -205,6 +248,10 @@ do
   eq(f1, f2) eq(f2, f3)
   assert(call('fix_journal', { old = '新しい', new = '真新しい' })) -- 今入れたものは直せる
   eq(tree.read(bd .. '/2026-12-23.md')[#tree.read(bd .. '/2026-12-23.md')], '真新しい言葉')
+  local _, u1 = call('undo_journal')
+  assert(not u1:find('真新しい', 1, true))
+  eq((call('undo_journal')), false)
+  eq(tree.read(bd .. '/2026-12-23.md')[#tree.read(bd .. '/2026-12-23.md')], '手書きの秘密')
   for _, t in ipairs(said) do assert(not t:find('秘密', 1, true) and not t:find('ひみつの', 1, true), t) end
   on = true
   assert(call('search_journal', { query = '秘密' }))

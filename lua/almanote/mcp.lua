@@ -1,5 +1,5 @@
 -- MCP の中身。AI にできるのは、読む・探すことと、話した言葉（と、前のブロックへのリンク）をジャーナルに入れること、自分が入れた言葉を直すことだけ。
--- 頼まれた画像や資料を付けることもできる。消す・目次や結論を書く・手で書いた文章を直す道具は、わざと用意しない
+-- 頼まれた画像や資料を付けることと、自分が最後に入れたものを取り消すこともできる。ほかのものを消す・目次や結論を書く・手で書いた文章を直す道具は、わざと用意しない
 local dates = require('almanote.dates')
 local doc = require('almanote.doc')
 local manual = require('almanote.manual')
@@ -23,6 +23,7 @@ almanote は、本人が自分の言葉で書くジャーナルです。あな�
 - 「ジャーナルに入れて」「書いて」と言われた時、または本人がジャーナルとして話している時だけ入れる。
 - 直す（fix_journal）のは、本人に「ここを直して」と言われた時だけ。
 - 入れた文章に、前に書いたブロックへのリンクを付けられる（下の「リンク」）。
+- 取り消す（undo_journal）のは、本人に「取り消して」「今のは消して」と言われた時だけ。言葉の間違いは、取り消さずに fix_journal で直す。
 - 入れた後は、入った文章をそのまま見せる。それ以上の感想は、聞かれない限り言わない。
 
 # 画像・資料を付ける
@@ -145,15 +146,28 @@ local TOOLS = {
     },
     annotations = { readOnlyHint = false, destructiveHint = false, idempotentHint = false, openWorldHint = false },
   },
+  {
+    name = 'undo_journal',
+    title = '最後に入れた話を取り消す',
+    description = '本人に取り消してと頼まれた時だけ使う。add_journal か attach_journal で最後に入れた1回分だけを、ジャーナルから消す。それより前のもの、本人が書いた文章、本人が後から書き換えたものは消せない。',
+    inputSchema = { type = 'object', properties = vim.empty_dict(), additionalProperties = false },
+    annotations = { readOnlyHint = false, destructiveHint = true, idempotentHint = false, openWorldHint = false },
+  },
 }
 
 -- 前の名前（almalog）の時の道具の名前。つなぎ直していない AI アプリからも使えるように
 local OLD = { list_almalog = 'list_journal', read_almalog = 'read_journal', search_almalog = 'search_journal' }
 
 -- 設定（gH）で止められるもの
-local ALLOW = { list_journal = 'read', read_journal = 'read', search_journal = 'read', add_journal = 'add', fix_journal = 'fix', attach_journal = 'attach' }
+local ALLOW = { list_journal = 'read', read_journal = 'read', search_journal = 'read', add_journal = 'add', fix_journal = 'fix', undo_journal = 'fix', attach_journal = 'attach' }
 
 local LINK = '%[%[(%d%d%d%d%-%d%d%-%d%d)%((%d+)%)%]%]' -- [[2026-12-22(1)]]
+
+local function api_buf(lines)
+  local b = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
+  return b
+end
 
 local tree = require('almanote.tree')
 local read, write = tree.read, tree.write
@@ -338,15 +352,26 @@ function M.new(opts)
     end
     local added = {}
     if lines[#lines]:match('%S') then added[1] = '' end
+    local pre, from = {}, 1 -- 話題ごとの、前に入れた空行と区切り
     for i, p in ipairs(parts) do
       if i > 1 or not (empty or continue) then vim.list_extend(added, i > 1 and { '', '---', '' } or { '---', '' }) end
+      pre[i] = vim.list_slice(added, from)
       vim.list_extend(added, p)
+      from = #added + 1
     end
     vim.list_extend(lines, added)
     tree.save(file(name), lines)
     tree.link(opts.dir, name)
     while added[1] == '' do table.remove(added, 1) end
-    return name, table.concat(added, '\n')
+    return name, table.concat(added, '\n'), pre
+  end
+
+  --- 入れたものを覚える（直す・取り消すのに使う）。n は、何回目に入れたものか
+  local function remember(name, parts, pre, file_too)
+    local t = log()
+    local n = (t[#t] and t[#t].n or 0) + 1
+    for i, p in ipairs(parts) do t[#t + 1] = { file = name, lines = p, pre = pre[i], n = n, attached = file_too } end
+    save_log(t)
   end
 
   function self.add_journal(a)
@@ -361,12 +386,9 @@ function M.new(opts)
     end
     local bad = link(parts)
     if bad then return nil, bad end
-    local name, added = put(parts, a.continue)
+    local name, added, pre = put(parts, a.continue)
     if not name then return nil, added end
-    local t = log()
-    local n = (t[#t] and t[#t].n or 0) + 1 -- 何回目に入れたものか
-    for _, p in ipairs(parts) do t[#t + 1] = { file = name, lines = p, n = n } end
-    save_log(t)
+    remember(name, parts, pre)
     if blind() then -- 今日もう何か書いてあるかも、返事に出さない
       added = table.concat(vim.tbl_map(function(p) return table.concat(p, '\n') end, parts), '\n\n---\n\n')
     end
@@ -375,8 +397,9 @@ function M.new(opts)
 
   --- 本文に入れる行を、今日の一番下に付ける
   local function attach(line, continue)
-    local name, why = put({ { line } }, continue)
+    local name, why, pre = put({ { line } }, continue)
     if not name then return nil, why end
+    remember(name, { { line } }, pre, true)
     return name .. ' に付けました。\n\n' .. line
   end
 
@@ -415,12 +438,15 @@ function M.new(opts)
     if n(old) > 100 then return nil, 'old が長すぎます。間違っている言葉だけを指定してください' end
     if n(new) > n(old) * 2 + 10 then return nil, '元より長くなりすぎます。書き足すことには使えません' end
     if new:match('^#+%s') or new:find('<a id=', 1, true) or new:find('<time ', 1, true) then return nil, '見出しや目印は書けません' end
-    local t, hits = log(), {}
+    local all, hits = log(), {}
+    local t = all
+    t = vim.tbl_filter(function(e) return not e.attached end, t)
     local last = t[#t] and t[#t].n
     local files = {}
     for k, e in ipairs(t) do
       -- 読めない設定の時は、最後に入れた文章だけ。前のものは、有るかどうかも教えない
       if blind() and not (k == #t or last and e.n == last) then goto next end
+      if e.undone then goto next end
       files[e.file] = files[e.file] or read(file(e.file)) or {}
       for i, l in ipairs(e.lines) do
         if l:find(old, 1, true) then
@@ -445,7 +471,7 @@ function M.new(opts)
     lines[h.at] = fixed
     tree.save(file(h.e.file), lines)
     h.e.lines[h.i] = fixed
-    save_log(t)
+    save_log(all)
     return ('%s を直しました。\n\n前: %s\n後: %s'):format(h.e.file, h.line, fixed)
   end
 
@@ -454,6 +480,57 @@ function M.new(opts)
     if not blind() then return text, why end
     if text then return '直しました。\n\n前: ' .. a.old .. '\n後: ' .. a.new end
     return nil, '直せませんでした。直せるのは、最後に入れた文章の中の、1か所に決まる短い言葉だけです。前後の言葉も含めて指定するか、本人に almanote で直してもらってください'
+  end
+
+  --- 最後に入れた1回分を消す。入れた時のまま、続いて残っている時だけ
+  function self.undo_journal()
+    local t = log()
+    local last = t[#t]
+    if not last or not last.n or last.undone then return nil, '取り消せるものがありません。取り消せるのは、最後に入れた1回分だけです' end
+    local want, texts = {}, {}
+    for _, e in ipairs(t) do
+      if e.n == last.n then
+        vim.list_extend(want, e.pre or {})
+        vim.list_extend(want, e.lines)
+        texts[#texts + 1] = table.concat(e.lines, '\n')
+      end
+    end
+    local lines = read(file(last.file)) or {}
+    local at, many
+    for i = 1, #lines - #want + 1 do
+      local same = true
+      for k, l in ipairs(want) do if lines[i + k - 1] ~= l then same = false break end end
+      if same then at, many = i, at ~= nil end
+    end
+    if not at or many then return nil, '入れた後に書き換えられているので、取り消せません。本人が almanote で消してください' end
+    local out = vim.list_slice(lines, 1, at - 1)
+    vim.list_extend(out, lines, at + #want)
+    -- 目次から指されているブロックが空になるなら、消さない
+    local function used(l)
+      local b = api_buf(l)
+      local d, n = doc.parse(b), 0
+      for _, it in ipairs(d.items) do
+        local first, to = doc.chunk(d, it.id)
+        if first and table.concat(d.lines, '', first, to):match('%S') then n = n + 1 end
+      end
+      vim.api.nvim_buf_delete(b, { force = true })
+      return n
+    end
+    if used(out) < used(lines) then return nil, 'もう目次にまとめられているので、取り消せません。本人が almanote で消してください' end
+    -- 一番上を消した時に、区切りだけが頭に残らないように
+    local j
+    for i, l in ipairs(out) do if l == doc.JOURNAL then j = i break end end
+    local k = j and j + 1
+    while k and out[k] and (not out[k]:match('%S') or doc.is_mark(out[k])) do k = k + 1 end
+    if k and out[k] == '---' and k >= at then
+      table.remove(out, k)
+      while out[k] == '' do table.remove(out, k) end
+    end
+    tree.save(file(last.file), out)
+    for _, e in ipairs(t) do if e.n == last.n then e.undone = true end end
+    save_log(t)
+    if blind() then return '最後に入れた話を取り消しました。' end
+    return last.file .. ' から取り消しました。消したもの:\n\n' .. table.concat(texts, '\n\n---\n\n')
   end
 
   --- JSON-RPC の1件。返事が要らなければ nil
@@ -494,7 +571,7 @@ function M.new(opts)
       end
       local function no(text) return ok({ content = { { type = 'text', text = text } }, isError = true }) end
       if ALLOW[tool] == 'read' and blind() then return no('本人が、あなたには読めないように設定しています。書き込むことだけができます') end
-      if not allowed(tool) then return no('本人が、設定（gH）でこれを止めています。使いたい時は、本人に gH で「' .. ({ read = '読む・探す', add = '入れる', fix = '直す', attach = '添付' })[ALLOW[tool]] .. '」をオンにしてもらってください') end
+      if not allowed(tool) then return no('本人が、設定（gH）でこれを止めています。使いたい時は、本人に gH で「' .. ({ read = '読む・探す', add = '入れる', fix = '直す・取り消す', attach = '添付' })[ALLOW[tool]] .. '」をオンにしてもらってください') end
       if tool == 'add_journal' and (seen ~= manual.read(conf.lang) or os.time() - seen_at > 1800) then
         return no('まだ入れていません。下の「書き方のマニュアル」に合わせて改行・空行・区切りを整え（言葉は変えない）、もう一度 add_journal を呼んでください。\n\n' .. self.read_manual())
       end

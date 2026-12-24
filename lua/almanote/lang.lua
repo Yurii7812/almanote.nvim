@@ -137,7 +137,7 @@ M.TEXT = {
   ['Enter で開いて書き換える。AI は入れる前に必ずこれを読みます'] = { 'Press Enter to edit. The AI always reads this before adding anything', 'Enter — изменить. ИИ всегда читает это перед записью' },
   ['読む・探す'] = { 'Read and search', 'Читать и искать' }, ['AI がノートを読んだり、言葉で探したりする。オフなら、AI は書き込むだけで、中身は読めません'] = { 'Let the AI read and search your notes. When off, the AI can only write and cannot read anything', 'ИИ может читать и искать в записях. Если выключено, ИИ только записывает и ничего не может прочитать' },
   ['入れる'] = { 'Add', 'Добавлять' }, ['AI が話した言葉を今日のジャーナルに足す'] = { "Let the AI add your spoken words to today's journal", 'ИИ может добавлять сказанное вами в сегодняшний журнал' },
-  ['直す'] = { 'Fix', 'Исправлять' }, ['AI が、自分で入れた言葉を1か所ずつ直す'] = { 'Let the AI fix words it added itself, one at a time', 'ИИ может исправлять добавленные им слова, по одному месту' },
+  ['直す・取り消す'] = { 'Fix and undo', 'Исправлять и отменять' }, ['AI が、自分で入れた言葉を1か所ずつ直したり、最後に入れた話を取り消したりする'] = { 'Let the AI fix words it added itself, one at a time, and undo the last thing it added', 'ИИ может исправлять добавленные им слова, по одному месту, и отменять последнее добавленное' },
   ['添付'] = { 'Attach', 'Прикреплять' }, ['AI が画像や資料を今日のジャーナルに付ける'] = { "Let the AI attach images and files to today's journal", 'ИИ может прикреплять изображения и файлы к сегодняшнему журналу' },
   ['開く'] = { 'open', 'открыть' }, ['オン'] = { 'on', 'вкл.' }, ['オフ'] = { 'off', 'выкл.' }, ['%d行'] = { '%d lines', '%d стр.' },
   ['↑↓ 選ぶ  ←→ 変える  Enter 開く・変える  Esc 閉じる'] = { '↑↓ select  ←→ change  Enter open/change  Esc close', '↑↓ выбор  ←→ изменить  Enter открыть/изменить  Esc закрыть' },

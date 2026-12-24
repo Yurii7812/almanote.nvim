@@ -39,7 +39,7 @@ M.ITEMS = {
   { act = 'manual', label = '書き方のマニュアル', help = 'Enter で開いて書き換える。AI は入れる前に必ずこれを読みます' },
   { key = 'mcp.read', label = '読む・探す', help = 'AI がノートを読んだり、言葉で探したりする。オフなら、AI は書き込むだけで、中身は読めません' },
   { key = 'mcp.add', label = '入れる', help = 'AI が話した言葉を今日のジャーナルに足す' },
-  { key = 'mcp.fix', label = '直す', help = 'AI が、自分で入れた言葉を1か所ずつ直す' },
+  { key = 'mcp.fix', label = '直す・取り消す', help = 'AI が、自分で入れた言葉を1か所ずつ直したり、最後に入れた話を取り消したりする' },
   { key = 'mcp.attach', label = '添付', help = 'AI が画像や資料を今日のジャーナルに付ける' },
   { section = '使い方' },
   { act = 'tutorial', label = '練習', help = 'Enter で、練習用のノートを使って一通りやってみる（5分くらい）' },
