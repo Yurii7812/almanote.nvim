@@ -890,19 +890,11 @@ function M.write(quiet)
   render(buf)
   fold_journal()
   busy = false
-  -- 続きから。全部終わっていれば、読み返せるように最初の行へ
+  -- 直前に書いた文のあるブロックから。時刻の無い日は、最後のブロック
   local d = doc.parse(buf)
-  local done = 0
-  for _, it in ipairs(d.items) do
-    local _, _, i = doc.chunk(d, it.id)
-    done = math.max(done, i or 0)
-  end
-  if d.marks[done + 1] then
-    write_item(d.marks[done + 1].id)
-  else
-    api.nvim_win_set_cursor(right, { d.items[1].lnum, 0 })
-    show_chunk(d.items[1].id)
-  end
+  local wrote, id = stamp.latest(track(buf)) or #d.lines, d.marks[1].id
+  for _, m in ipairs(d.marks) do if m.lnum <= wrote then id = m.id end end
+  write_item(id)
   local toc = doc.parse(buf).toc
   api.nvim_win_call(right, function() fn.winrestview({ topline = toc }) end)
 end

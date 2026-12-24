@@ -120,6 +120,15 @@ function M.update(prev, lines, now, gone)
   return out
 end
 
+--- 一番新しく書いた行。同じ時刻なら下の行。時刻がどこにも無ければ nil
+function M.latest(entries)
+  local at
+  for i, t in pairs(M.shown(entries)) do
+    if t and (not at or t > entries[at].c or (t == entries[at].c and i > at)) then at = i end
+  end
+  return at
+end
+
 --- 日のファイルか
 function M.is_day(path) return dates.kind((vim.fs.basename(path):gsub('%.md$', ''))) == 'day' end
 
