@@ -133,9 +133,9 @@ function M.open(o)
     if it.key == 'font' then
       if d == 0 then v = 0 end
       if v == o.conf.font then return draw() end
-      -- 端末が聞いてくれた時だけ覚える
-      return require('almanote.font').set(v, function(why)
-        if not why then
+      -- 端末が聞いてくれた時だけ覚える（keep は、開き直せば効く時）
+      return require('almanote.font').set(v, function(why, keep)
+        if not why or keep then
           local ok, e = pcall(settings.save, o.conf, 'font', v)
           if not ok then why = T('設定を保存できませんでした: ') .. tostring(e) end
         end

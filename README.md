@@ -206,7 +206,7 @@ almanote mcp web
 
 言語は日本語・英語・ロシア語です。変わるのは画面だけで、ノートの中身（`# 目次` など）は書き換わりません。
 
-「文字の大きさ」を変えられる端末は、kitty と Alacritty です。閉じると端末は元の大きさに戻ります。kitty は、`~/.config/kitty/kitty.conf` に次の2行を足して、開き直しておきます。
+「文字の大きさ」を変えられる端末は、Konsole・kitty・Alacritty です。閉じると端末は元の大きさに戻ります。Konsole は、初めて変えた時に1回だけ、全部閉じて開き直します（大きさごとのプロファイル `almanote-8`〜`almanote-40` を、Konsole に足すためです）。kitty は、`~/.config/kitty/kitty.conf` に次の2行を足して、開き直しておきます。
 
 ```
 allow_remote_control socket-only

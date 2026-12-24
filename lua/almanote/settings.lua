@@ -4,7 +4,7 @@ local fn, uv = vim.fn, vim.uv
 
 M.DEFAULT = {
   lang = 'ja', -- 画面の言葉。ja・en・ru
-  font = 0, -- 文字の大きさ。0 なら端末のまま（変えられるのは kitty と Alacritty）
+  font = 0, -- 文字の大きさ。0 なら端末のまま（変えられるのは Konsole・kitty・Alacritty）
   lines = 30, -- 何行ごとに区切るか
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）

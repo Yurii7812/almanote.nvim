@@ -116,6 +116,8 @@ M.TEXT = {
   ['画面の言葉。ノートの中身は書き換わりません'] = { 'Language of the interface. Your notes are not changed', 'Язык интерфейса. Сами заметки не меняются' },
   ['文字の大きさ'] = { 'Font size', 'Размер шрифта' }, ['端末のまま'] = { 'as in terminal', 'как в терминале' },
   ['←→ で変え、Enter で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります'] = { '←→ to change, Enter to go back to the terminal\'s size. Closing almanote restores the terminal', '←→ — изменить, Enter — вернуть размер терминала. После закрытия almanote размер восстановится' },
+  ['Konsole に頼めませんでした。Ctrl と + か - で変えてください'] = { 'Could not reach Konsole. Use Ctrl with + or -', 'Не удалось обратиться к Konsole. Используйте Ctrl и + или -' },
+  ['Konsole を全部閉じて開き直すと、この大きさになります（初めの1回だけ）'] = { 'Close all Konsole windows and reopen to get this size (only the first time)', 'Закройте все окна Konsole и откройте снова, чтобы применить размер (только в первый раз)' },
   ['kitty.conf に「allow_remote_control socket-only」と「listen_on unix:/tmp/kitty」を足して、kitty を開き直すと変えられます'] = { 'Add "allow_remote_control socket-only" and "listen_on unix:/tmp/kitty" to kitty.conf, then reopen kitty', 'Добавьте в kitty.conf «allow_remote_control socket-only» и «listen_on unix:/tmp/kitty», затем перезапустите kitty' },
   ['この端末では、ここから変えられません。Cmd と + か - で変えてください'] = { 'This terminal can\'t be changed from here. Use Cmd with + or -', 'В этом терминале отсюда изменить нельзя. Используйте Cmd и + или -' },
   ['この端末では、ここから変えられません。Ctrl と + か - で変えてください'] = { 'This terminal can\'t be changed from here. Use Ctrl with + or -', 'В этом терминале отсюда изменить нельзя. Используйте Ctrl и + или -' },

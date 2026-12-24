@@ -373,6 +373,18 @@ do
   local set, it = require('almanote.settings'), nil
   for _, x in ipairs(set.ITEMS) do if x.key == 'font' then it = x end end
   eq({ set.step(it, 0, 1), set.step(it, 0, -1), set.step(it, 12, 1), set.step(it, 8, -1), set.step(it, 40, 1) }, { 12, 0, 13, 0, 40 })
+  -- どの端末に頼むか。Konsole から開いた別の端末を、Konsole と間違えない
+  local keep, names = {}, { 'TMUX', 'STY', 'SSH_TTY', 'TERM', 'TERM_PROGRAM', 'KITTY_WINDOW_ID', 'ALACRITTY_SOCKET', 'ALACRITTY_WINDOW_ID', 'KONSOLE_DBUS_SERVICE', 'KONSOLE_DBUS_SESSION' }
+  for _, n in ipairs(names) do keep[n] = vim.env[n] end
+  local function kind(e)
+    for _, n in ipairs(names) do vim.env[n] = e[n] end
+    return require('almanote.font').kind() or '-'
+  end
+  local K = { KONSOLE_DBUS_SERVICE = ':1.0', KONSOLE_DBUS_SESSION = '/Sessions/1', TERM = 'xterm-256color' }
+  local function with(x) return vim.tbl_extend('force', K, x) end
+  local got = { kind(K), kind(with({ TERM = 'xterm-kitty' })), kind(with({ TERM_PROGRAM = 'WezTerm' })), kind(with({ TMUX = 'x' })), kind(with({ KITTY_WINDOW_ID = '1' })), kind({ TERM = 'xterm' }) }
+  for _, n in ipairs(names) do vim.env[n] = keep[n] end
+  eq(got, { 'konsole', 'kitty', '-', '-', 'konsole', '-' })
 end
 -- 言葉。コードにある文言は全部訳があり、差し込む所の数も合う
 local lang = require('almanote.lang')
