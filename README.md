@@ -36,6 +36,10 @@ irm https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.ps1 |
 - 画像の表示・文字の大きさ・AI とつなぐ設定・練習は、Neovim の方だけです。画像は名前で出ます
 - 30行ごとの目印の行は、`gm` を閉じている間は空の行に見えます。ファイルの中身は Neovim の時と同じです
 
+### スマホと合わせる
+
+[画面版](https://github.com/Yurii7812/almanote)を入れて、その設定の「スマホと合わせる」で一度つなぎます。あとは Neovim・Vim を開いている間も、窓を開かずに合います（Linux・Mac）。
+
 ### 初めて起動した時
 
 1. **言葉**を選びます（日本語・English・Русский）

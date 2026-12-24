@@ -16,11 +16,13 @@ jobs:
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/panel.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/vimdata.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/vimcases.lua "$RUNNER_TEMP/cases.json" 1
+          NVIM="$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" sh test/phone.sh
       - name: Vim（Debian 12 の 9.0 と、新しい Vim）
         run: |
           for image in debian:12 debian:13; do
             docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/cases.json:/cases.json:ro" -w /src "$image" sh -ec '
               apt-get -qq update && apt-get -qq install -y vim-nox >/dev/null 2>&1
               CASES=/cases.json OUT=/tmp/parity vim -Nu NONE -i NONE -es -S test/parity.vim </dev/null || { cat /tmp/parity; exit 1; }
-              LANG=C.UTF-8 sh test/vim.sh'
+              LANG=C.UTF-8 sh test/vim.sh
+              LANG=C.UTF-8 sh test/phone.sh'
           done

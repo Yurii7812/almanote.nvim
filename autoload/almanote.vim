@@ -2088,12 +2088,29 @@ def ChooseDir(): bool
   return false
 enddef
 # :Almanote
+# 画面版でスマホとつないであれば、Vim を開いている間も合わせる。受け口は画面版のもの（窓は出ない）。
+# つないでいなければ、向こうがすぐ終わる。Vim が終わると、標準入力が閉じて終わる
+var phone: job
+def Phone()
+  if has('win32') || job_status(phone) == 'run'
+    return
+  endif
+  var cmd = exepath('almanote-app')
+  if cmd == ''
+    cmd = expand('~/.local/bin/almanote-app')
+  endif
+  # 前の版の画面版は --sync を知らず、窓が開いてしまう
+  if filereadable(cmd) && join(readfile(cmd, '', 40), ' ') =~ '--sync'
+    phone = job_start([cmd, '--sync'], {out_io: 'null', err_io: 'null'})
+  endif
+enddef
 export def Start()
   if &encoding !=# 'utf-8'
     Warn('set encoding=utf-8')
     return
   endif
   Setup()
+  Phone()
   if dir == ''
     dir = FindDir()
     if dir != '' && !isdirectory(dir) && $ALMANOTE_DIR == ''

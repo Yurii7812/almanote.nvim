@@ -1835,6 +1835,7 @@ function M.setup(opts)
 
   local g = api.nvim_create_augroup('almanote', { clear = true })
   local function au(ev, cb) api.nvim_create_autocmd(ev, { group = g, callback = cb }) end
+  if vim.v.vim_did_enter == 1 then require('almanote.phone').start() else au('VimEnter', function() require('almanote.phone').start() end) end
   au({ 'BufReadPost', 'BufNewFile' }, function(a)
     if a.event == 'BufReadPost' and name_of(a.buf) then load(a.buf) end
     attach(a.buf)
