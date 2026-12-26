@@ -616,7 +616,10 @@ def Tell()
   var new = ''
   if Valid()
     if S.kind == 'toc' && S.id > 0
-      new = printf(T('ブロック%d  %d/%d'), S.id, S.page, S.total)
+      # 見えている所がブロックなので、ふだんは何も出さない。入り切らない時だけ
+      if S.total > 1
+        new = (S.page < S.total ? T('続きあり') .. ' ' : '') .. S.page .. '/' .. S.total
+      endif
     elseif S.kind == 'up'
       const [first, last] = LeftSpan()
       var out: list<string> = []

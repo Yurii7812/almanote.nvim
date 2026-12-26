@@ -580,7 +580,8 @@ local function tell()
   if valid() then
     local first, last = span()
     if S.kind == 'toc' and S.id and S.page_total then
-      new = T('ブロック%d  %d/%d'):format(S.id, S.page, S.page_total)
+      -- 見えている所がブロックなので、ふだんは何も出さない。入り切らない時だけ
+      if S.page_total > 1 then new = (S.page < S.page_total and T('続きあり') .. ' ' or '') .. S.page .. '/' .. S.page_total end
     elseif first and last <= api.nvim_buf_line_count(api.nvim_win_get_buf(S.left)) then
       local buf, out = api.nvim_win_get_buf(S.left), {}
       local down = below(last)

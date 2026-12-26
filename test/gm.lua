@@ -22,8 +22,19 @@ local left = api.nvim_tabpage_list_wins(0)[1]
 assert(left ~= right)
 local function eq(a, b) assert(vim.deep_equal(a, b), vim.inspect(a) .. ' != ' .. vim.inspect(b)) end
 local function hint(block, p, total)
-  local text = ('Block %d  %d/%d'):format(block, p, total)
-  assert(vim.wait(1000, function() return M.hint():find(text, 1, true) ~= nil end), M.hint())
+  -- 全部見えている時は、何も出ない
+  local text = total > 1 and ((p < total and 'more ' or '') .. p .. '/' .. total)
+  local function at()
+    return api.nvim_win_call(left, function()
+      for l = fn.line('w0'), 1, -1 do local id = fn.getline(l):match('^<a id="(%d+)">') if id then return tonumber(id) end end
+    end)
+  end
+  local ok = vim.wait(1000, function()
+    if at() ~= block then return false end
+    if text then return M.hint():find(text, 1, true) ~= nil end
+    return not M.hint():find('%d/%d')
+  end)
+  assert(ok, ('%s / %s %d'):format(M.hint(), tostring(at()), block))
 end
 local function view() return api.nvim_win_call(left, fn.winsaveview) end
 hint(2, 1, 1) -- 時刻の無い日は、最後のブロックから
