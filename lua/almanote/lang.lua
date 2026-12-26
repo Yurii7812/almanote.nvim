@@ -154,7 +154,7 @@ M.TEXT = {
   -- 書く・移動
   ['外でも同じ所が書き換えられていました。書いている方を残しました。外の版: '] = { 'The same place was also changed outside. Kept what you were writing. Other version: ', 'То же место изменилось извне. Оставлено то, что вы писали. Другая версия: ' },
   ['保存できませんでした: '] = { 'Could not save: ', 'Не удалось сохранить: ' }, ['画像 '] = { 'image ', 'изображение ' },
-  ['ブロック%d'] = { 'Block %d', 'Блок %d' }, ['続きあり'] = { 'more', 'ещё' },
+  ['ブロック%d'] = { 'Block %d', 'Блок %d' },
   ['↓ 画像の続き'] = { '↓ rest of image', '↓ продолжение изображения' }, ['↓ あと%d行'] = { '↓ %d more lines', '↓ ещё строк: %d' }, ['↑ 上に%d行（Shift+Tab）'] = { '↑ %d lines above (Shift+Tab)', '↑ выше строк: %d (Shift+Tab)' },
   ['ここが最後です'] = { 'This is the last one', 'Это последняя запись' }, ['ここが最初です'] = { 'This is the first one', 'Это первая запись' }, ['ここが一番上です'] = { 'This is the top', 'Это самый верх' },
   ['区切りは、ジャーナルの中で使います'] = { 'Dividers can only be used inside the journal', 'Разделители работают только внутри журнала' }, ['「%s」がありません'] = { '"%s" is missing', 'Нет раздела «%s»' },

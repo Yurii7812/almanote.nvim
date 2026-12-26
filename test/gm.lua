@@ -21,9 +21,8 @@ local right = api.nvim_get_current_win()
 local left = api.nvim_tabpage_list_wins(0)[1]
 assert(left ~= right)
 local function eq(a, b) assert(vim.deep_equal(a, b), vim.inspect(a) .. ' != ' .. vim.inspect(b)) end
-local function hint(block, p, total)
-  -- 全部見えている時は、何も出ない
-  local text = total > 1 and ((p < total and 'more ' or '') .. p .. '/' .. total)
+local function hint(block)
+  -- ページの番号は、何ページあっても出ない
   local function at()
     return api.nvim_win_call(left, function()
       for l = fn.line('w0'), 1, -1 do local id = fn.getline(l):match('^<a id="(%d+)">') if id then return tonumber(id) end end
@@ -31,13 +30,12 @@ local function hint(block, p, total)
   end
   local ok = vim.wait(1000, function()
     if at() ~= block then return false end
-    if text then return M.hint():find(text, 1, true) ~= nil end
     return not M.hint():find('%d/%d')
   end)
   assert(ok, ('%s / %s %d'):format(M.hint(), tostring(at()), block))
 end
 local function view() return api.nvim_win_call(left, fn.winsaveview) end
-hint(2, 1, 1) -- 時刻の無い日は、最後のブロックから
+hint(2) -- 時刻の無い日は、最後のブロックから
 local function screen()
   vim.cmd('redraw')
   local l = {}
@@ -50,24 +48,24 @@ assert(shown:find('%-%-%- Block 1.*first.*%-%-%- Block 2.*second'), shown) -- �
 assert(not table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n'):find('--- Block', 1, true))
 M._step(-1)
 M._step(-1)
-hint(1, 1, 2)
+hint(1)
 local first = view()
 local pos = api.nvim_win_get_cursor(right)
 local content = api.nvim_buf_get_lines(0, 0, -1, false)
 M._step(1)
-hint(1, 2, 2)
+hint(1)
 local second = view()
 assert(second.topline > first.topline)
 eq(api.nvim_win_get_cursor(right), pos)
 eq(api.nvim_buf_get_lines(0, 0, -1, false), content)
 M._step(-1)
-hint(1, 1, 2)
+hint(1)
 eq(view().topline, first.topline)
 M._step(1)
 M._step(1)
-hint(2, 1, 1)
+hint(2)
 M._step(-1)
-hint(1, 2, 2)
+hint(1)
 eq(view().topline, second.topline)
 -- 端では止まり、隣のファイルへは移らない
 local function here() return fn.fnamemodify(api.nvim_buf_get_name(0), ':t:r') end
@@ -100,7 +98,7 @@ assert(api.nvim_get_current_win() == left and on(left) == 'second block')
 local top = view().topline
 move(fn.search('^line 28$', 'bnw'))
 assert(on(right):find('first'), on(right))
-hint(1, 2, 2)
+hint(1)
 assert(view().topline <= top)
 M._follow() -- リンクの無い行で Enter: 右へ戻る
 assert(api.nvim_get_current_win() == right and on(right):find('first'))
@@ -141,7 +139,7 @@ eq(text(), plain_text) -- 見ただけでは、何も付かない
 M.write() windows()
 M._step(-1) M._step(-1)
 local a, z = range()
-hint(ids()[#ids() - 2], 1, 1) -- 1画面＝1ブロック。「1/2」にはならない
+hint(ids()[#ids() - 2]) -- 1画面＝1ブロック。「1/2」にはならない
 add('ここの話')
 local id = doc.item(api.nvim_get_current_line())
 M.finish()

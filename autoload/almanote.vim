@@ -615,12 +615,8 @@ enddef
 def Tell()
   var new = ''
   if Valid()
-    if S.kind == 'toc' && S.id > 0
-      # 見えている所がブロックなので、ふだんは何も出さない。入り切らない時だけ
-      if S.total > 1
-        new = (S.page < S.total ? T('続きあり') .. ' ' : '') .. S.page .. '/' .. S.total
-      endif
-    elseif S.kind == 'up'
+    # 日の gm では、見えている所がブロックなので、何も出さない
+    if S.kind == 'up'
       const [first, last] = LeftSpan()
       var out: list<string> = []
       const [top, bottom] = [line('w0', S.left), line('w$', S.left)]
