@@ -1361,9 +1361,9 @@ export def Topic(d: number)
     Goto(to)
   endif
 enddef
-# Ctrl+J: その日の一番下で書く。もう一番下で書いていれば、区切りを入れる
+# Ctrl+J: どこにいても、今日の一番下で書く。もう一番下で書いていれば、区切りを入れる
 export def Bottom()
-  const day = NameOf() != '' && doc.Kind(NameOf()) == 'day'
+  const day = NameOf() ==# (writing ==# '' ? doc.Today() : writing) # 0時を過ぎても、区切るまでは書いている日
   if day && !InToc() && mode() ==# 'i'
     const [row, col] = Cur()
     if !doc.Text(strpart(getline(row), col) .. join(getline(row + 1, '$'), ''))

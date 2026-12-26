@@ -796,10 +796,9 @@ function M._topic(dir)
   api.nvim_win_set_cursor(0, { to, 0 })
 end
 
---- Ctrl+J: その日のジャーナルの一番下で書く（週・月・年・indexにいれば今日の）。もう一番下で書いていれば、区切り（---）を入れる
+--- Ctrl+J: どこにいても、今日のジャーナルの一番下で書く。もう一番下で書いていれば、区切り（---）を入れる
 function M._bottom()
-  local name = name_of(0)
-  local day = name and dates.kind(name) == 'day'
+  local day = name_of(0) == (M.writing or dates.today()) -- 0時を過ぎても、区切るまでは書いている日
   if day and not in_toc() and fn.mode() == 'i' then
     local row, col = unpack(api.nvim_win_get_cursor(0))
     local rest = api.nvim_buf_get_lines(0, row - 1, -1, false)

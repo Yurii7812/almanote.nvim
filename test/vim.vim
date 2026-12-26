@@ -163,6 +163,14 @@ func s:Run()
   call s:See('KOKO')
   call s:Key('gm')
   call s:Gone('Block \d')
+  " Ctrl+J：前の日を見ていても、今日の一番下で書く
+  call s:Key(left)
+  call s:See('前の日の文')
+  call s:Key("\<C-j>")
+  call s:Gone('前の日の文')
+  call s:See('row 100 end')
+  call s:See('-- INSERT --')
+  call s:Key("\<Esc>")
   if s:File(ago) !=# "# ジャーナル\n\n前の日の文" && s:File(ago) =~# '<a id' | throw '見ただけで印が付いた' . s:File(ago) | endif
   " gT：小さい窓で切り替える
   call s:Key('gT')

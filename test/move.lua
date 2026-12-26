@@ -100,5 +100,17 @@ assert(saved():find('row 5KOKO', 1, true))
 key('u')
 eq(api.nvim_get_current_line(), 'row 5')
 assert(not saved():find('KOKO', 1, true))
+-- Ctrl+J：前の日を見ていても、書く画面でも、今日の一番下へ。もうそこで書いていれば区切り
+local today = dates.today()
+day(today, { '今日の文' })
+local was23 = saved()
+for _, screen in ipairs({ false, true }) do
+  M._open_name('2026-12-23')
+  if screen then M.write() end
+  key('<Esc><C-j>')
+  eq(names(), { today })
+  eq(api.nvim_win_get_cursor(0)[1], api.nvim_buf_line_count(0))
+end
+eq(table.concat(fn.readfile(dir .. '/2026-12-23.md'), '\n'), was23)
 fn.delete(dir, 'rf')
 print('移動: ok')
