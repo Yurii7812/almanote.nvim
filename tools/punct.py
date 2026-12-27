@@ -90,7 +90,7 @@ def restore(text, tokenizer, session):
             if not (k == 1 and p[1] / p.sum() < 0.5) and l[k] > l[top]:
                 top = k
         if top:
-            mark[ends[b - 1]] = ['', '、', '。', '？'][top]
+            mark[ends[b - 1]] = ['', '、', '。', '。'][top]
     out = ''
     for i, c in enumerate(text):
         out += c
