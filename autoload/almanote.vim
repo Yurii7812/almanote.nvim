@@ -1361,22 +1361,25 @@ export def Topic(d: number)
     Goto(to)
   endif
 enddef
-# } は段落の最後の字へ、{ は段落の最初の字へ。そこにいれば次（前）の段落
+# } は区切り（---）の中の一番最後の字へ、{ は一番最初の字へ。そこにいれば次（前）の区切り
 export def Para(d: number)
+  if InToc()
+    return
+  endif
   var [row, col] = [line('.'), col('.') - 1]
-  const all = doc.Paragraphs(Lines())
+  const all = d > 0 ? doc.Ends(Lines()) : doc.Topics(Lines())
   var moved = false
   for _ in range(v:count1)
     var at: list<number> = []
-    for p in all
+    for r in all
       if d > 0
-        const c = max([0, len(getline(p[1])) - len(matchstr(getline(p[1]), '.$'))])
-        if p[1] > row || (p[1] == row && c > col)
-          at = [p[1], c]
+        const c = max([0, len(getline(r)) - len(matchstr(getline(r), '.$'))])
+        if r > row || (r == row && c > col)
+          at = [r, c]
           break
         endif
-      elseif p[0] < row || (p[0] == row && col > 0)
-        at = [p[0], 0]
+      elseif r < row || (r == row && col > 0)
+        at = [r, 0]
       endif
     endfor
     if empty(at)

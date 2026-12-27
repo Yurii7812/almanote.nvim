@@ -797,19 +797,20 @@ function M._topic(dir)
   api.nvim_win_set_cursor(0, { to, 0 })
 end
 
---- } は段落の最後の字へ、{ は段落の最初の字へ。そこにいれば次（前）の段落
+--- } は区切り（---）の中の一番最後の字へ、{ は一番最初の字へ。そこにいれば次（前）の区切り
 function M._para(dir)
+  if in_toc() then return end
   local row, col = unpack(api.nvim_win_get_cursor(0))
-  local all, to = doc.paragraphs(api.nvim_buf_get_lines(0, 0, -1, false)), nil
-  local function last_col(r) return math.max(0, #fn.getline(r) - #fn.matchstr(fn.getline(r), '.$')) end
+  local lines, to = api.nvim_buf_get_lines(0, 0, -1, false), nil
+  local all = (dir > 0 and doc.ends or doc.topics)(lines)
+  local function last_col(r) return math.max(0, #lines[r] - #fn.matchstr(lines[r], '.$')) end
   for _ = 1, vim.v.count1 do
     local at
-    for _, p in ipairs(all) do
+    for _, r in ipairs(all) do
       if dir > 0 then
-        local c = last_col(p[2])
-        if p[2] > row or (p[2] == row and c > col) then at = { p[2], c } break end
-      elseif p[1] < row or (p[1] == row and col > 0) then
-        at = { p[1], 0 }
+        if r > row or (r == row and last_col(r) > col) then at = { r, last_col(r) } break end
+      elseif r < row or (r == row and col > 0) then
+        at = { r, 0 }
       end
     end
     if not at then break end
@@ -1883,8 +1884,8 @@ local function attach(buf)
   map('n', M.config.keys.up, M.up, { desc = 'almanote: 上へ' })
   map('n', M.config.keys.prev, function() M.sibling(-1) end, { desc = 'almanote: 前へ' })
   map('n', M.config.keys.next, function() M.sibling(1) end, { desc = 'almanote: 次へ' })
-  map({ 'n', 'x' }, '{', function() M._para(-1) end, { desc = 'almanote: 段落の最初へ' })
-  map({ 'n', 'x' }, '}', function() M._para(1) end, { desc = 'almanote: 段落の最後へ' })
+  map({ 'n', 'x' }, '{', function() M._para(-1) end, { desc = 'almanote: 区切りの一番最初へ' })
+  map({ 'n', 'x' }, '}', function() M._para(1) end, { desc = 'almanote: 区切りの一番最後へ' })
   local function writing() return valid() and api.nvim_get_current_win() == S.right end
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almanote: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
