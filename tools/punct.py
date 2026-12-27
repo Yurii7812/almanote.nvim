@@ -18,13 +18,12 @@ def full_width(s):
 TOPIC = ('それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ')
 
 def break_lines(s):
-    out, length, block, i = '', 0, 0, 0  # block: 最後の空行からの文字数
+    out, length, i = '', 0, 0  # length: 最後の区切りからの文字数
     while i < len(s):
         c = s[i]
         out += c
         i += 1
         length += 1
-        block += 1
         end = c in '。？！'
         if not end and not (c == '、' and length >= 50):
             continue
@@ -34,13 +33,9 @@ def break_lines(s):
         if nxt >= len(s) or s[nxt] in '。？！」』）':
             continue
         topic = s.startswith(TOPIC, nxt)
-        rest = len(s) - nxt >= 10
-        blank = rest and end and (block >= 80 or (topic and block >= 40))
-        if blank or (topic and length >= 15) or (rest and length >= 35):
-            out += '\n\n' if blank else '\n'
+        if (topic and length >= 15) or (len(s) - nxt >= 10 and length >= 35):
+            out += '\n\n'
             length = 0
-            if blank:
-                block = 0
             i = nxt
     return out
 
