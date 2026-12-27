@@ -12,4 +12,4 @@ printf '%s  %s\n' 8295f79d0e6c9b2ea8dd2276813a6e5fe121799aaf9a80def45456f28be414
   368d21a3ac020cf7795d4ebe1c7b66ab661fbded97c007250a828253905a803c "$dir/tokenizer.part" | sha256sum -c -
 mv "$dir/model.part" "$dir/model.onnx"
 mv "$dir/tokenizer.part" "$dir/tokenizer.json"
-echo 'almanote: 入れました。ジャーナルに句読点の無い長い文を貼ると、、。を足します'
+echo 'almanote: 入れました。ジャーナルに句読点の無い長い文を貼ると、、。と改行を足します'

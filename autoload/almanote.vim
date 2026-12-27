@@ -1532,10 +1532,12 @@ def PutText(text0: string)
   }
   const old = split(text, "\n", 1)
   Insert(1, old)
-  if !conf.conf.wrap || !CanAttach() || before =~ '^\s*[-*+>#|]' || before =~ '^\s*\d\+[.)] '
+  if !CanAttach() || before =~ '^\s*[-*+>#|]' || before =~ '^\s*\d\+[.)] '
     return
   endif
-  const new = wrap.Wrap(split(punct.Add(text), "\n", 1))
+  # 道具があれば句読点と改行はそちら。無ければ今までの改行
+  const [done, ran] = punct.Add(text, conf.conf.wrap)
+  const new = !ran && conf.conf.wrap ? wrap.Wrap(old) : split(done, "\n", 1)
   if new != old
     &l:undolevels = &l:undolevels # ここまでを、1回の u で戻る区切りにする
     Insert(len(old), new)

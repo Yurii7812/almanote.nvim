@@ -14,6 +14,36 @@ def needs(line):
 def full_width(s):
     return re.sub(r'(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+', lambda m: '？' * len(m.group()), s)
 
+# 改行・空行。スマホの句読点アプリ（punct-ja の breakLines）と同じ決まり
+TOPIC = ('それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ')
+
+def break_lines(s):
+    out, length, block, i = '', 0, 0, 0  # block: 最後の空行からの文字数
+    while i < len(s):
+        c = s[i]
+        out += c
+        i += 1
+        length += 1
+        block += 1
+        end = c in '。？！'
+        if not end and not (c == '、' and length >= 50):
+            continue
+        nxt = i
+        while nxt < len(s) and s[nxt] in ' 　':
+            nxt += 1
+        if nxt >= len(s) or s[nxt] in '。？！」』）':
+            continue
+        topic = s.startswith(TOPIC, nxt)
+        rest = len(s) - nxt >= 10
+        blank = rest and end and (block >= 80 or (topic and block >= 40))
+        if blank or (topic and length >= 15) or (rest and length >= 35):
+            out += '\n\n' if blank else '\n'
+            length = 0
+            if blank:
+                block = 0
+            i = nxt
+    return out
+
 def restore(text, tokenizer, session):
     import numpy as np
     start = len(text) - len(text.lstrip())
@@ -49,6 +79,7 @@ def restore(text, tokenizer, session):
 
 def main():
     text = sys.stdin.buffer.read().decode('utf-8')
+    breaks = sys.argv[2:] != ['nobreak']
     lines = text.split('\n')
     if any(needs(l) for l in lines):
         import onnxruntime as ort
@@ -59,6 +90,8 @@ def main():
         for i, l in enumerate(lines):
             if needs(l):
                 lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
+    if breaks:
+        lines = [break_lines(l) if JA.search(l) and not SKIP.search(l) else l for l in lines]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
 
 main()
