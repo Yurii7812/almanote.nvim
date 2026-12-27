@@ -941,7 +941,7 @@ local function put_text(text, put, at)
   local r = put()
   text = text:gsub('\r\n?', '\n')
   if before:match('^%s*[-*+>#|]') or before:match('^%s*%d+[.)] ') then return r end -- 箇条書きや引用の中は、そのまま
-  local new = require('almanote.wrap').wrap(text)
+  local new = require('almanote.wrap').wrap(require('almanote.punct').add(text))
   if new == text then return r end
   -- 貼った所。ノーマルモードでは、カーソルの後ろに入る
   local a = insert and { row, col } or api.nvim_buf_get_mark(0, '[')

@@ -221,6 +221,15 @@ almanote mcp web
 - このコマンドを動かしている間だけ使えます。止めるには `Ctrl+C`
 - URL には鍵が入っているので、人に見せないでください。鍵を変えるには `~/.config/almanote/mcp-key` を消して、もう一度動かします
 
+## 句読点（任意）
+
+音声入力の文に句読点が無い時に、、。？を足せます。`almanote punct` で入れた人だけです（Python 3 が要ります。約 200MB。Linux で確かめ、macOS は未確認、Windows は未対応）。
+
+- 40字を超えて句読点がほとんど無い行を貼ると、改行の前に足します。`u` で貼ったとおりに戻ります
+- 端末の中のモデル（hayamimi-punct-ja-4class、MIT、学習データ FineWeb-2 ODC-By）で足します。通信は入れる時だけです
+- 元の字で変えるのは、日本語の直後の半角 ? → ？ だけです
+- やめる時は `~/.local/share/almanote-punct` を消します
+
 ## 設定
 
 ふだんは `gH` で変えます。`↑` `↓` で選び、`←` `→` で変えると、すぐに効いて覚えます（`~/.config/almanote/settings.json`）。

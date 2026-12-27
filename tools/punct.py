@@ -1,0 +1,64 @@
+# 句読点の無い長い行に、、。？を足す。標準入力の文を、標準出力へ返す。画面版の core/punct.ts と同じ決まり
+# 入れるのは `almanote punct`。モデルは hayamimi-punct-ja-4class（MIT、学習データ FineWeb-2 ODC-By）
+import os, re, sys, unicodedata
+
+MARKS = '。、！？!?…,.，．'
+JA = re.compile('[ぁ-んァ-ヶ一-龠]')
+SKIP = re.compile(r'^[ \t]*(\[|!\[|https?:|[|<>`]|\d+[.)] |[-*+#] )|https?://|\]\(')
+
+def needs(line):
+    if len(line) <= 40 or not JA.search(line) or SKIP.search(line):
+        return False
+    return len(line) / (sum(c in MARKS for c in line) + 1) > 30
+
+def full_width(s):
+    return re.sub(r'(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+', lambda m: '？' * len(m.group()), s)
+
+def restore(text, tokenizer, session):
+    import numpy as np
+    start = len(text) - len(text.lstrip())
+    body, ends, at, norm = text.strip(), [], start, ''
+    for c in re.findall(r'[\s\S][ﾞﾟ]*', body):  # モデルには NFKC にした字を渡し、位置は元の字に対応させる
+        at += len(c)
+        n = ' ' if c.isspace() else unicodedata.normalize('NFKC', c)
+        norm += n
+        ends += [at] * len(n)
+    if not norm:
+        return text
+    enc = tokenizer.encode(norm)
+    ids = np.array([enc.ids], dtype=np.int64)
+    logits = session.run(['logits'], {'input_ids': ids, 'attention_mask': np.ones_like(ids)})[0][0]
+    mark = {}
+    for l, (a, b) in zip(logits, enc.offsets):
+        if b <= a:
+            continue
+        p = np.exp(l - l.max())
+        top = 0  # ！は使わない。、は確かな時だけ
+        for k in (1, 2, 3):
+            if not (k == 1 and p[1] / p.sum() < 0.5) and l[k] > l[top]:
+                top = k
+        if top:
+            mark[ends[b - 1]] = ['', '、', '。', '？'][top]
+    out = ''
+    for i, c in enumerate(text):
+        out += c
+        m = mark.get(i + 1)
+        if m and c not in MARKS and not (i + 1 < len(text) and text[i + 1] in MARKS):
+            out += m
+    return out
+
+def main():
+    text = sys.stdin.buffer.read().decode('utf-8')
+    lines = text.split('\n')
+    if any(needs(l) for l in lines):
+        import onnxruntime as ort
+        from tokenizers import Tokenizer
+        d = sys.argv[1]
+        tokenizer = Tokenizer.from_file(os.path.join(d, 'tokenizer.json'))
+        session = ort.InferenceSession(os.path.join(d, 'model.onnx'), providers=['CPUExecutionProvider'])
+        for i, l in enumerate(lines):
+            if needs(l):
+                lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
+    sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
+
+main()

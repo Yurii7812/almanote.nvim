@@ -3,6 +3,7 @@ vim9script
 import autoload './almanote/doc.vim'
 import autoload './almanote/conf.vim'
 import autoload './almanote/wrap.vim'
+import autoload './almanote/punct.vim'
 import autoload './almanote/web.vim'
 import autoload './almanote/pick.vim'
 
@@ -1534,7 +1535,7 @@ def PutText(text0: string)
   if !conf.conf.wrap || !CanAttach() || before =~ '^\s*[-*+>#|]' || before =~ '^\s*\d\+[.)] '
     return
   endif
-  const new = wrap.Wrap(old)
+  const new = wrap.Wrap(split(punct.Add(text), "\n", 1))
   if new != old
     &l:undolevels = &l:undolevels # ここまでを、1回の u で戻る区切りにする
     Insert(len(old), new)
