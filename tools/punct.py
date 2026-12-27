@@ -19,27 +19,6 @@ def full_width(s):
 def prose(l):
     return bool(JA.search(l)) and not SKIP.search(l) and not l.lstrip().startswith(tuple('・■□●○◆◇※①②③④⑤⑥⑦⑧⑨'))
 
-def split_para(s):  # 段落は、短文（150字まで）35字・中文（400字まで）60字・長文100字たまった文の終わりで区切る。残りが半分に満たなければ区切らない
-    out, length, i = '', 0, 0
-    limit = 35 if len(s) <= 150 else 60 if len(s) <= 400 else 100
-    while i < len(s):
-        c = s[i]
-        out += c
-        i += 1
-        length += 1
-        if c not in '。？！':
-            continue
-        nxt = i
-        while nxt < len(s) and s[nxt] in ' 　':
-            nxt += 1
-        if len(s) - nxt < max(10, limit // 2) or s[nxt] in '。？！」』）' or s.startswith(('という', 'っていう', 'って'), nxt):
-            continue
-        if length >= limit:
-            out += '\n\n'
-            length = 0
-            i = nxt
-    return out
-
 # 行が文の途中で切れているか（次の行をつなぐ）。「。？！」で終わる行と、短い言葉を並べた行は、つながない
 CONT = re.compile('([てでがをにはともへやのしばず、]|から|ので|けど|のに|たら|なら|って)$')
 NOUN = re.compile('(こと|もの|かも)$')
@@ -52,14 +31,14 @@ def continues(last, nxt):
         return True
     return len(last) >= 6 and bool(CONT.search(last)) and not NOUN.search(last)
 
-def join_lines(s):  # 改行し過ぎをつなぐ。句読点を足す前に行う（切れた所に。が付かないように）
+def join_lines(s):  # 1回だけの改行は気にせずつなぐ（短い単語の並びは残す）。空行は、文の途中でなければ残す。句読点を足す前に行う（切れた所に。が付かないように）
     out, para, last, gap = [], None, '', 0
     for l in s.split('\n'):
         if not l.strip():
             gap += 1
             continue
         t = l.strip()
-        if para is not None and prose(l) and continues(last, t):
+        if para is not None and prose(l) and (continues(last, t) or not gap and min(len(last), len(t)) >= 6):
             para += t
             last, gap = t, 0
             continue
@@ -79,18 +58,8 @@ def join_lines(s):  # 改行し過ぎをつなぐ。句読点を足す前に行�
     out += [''] * gap
     return '\n'.join(out)
 
-# 行を並べたメモの中の長い行は、文ごとに改行。前後が空行のひと続きの文章は、段落に分ける
-def split_lines(s):
-    lines = s.split('\n')
-    out = []
-    for i, l in enumerate(lines):
-        if not prose(l):
-            out.append(l)
-        elif (i and lines[i - 1].strip()) or (i + 1 < len(lines) and lines[i + 1].strip()):
-            out.append(re.sub('([。？！])(?![。？！」』）]|という|って|$)[ 　]*', '\\1\n', l) if len(l) > 60 else l)
-        else:
-            out.append(split_para(l))
-    return '\n'.join(out)
+def split_lines(s):  # 1文を1行に
+    return '\n'.join(re.sub('([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*', '\\1\n', l) if prose(l) else l for l in s.split('\n'))
 
 def restore(text, tokenizer, session):
     import numpy as np
