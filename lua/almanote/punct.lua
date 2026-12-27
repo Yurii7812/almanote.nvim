@@ -25,7 +25,9 @@ function M.add(text, breaks)
   local dir = data()
   local py = dir .. '/venv/bin/python'
   -- 短い文では動かさない（読み込みに少しかかるので）
-  if #text <= 120 or vim.fn.executable(py) == 0 or vim.fn.filereadable(dir .. '/model.onnx') == 0 then return text, false end
+  if vim.fn.executable(py) == 0 or vim.fn.filereadable(dir .. '/model.onnx') == 0 then return text, false end
+  -- 道具がある時は、短い文を今までの改行（約22字ごと）にも回さない
+  if #text <= 120 then return text, true end
   local ok, r = pcall(function() return vim.system({ py, script, dir, not breaks and 'nobreak' or nil }, { stdin = text }):wait(8000) end)
   if not ok or r.code ~= 0 or not r.stdout or r.stdout == '' then return text, false end
   return r.stdout, true

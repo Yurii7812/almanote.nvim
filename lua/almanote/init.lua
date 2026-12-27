@@ -947,7 +947,7 @@ local function put_text(text, put, at)
   if not ran and M.config.wrap then new = require('almanote.wrap').wrap(text) end
   if new == text then return r end
   -- 貼った所。ノーマルモードでは、カーソルの後ろに入る
-  local a = insert and { row, col } or api.nvim_buf_get_mark(0, '[')
+  local a = (insert or at) and { row, col } or api.nvim_buf_get_mark(0, '[')
   local lines = vim.split(text, '\n', { plain = true })
   local last = a[1] + #lines - 1
   local e = #lines == 1 and a[2] + #lines[1] or #lines[#lines]
@@ -1004,7 +1004,11 @@ local function hook_paste()
     end
     if M._raw then return paste(lines, phase) end
     if phase == -1 then return put_text(table.concat(lines, '\n'), function() return paste(lines, phase) end) end
-    if phase == 1 then got, from = '', fn.mode() == 'i' and api.nvim_win_get_cursor(0) or nil end
+    if phase == 1 then
+      got, from = '', api.nvim_win_get_cursor(0)
+      -- ノーマルモードでは、カーソルの字の後ろに入る
+      if fn.mode() ~= 'i' then from[2] = from[2] + #fn.matchstr(fn.getline(from[1]):sub(from[2] + 1), '^.') end
+    end
     got = (got or '') .. table.concat(lines, '\n')
     if phase == 3 and from then return put_text(got, function() return paste(lines, phase) end, from) end
     return paste(lines, phase)

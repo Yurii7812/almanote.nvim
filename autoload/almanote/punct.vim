@@ -7,8 +7,12 @@ export def Add(text: string, breaks: bool): list<any>
   const dir = (empty($XDG_DATA_HOME) ? $HOME .. '/.local/share' : $XDG_DATA_HOME) .. '/almanote-punct'
   const py = dir .. '/venv/bin/python'
   # 短い文では動かさない（読み込みに少しかかるので）
-  if len(text) <= 120 || !executable(py) || !filereadable(dir .. '/model.onnx')
+  if !executable(py) || !filereadable(dir .. '/model.onnx')
     return [text, false]
+  endif
+  # 道具がある時は、短い文を今までの改行（約22字ごと）にも回さない
+  if len(text) <= 120
+    return [text, true]
   endif
   const out = system('timeout 8 ' .. shellescape(py) .. ' ' .. shellescape(script) .. ' ' .. shellescape(dir) .. (breaks ? '' : ' nobreak'), text)
   return v:shell_error != 0 || empty(out) ? [text, false] : [out, true]

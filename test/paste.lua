@@ -41,6 +41,13 @@ vim.rpcrequest(n, 'nvim_paste', long:sub(1, 60), false, 1)
 vim.rpcrequest(n, 'nvim_paste', long:sub(61, 90), false, 2)
 vim.rpcrequest(n, 'nvim_paste', long:sub(91), false, 3)
 eq(body(), want)
+-- ノーマルモードで、分けて届いた時も
+fresh()
+keys('<Esc>')
+vim.rpcrequest(n, 'nvim_paste', long:sub(1, 60), false, 1)
+vim.rpcrequest(n, 'nvim_paste', long:sub(61, 90), false, 2)
+vim.rpcrequest(n, 'nvim_paste', long:sub(91), false, 3)
+eq(body(), want)
 -- Ctrl+V（Handy など）。書きかけの行の途中でも
 lua([[local t = ... vim.fn.getreg = (function(f) return function(r, ...) if r == '+' then return t end return f(r, ...) end end)(vim.fn.getreg)]], long)
 fresh()
