@@ -18,9 +18,9 @@ def full_width(s):
 def prose(l):
     return bool(JA.search(l)) and not SKIP.search(l) and not l.lstrip().startswith(tuple('・■□●○◆◇※①②③④⑤⑥⑦⑧⑨'))
 
-def split_para(s):  # 文の終わりで、40字（200字を超える長文は60字）たまったら空行
+def split_para(s):  # 段落は、短文（150字まで）35字・中文（400字まで）60字・長文100字たまった文の終わりで区切る。残りが半分に満たなければ区切らない
     out, length, i = '', 0, 0
-    limit = 60 if len(s) > 200 else 40
+    limit = 35 if len(s) <= 150 else 60 if len(s) <= 400 else 100
     while i < len(s):
         c = s[i]
         out += c
@@ -31,7 +31,7 @@ def split_para(s):  # 文の終わりで、40字（200字を超える長文は60
         nxt = i
         while nxt < len(s) and s[nxt] in ' 　':
             nxt += 1
-        if len(s) - nxt < 10 or s[nxt] in '。？！」』）' or s.startswith(('という', 'っていう', 'って'), nxt):
+        if len(s) - nxt < max(10, limit // 2) or s[nxt] in '。？！」』）' or s.startswith(('という', 'っていう', 'って'), nxt):
             continue
         if length >= limit:
             out += '\n\n'
