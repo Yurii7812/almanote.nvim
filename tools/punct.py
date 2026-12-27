@@ -20,7 +20,7 @@ TOPIC = ('それと', 'それから', 'あと、', 'あとは', 'ところで', 
 def prose(l):
     return bool(JA.search(l)) and not SKIP.search(l) and not l.lstrip().startswith(tuple('・■□●○◆◇※①②③④⑤⑥⑦⑧⑨'))
 
-def split_para(s):  # 文の終わりで、90字たまった時か、40字たまって話が変わる時に空行
+def split_para(s):  # 文の終わりで、60字たまった時か、40字たまって話が変わる時に空行
     out, length, i = '', 0, 0
     while i < len(s):
         c = s[i]
@@ -32,9 +32,9 @@ def split_para(s):  # 文の終わりで、90字たまった時か、40字たま
         nxt = i
         while nxt < len(s) and s[nxt] in ' 　':
             nxt += 1
-        if len(s) - nxt < 10 or s[nxt] in '。？！」』）':
+        if len(s) - nxt < 10 or s[nxt] in '。？！」』）' or s.startswith(('という', 'っていう', 'って'), nxt):
             continue
-        if length >= 90 or (length >= 40 and s.startswith(TOPIC, nxt)):
+        if length >= 60 or (length >= 40 and s.startswith(TOPIC, nxt)):
             out += '\n\n'
             length = 0
             i = nxt
@@ -47,7 +47,7 @@ ENDING = re.compile('(です|ます|ました|ません|でした|った|いた|
 NEXT = re.compile('^(けど|だけど|ので|のに|って|んだ|んで|です|ます)')
 
 def continues(para, last, nxt):
-    if para[-1] in '。？！、' or len(para) >= 25 or NEXT.match(nxt):
+    if para[-1] in '。？！、' or NEXT.match(nxt):
         return True
     return (len(last) >= 6 and bool(CONT.search(last)) and not NOUN.search(last)) or (len(last) >= 12 and bool(ENDING.search(last)))
 
@@ -130,4 +130,5 @@ def main():
         lines = [split_para(l) if prose(l) else l for l in lines]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
 
-main()
+if __name__ == '__main__':
+    main()
