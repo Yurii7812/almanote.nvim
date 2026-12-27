@@ -61,6 +61,55 @@ def join_lines(s):  # 1回だけの改行は気にせずつなぐ（短い単語
 def split_lines(s):  # 1文を1行に
     return '\n'.join(re.sub('([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*', '\\1\n', l) if prose(l) else l for l in s.split('\n'))
 
+# 話が変わる所に空行を足す（隣り合う行の意味の近さで判断。入っている空行は消さない）
+CUE = ('それと', 'それから', 'ところで', '次に', 'さて', 'そういえば', '一方', '最後に', 'あと、', 'ちなみに', '仕事', '帰り', '夜は')
+NEAR = 0.85  # これより遠ければ、話が変わったと見る
+
+def add_blanks(text, similarity):
+    lines = text.split('\n')
+    out, block = [], []
+
+    def flush():
+        last = 0
+        for i, l in enumerate(block):
+            if i - last >= 2 and len(block) - i >= 2 and similarity(block[i - 1], l) - (0.03 if l.startswith(CUE) else 0) < NEAR:
+                out.append('')
+                last = i
+            out.append(l)
+        block.clear()
+
+    for l in lines:
+        if l.strip() and prose(l):
+            block.append(l)
+        else:
+            flush()
+            out.append(l)
+    flush()
+    return '\n'.join(out)
+
+def topic_similarity(d):  # 道具が無ければ None
+    model, tok = os.path.join(d, 'topic.onnx'), os.path.join(d, 'topic-tokenizer.json')
+    if not (os.path.exists(model) and os.path.exists(tok)):
+        return None
+    import numpy as np
+    import onnxruntime as ort
+    from tokenizers import Tokenizer
+    tokenizer = Tokenizer.from_file(tok)
+    tokenizer.enable_truncation(512)
+    session = ort.InferenceSession(model, providers=['CPUExecutionProvider'])
+    names = [i.name for i in session.get_inputs()]
+    seen = {}
+
+    def embed(s):
+        if s not in seen:
+            ids = np.array([tokenizer.encode('query: ' + s).ids], dtype=np.int64)
+            feed = {'input_ids': ids, 'attention_mask': np.ones_like(ids), 'token_type_ids': np.zeros_like(ids)}
+            v = session.run(None, {k: feed[k] for k in names})[0][0].mean(0)
+            seen[s] = v / np.linalg.norm(v)
+        return seen[s]
+
+    return lambda a, b: float(embed(a) @ embed(b))
+
 def restore(text, tokenizer, session):
     import numpy as np
     start = len(text) - len(text.lstrip())
@@ -110,7 +159,9 @@ def main():
             if needs(l):
                 lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
     if breaks:
-        lines = [split_lines('\n'.join(lines))]
+        text = split_lines('\n'.join(lines))
+        similarity = topic_similarity(sys.argv[1]) if text.count('\n') >= 3 else None
+        lines = [add_blanks(text, similarity) if similarity else text]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
 
 if __name__ == '__main__':
