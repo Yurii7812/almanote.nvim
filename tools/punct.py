@@ -15,13 +15,12 @@ def full_width(s):
     return re.sub(r'(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+', lambda m: '？' * len(m.group()), s)
 
 # 改行・空行。スマホの句読点アプリ（punct-ja の breakLines）と同じ決まり
-TOPIC = ('それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ', '午前中は', '午後は', '夕方', '夜は', '帰りに')
-
 def prose(l):
     return bool(JA.search(l)) and not SKIP.search(l) and not l.lstrip().startswith(tuple('・■□●○◆◇※①②③④⑤⑥⑦⑧⑨'))
 
-def split_para(s):  # 文の終わりで、60字たまった時か、40字たまって話が変わる時に空行
+def split_para(s):  # 文の終わりで、40字（200字を超える長文は60字）たまったら空行
     out, length, i = '', 0, 0
+    limit = 60 if len(s) > 200 else 40
     while i < len(s):
         c = s[i]
         out += c
@@ -34,7 +33,7 @@ def split_para(s):  # 文の終わりで、60字たまった時か、40字たま
             nxt += 1
         if len(s) - nxt < 10 or s[nxt] in '。？！」』）' or s.startswith(('という', 'っていう', 'って'), nxt):
             continue
-        if length >= 60 or (length >= 40 and s.startswith(TOPIC, nxt)):
+        if length >= limit:
             out += '\n\n'
             length = 0
             i = nxt
