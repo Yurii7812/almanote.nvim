@@ -259,6 +259,30 @@ export def Topics(lines: list<string>): list<number>
   return out
 enddef
 
+# 区切り（---）で分けた話ごとの、最後の文の行（v で選んでいる時の ] の行き先）
+export def Ends(lines: list<string>): list<number>
+  var out: list<number> = []
+  var on = false
+  var last = 0
+  for i in Span(1, len(lines))
+    const l = lines[i - 1]
+    if l ==# JOURNAL
+      on = true
+    elseif on && match(l, '^\s*---\+\s*$') >= 0
+      if last > 0
+        add(out, last)
+      endif
+      last = 0
+    elseif on && Text(l) && !IsMark(l)
+      last = i
+    endif
+  endfor
+  if last > 0
+    add(out, last)
+  endif
+  return out
+enddef
+
 # 目印 id の区切りの [最初の行, 最後の行, 何番目]
 export def Chunk(d: dict<any>, id: number): list<number>
   for i in range(len(d.marks))

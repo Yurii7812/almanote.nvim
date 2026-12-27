@@ -90,6 +90,18 @@ function M.topics(lines)
   return out
 end
 
+--- 区切り（---）で分けた話ごとの、最後の文の行（v で選んでいる時の ] の行き先）
+function M.ends(lines)
+  local out, on, last = {}, false, nil
+  for i, l in ipairs(lines) do
+    if l == M.JOURNAL then on = true
+    elseif on and l:match('^%s*%-%-%-+%s*$') then out[#out + 1], last = last, nil
+    elseif on and l:match('%S') and not M.is_mark(l) then last = i end
+  end
+  out[#out + 1] = last
+  return out
+end
+
 --- 目印の区切り n 番目の、最初と最後の行（最後の空行は除く）
 function M.chunk(d, id)
   for i, m in ipairs(d.marks) do

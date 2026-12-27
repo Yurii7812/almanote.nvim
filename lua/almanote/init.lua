@@ -797,6 +797,18 @@ function M._topic(dir)
   api.nvim_win_set_cursor(0, { to, 0 })
 end
 
+--- v で選んでいる時の ]: 今の話の最後の行の終わりへ。そこにいれば次の話の最後へ
+function M._topic_end()
+  if in_toc() then return end
+  local row, to = api.nvim_win_get_cursor(0)[1], nil
+  local left = vim.v.count1
+  for _, l in ipairs(doc.ends(api.nvim_buf_get_lines(0, 0, -1, false))) do
+    if l > row and left > 0 then to, left = l, left - 1 end
+  end
+  if not to then to = row end -- もう一番下の話の最後。行の終わりへ
+  api.nvim_win_set_cursor(0, { to, math.max(0, #fn.getline(to) - 1) })
+end
+
 --- Ctrl+J: どこにいても、今日のジャーナルの一番下で書く。もう一番下で書いていれば、区切り（---）を入れる
 function M._bottom()
   local day = name_of(0) == (M.writing or dates.today()) -- 0時を過ぎても、区切るまでは書いている日
@@ -1894,7 +1906,8 @@ local function attach(buf)
   if day then
     -- nowait: [ で始まる Vim の2文字のキー（[[ など）を待たずに、すぐ動く
     map({ 'n', 'x' }, M.config.keys.topic_prev, function() M._topic(-1) end, { nowait = true, desc = 'almanote: 前の区切りへ' })
-    map({ 'n', 'x' }, M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
+    map('n', M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
+    map('x', M.config.keys.topic_next, M._topic_end, { nowait = true, desc = 'almanote: 区切りの最後へ' })
     map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'almanote: 区切り' })
     expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
     expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)
