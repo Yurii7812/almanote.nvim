@@ -259,27 +259,21 @@ export def Topics(lines: list<string>): list<number>
   return out
 enddef
 
-# 区切り（---）で分けた話ごとの、最後の文の行（v で選んでいる時の ] の行き先）
-export def Ends(lines: list<string>): list<number>
-  var out: list<number> = []
-  var on = false
-  var last = 0
+# { } の行き先。段落（空行・---・目印で分かれた行のまとまり）の [最初の行, 最後の行] の一覧
+export def Paragraphs(lines: list<string>): list<list<number>>
+  var out: list<list<number>> = []
+  var open = false
   for i in Span(1, len(lines))
     const l = lines[i - 1]
-    if l ==# JOURNAL
-      on = true
-    elseif on && match(l, '^\s*---\+\s*$') >= 0
-      if last > 0
-        add(out, last)
-      endif
-      last = 0
-    elseif on && Text(l) && !IsMark(l)
-      last = i
+    if l !~ '\S' || l =~ '^\s*---\+\s*$' || IsMark(l)
+      open = false
+    elseif open
+      out[-1][1] = i
+    else
+      add(out, [i, i])
+      open = true
     endif
   endfor
-  if last > 0
-    add(out, last)
-  endif
   return out
 enddef
 

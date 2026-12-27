@@ -1361,15 +1361,34 @@ export def Topic(d: number)
     Goto(to)
   endif
 enddef
-# v で選んでいる時の ]: 今の話の最後の行の終わりへ。そこにいれば次の話の最後へ
-export def TopicEnd()
-  if InToc()
-    return
+# } は段落の最後の字へ、{ は段落の最初の字へ。そこにいれば次（前）の段落
+export def Para(d: number)
+  var [row, col] = [line('.'), col('.') - 1]
+  const all = doc.Paragraphs(Lines())
+  var moved = false
+  for _ in range(v:count1)
+    var at: list<number> = []
+    for p in all
+      if d > 0
+        const c = max([0, len(getline(p[1])) - len(matchstr(getline(p[1]), '.$'))])
+        if p[1] > row || (p[1] == row && c > col)
+          at = [p[1], c]
+          break
+        endif
+      elseif p[0] < row || (p[0] == row && col > 0)
+        at = [p[0], 0]
+      endif
+    endfor
+    if empty(at)
+      break
+    endif
+    [row, col] = at
+    moved = true
+  endfor
+  if moved
+    normal! m'
+    cursor(row, col + 1)
   endif
-  const row = line('.')
-  const after = filter(doc.Ends(Lines()), (_, l) => l > row)
-  const to = empty(after) ? row : after[min([v:count1, len(after)]) - 1]
-  cursor(to, max([1, len(getline(to))]))
 enddef
 # Ctrl+J: どこにいても、今日の一番下で書く。もう一番下で書いていれば、区切りを入れる
 export def Bottom()
@@ -2162,9 +2181,9 @@ def Attach(buf: number)
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gb', 'LinkBlock()'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gb', 'LinkBlock()'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
-  ] + (day ? [['nx', '[', 'Topic(-1)'], ['n', ']', 'Topic(1)'], ['x', ']', 'TopicEnd()'], ['ni', '<C-l>', 'Rule()']] : [])
+  ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()']] : [])
     for m in split(modes, '\zs')
       execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#%s<CR>', m, key, call)
     endfor

@@ -797,16 +797,27 @@ function M._topic(dir)
   api.nvim_win_set_cursor(0, { to, 0 })
 end
 
---- v で選んでいる時の ]: 今の話の最後の行の終わりへ。そこにいれば次の話の最後へ
-function M._topic_end()
-  if in_toc() then return end
-  local row, to = api.nvim_win_get_cursor(0)[1], nil
-  local left = vim.v.count1
-  for _, l in ipairs(doc.ends(api.nvim_buf_get_lines(0, 0, -1, false))) do
-    if l > row and left > 0 then to, left = l, left - 1 end
+--- } は段落の最後の字へ、{ は段落の最初の字へ。そこにいれば次（前）の段落
+function M._para(dir)
+  local row, col = unpack(api.nvim_win_get_cursor(0))
+  local all, to = doc.paragraphs(api.nvim_buf_get_lines(0, 0, -1, false)), nil
+  local function last_col(r) return math.max(0, #fn.getline(r) - #fn.matchstr(fn.getline(r), '.$')) end
+  for _ = 1, vim.v.count1 do
+    local at
+    for _, p in ipairs(all) do
+      if dir > 0 then
+        local c = last_col(p[2])
+        if p[2] > row or (p[2] == row and c > col) then at = { p[2], c } break end
+      elseif p[1] < row or (p[1] == row and col > 0) then
+        at = { p[1], 0 }
+      end
+    end
+    if not at then break end
+    row, col, to = at[1], at[2], at
   end
-  if not to then to = row end -- もう一番下の話の最後。行の終わりへ
-  api.nvim_win_set_cursor(0, { to, math.max(0, #fn.getline(to) - 1) })
+  if not to then return end
+  vim.cmd("normal! m'")
+  api.nvim_win_set_cursor(0, to)
 end
 
 --- Ctrl+J: どこにいても、今日のジャーナルの一番下で書く。もう一番下で書いていれば、区切り（---）を入れる
@@ -1872,6 +1883,8 @@ local function attach(buf)
   map('n', M.config.keys.up, M.up, { desc = 'almanote: 上へ' })
   map('n', M.config.keys.prev, function() M.sibling(-1) end, { desc = 'almanote: 前へ' })
   map('n', M.config.keys.next, function() M.sibling(1) end, { desc = 'almanote: 次へ' })
+  map({ 'n', 'x' }, '{', function() M._para(-1) end, { desc = 'almanote: 段落の最初へ' })
+  map({ 'n', 'x' }, '}', function() M._para(1) end, { desc = 'almanote: 段落の最後へ' })
   local function writing() return valid() and api.nvim_get_current_win() == S.right end
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almanote: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
@@ -1906,8 +1919,7 @@ local function attach(buf)
   if day then
     -- nowait: [ で始まる Vim の2文字のキー（[[ など）を待たずに、すぐ動く
     map({ 'n', 'x' }, M.config.keys.topic_prev, function() M._topic(-1) end, { nowait = true, desc = 'almanote: 前の区切りへ' })
-    map('n', M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
-    map('x', M.config.keys.topic_next, M._topic_end, { nowait = true, desc = 'almanote: 区切りの最後へ' })
+    map({ 'n', 'x' }, M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
     map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'almanote: 区切り' })
     expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
     expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)

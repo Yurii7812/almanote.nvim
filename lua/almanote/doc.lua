@@ -90,15 +90,14 @@ function M.topics(lines)
   return out
 end
 
---- 区切り（---）で分けた話ごとの、最後の文の行（v で選んでいる時の ] の行き先）
-function M.ends(lines)
-  local out, on, last = {}, false, nil
+--- { } の行き先。段落（空行・---・目印で分かれた行のまとまり）の [最初の行, 最後の行] の一覧
+function M.paragraphs(lines)
+  local out, open = {}, false
   for i, l in ipairs(lines) do
-    if l == M.JOURNAL then on = true
-    elseif on and l:match('^%s*%-%-%-+%s*$') then out[#out + 1], last = last, nil
-    elseif on and l:match('%S') and not M.is_mark(l) then last = i end
+    if not l:match('%S') or l:match('^%s*%-%-%-+%s*$') or M.is_mark(l) then open = false
+    elseif open then out[#out][2] = i
+    else out[#out + 1], open = { i, i }, true end
   end
-  out[#out + 1] = last
   return out
 end
 
