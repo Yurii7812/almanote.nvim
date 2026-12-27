@@ -40,16 +40,17 @@ def split_para(s):  # 段落は、短文（150字まで）35字・中文（400�
             i = nxt
     return out
 
-# 行が文の途中で切れているか（次の行をつなぐ）。短い言葉を並べた行は、つながない
-CONT = re.compile('([てでがをにはともへやのしばず、。？！]|から|ので|けど|のに|たら|なら|って)$')
-NOUN = re.compile('(こと|もの)$')
-ENDING = re.compile('(です|ます|ました|ません|でした|った|いた|んだ|だね|よね|かな)$')
+# 行が文の途中で切れているか（次の行をつなぐ）。「。？！」で終わる行と、短い言葉を並べた行は、つながない
+CONT = re.compile('([てでがをにはともへやのしばず、]|から|ので|けど|のに|たら|なら|って)$')
+NOUN = re.compile('(こと|もの|かも)$')
 NEXT = re.compile('^(けど|だけど|ので|のに|って|んだ|んで|です|ます)')
 
-def continues(para, last, nxt):
-    if para[-1] in '。？！、' or NEXT.match(nxt):
+def continues(last, nxt):
+    if last[-1] in '。？！':
+        return False
+    if last[-1] == '、' or NEXT.match(nxt):
         return True
-    return (len(last) >= 6 and bool(CONT.search(last)) and not NOUN.search(last)) or (len(last) >= 12 and bool(ENDING.search(last)))
+    return len(last) >= 6 and bool(CONT.search(last)) and not NOUN.search(last)
 
 def join_lines(s):  # 改行し過ぎをつなぐ。句読点を足す前に行う（切れた所に。が付かないように）
     out, para, last, gap = [], None, '', 0
@@ -58,7 +59,7 @@ def join_lines(s):  # 改行し過ぎをつなぐ。句読点を足す前に行�
             gap += 1
             continue
         t = l.strip()
-        if para is not None and prose(l) and continues(para, last, t):
+        if para is not None and prose(l) and continues(last, t):
             para += t
             last, gap = t, 0
             continue
@@ -76,6 +77,19 @@ def join_lines(s):  # 改行し過ぎをつなぐ。句読点を足す前に行�
     if para is not None:
         out.append(para)
     out += [''] * gap
+    return '\n'.join(out)
+
+# 行を並べたメモの中の長い行は、文ごとに改行。前後が空行のひと続きの文章は、段落に分ける
+def split_lines(s):
+    lines = s.split('\n')
+    out = []
+    for i, l in enumerate(lines):
+        if not prose(l):
+            out.append(l)
+        elif (i and lines[i - 1].strip()) or (i + 1 < len(lines) and lines[i + 1].strip()):
+            out.append(re.sub('([。？！])(?![。？！」』）]|という|って|$)[ 　]*', '\\1\n', l) if len(l) > 60 else l)
+        else:
+            out.append(split_para(l))
     return '\n'.join(out)
 
 def restore(text, tokenizer, session):
@@ -127,7 +141,7 @@ def main():
             if needs(l):
                 lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
     if breaks:
-        lines = [split_para(l) if prose(l) else l for l in lines]
+        lines = [split_lines('\n'.join(lines))]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
 
 if __name__ == '__main__':
