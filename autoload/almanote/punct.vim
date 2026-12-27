@@ -11,7 +11,7 @@ export def Add(text: string, breaks: bool): list<any>
     return [text, false]
   endif
   # 道具がある時は、短い文を今までの改行（約22字ごと）にも回さない
-  if len(text) <= 120
+  if len(text) < 24
     return [text, true]
   endif
   const out = system('timeout 8 ' .. shellescape(py) .. ' ' .. shellescape(script) .. ' ' .. shellescape(dir) .. (breaks ? '' : ' nobreak'), text)

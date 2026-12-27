@@ -6,10 +6,11 @@ MARKS = '。、！？!?…,.，．'
 JA = re.compile('[ぁ-んァ-ヶ一-龠]')
 SKIP = re.compile(r'^[ \t]*(\[|!\[|https?:|[|<>`]|\d+[.)] |[-*+#] )|https?://|\]\(')
 
-def needs(line):
-    if len(line) <= 40 or not JA.search(line) or SKIP.search(line):
+def needs(line):  # 8字以上の文で、行の終わりに句読点が無いか、30字を超えて句読点の無い所がある
+    t = line.strip()
+    if len(t) < 8 or not prose(t):
         return False
-    return len(line) / (sum(c in MARKS for c in line) + 1) > 30
+    return t[-1] not in MARKS or any(len(x) > 30 for x in re.split('[' + re.escape(MARKS) + ']', t))
 
 def full_width(s):
     return re.sub(r'(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+', lambda m: '？' * len(m.group()), s)
@@ -40,7 +41,7 @@ def split_para(s):  # 段落は、短文（150字まで）35字・中文（400�
     return out
 
 # 行が文の途中で切れているか（次の行をつなぐ）。短い言葉を並べた行は、つながない
-CONT = re.compile('([てでがをにはともへやのしば、。？！]|から|ので|けど|のに|たら|なら|って)$')
+CONT = re.compile('([てでがをにはともへやのしばず、。？！]|から|ので|けど|のに|たら|なら|って)$')
 NOUN = re.compile('(こと|もの)$')
 ENDING = re.compile('(です|ます|ました|ません|でした|った|いた|んだ|だね|よね|かな)$')
 NEXT = re.compile('^(けど|だけど|ので|のに|って|んだ|んで|です|ます)')
