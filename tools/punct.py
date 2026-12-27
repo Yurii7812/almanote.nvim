@@ -15,29 +15,56 @@ def full_width(s):
     return re.sub(r'(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+', lambda m: '？' * len(m.group()), s)
 
 # 改行・空行。スマホの句読点アプリ（punct-ja の breakLines）と同じ決まり
-TOPIC = ('それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ')
+TOPIC = ('それと', 'それから', 'あと、', 'あとは', 'ところで', '次に', 'つぎに', 'さて', 'ちなみに', 'でも', 'そういえば', 'そういうのは', '一方', '最後に', 'それでは', 'じゃあ', '午前中は', '午後は', '夕方', '夜は', '帰りに')
 
-def break_lines(s):
-    out, length, i = '', 0, 0  # length: 最後の区切りからの文字数
+def prose(l):
+    return bool(JA.search(l)) and not SKIP.search(l) and not l.lstrip().startswith(tuple('・■□●○◆◇※①②③④⑤⑥⑦⑧⑨'))
+
+def split_para(s):  # 文の終わりで、90字たまった時か、40字たまって話が変わる時に空行
+    out, length, i = '', 0, 0
     while i < len(s):
         c = s[i]
         out += c
         i += 1
         length += 1
-        end = c in '。？！'
-        if not end and not (c == '、' and length >= 50):
+        if c not in '。？！':
             continue
         nxt = i
         while nxt < len(s) and s[nxt] in ' 　':
             nxt += 1
-        if nxt >= len(s) or s[nxt] in '。？！」』）':
+        if len(s) - nxt < 10 or s[nxt] in '。？！」』）':
             continue
-        topic = s.startswith(TOPIC, nxt)
-        if (topic and length >= 15) or (len(s) - nxt >= 10 and length >= 35):
+        if length >= 90 or (length >= 40 and s.startswith(TOPIC, nxt)):
             out += '\n\n'
             length = 0
             i = nxt
     return out
+
+def break_lines(s):  # 改行し過ぎはつないでから、少なめに空行で分ける
+    out, para, gap = [], None, 0
+    for l in s.split('\n'):
+        if not l.strip():
+            gap += 1
+            continue
+        if para is not None and prose(l) and (para[-1] in '。？！、' or len(para) >= 25):
+            para += l.strip()
+            gap = 0
+            continue
+        if para is not None:
+            out.append(split_para(para))
+        while gap:
+            if not out or out[-1]:
+                out.append('')
+            gap -= 1
+        if prose(l):
+            para = l.rstrip()
+        else:
+            para = None
+            out.append(l)
+    if para is not None:
+        out.append(split_para(para))
+    out += [''] * gap
+    return '\n'.join(out)
 
 def restore(text, tokenizer, session):
     import numpy as np
@@ -86,7 +113,7 @@ def main():
             if needs(l):
                 lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
     if breaks:
-        lines = [break_lines(l) if JA.search(l) and not SKIP.search(l) else l for l in lines]
+        lines = [break_lines('\n'.join(lines))]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
 
 main()
