@@ -1499,7 +1499,7 @@ def PutPage(url: string)
   })
 enddef
 def PasteUrl(text: string): bool
-  if !CanAttach()
+  if !(conf.conf.wrap || conf.conf.punct) || !CanAttach()
     return false
   endif
   if web.ImageUrl(text) != ''
@@ -1536,7 +1536,7 @@ def PutText(text0: string)
     return
   endif
   # 道具があれば句読点と改行はそちら。無ければ今までの改行
-  const [done, ran] = punct.Add(text, conf.conf.wrap)
+  const [done, ran] = conf.conf.punct ? punct.Add(text, conf.conf.wrap) : [text, false]
   const new = !ran && conf.conf.wrap ? wrap.Wrap(old) : split(done, "\n", 1)
   if new != old
     &l:undolevels = &l:undolevels # ここまでを、1回の u で戻る区切りにする

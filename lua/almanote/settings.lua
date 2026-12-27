@@ -11,6 +11,7 @@ M.DEFAULT = {
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
   wrap = true, -- 長い文（音声入力など）を貼った時、改行と空行を入れるか
+  punct = false, -- 貼った長い文に、、。？を足すか（初めてオンにすると道具を入れる）
   links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
@@ -35,6 +36,7 @@ M.ITEMS = {
   { key = 'lines', label = '1ブロックの行数', range = { 10, 100, 5 }, help = 'gb や AI がリンクする時の区切りです。gm では、見えている範囲が1ブロックになります' },
   { key = 'ime', label = '日本語入力を自動で切る', help = 'ノーマルモードに戻った時に、日本語入力を切る' },
   { key = 'wrap', label = '話した言葉の改行', help = 'ジャーナルに長い文を貼ると（音声入力など）、読みやすい所で改行し、空行を入れる。u で元に戻る' },
+  { key = 'punct', label = '句読点を足す', help = '句読点の無い長い文を貼ると、、。？を足し、空行の入れ方もスマホの句読点アプリと同じにする。初めてオンにすると道具を入れる（約200MB）' },
   { key = 'links', label = 'URL のタイトルを取ってくる', help = 'URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける' },
   { section = '場所' },
   { act = 'vault', label = 'vault', help = 'Enter で、書いたものを置くフォルダを変える' },
@@ -54,6 +56,7 @@ M.ITEMS = {
 M.QUICK = {
   { key = 'arrows', label = 'Ctrl＋矢印で移動' },
   { key = 'wrap', label = '話した言葉の改行' },
+  { key = 'punct', label = '句読点を足す' },
 }
 
 local function file() return fn.stdpath('config') .. '/settings.json' end
@@ -121,6 +124,7 @@ function M.save(conf, key, v)
   put(conf, key, v)
   local s = saved()
   put(s, key, v)
+  if key == 'punct' and v == true then require('almanote.punct').ensure() end
   require('almanote.tree').write(file(), vim.json.encode(s) .. '\n')
 end
 

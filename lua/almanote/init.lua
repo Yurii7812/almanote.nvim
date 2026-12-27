@@ -934,7 +934,7 @@ end
 --- 長い文（音声入力など）を貼る。まずそのまま貼り、続けて改行と空行を入れる。u で、貼ったままの1行に戻る
 --- put は貼る関数。at は、貼り始める前のカーソル（分けて届く時だけ）
 local function put_text(text, put, at)
-  if not can_attach() then return put() end
+  if not (M.config.wrap or M.config.punct) or not can_attach() then return put() end
   local insert = fn.mode() == 'i'
   local row, col = unpack(at or api.nvim_win_get_cursor(0))
   local before = fn.getline(row):sub(1, col)
@@ -942,7 +942,8 @@ local function put_text(text, put, at)
   text = text:gsub('\r\n?', '\n')
   if before:match('^%s*[-*+>#|]') or before:match('^%s*%d+[.)] ') then return r end -- 箇条書きや引用の中は、そのまま
   -- 道具があれば句読点と改行はそちら。無ければ今までの改行
-  local new, ran = require('almanote.punct').add(text, M.config.wrap)
+  local new, ran = text, false
+  if M.config.punct then new, ran = require('almanote.punct').add(text, M.config.wrap) end
   if not ran and M.config.wrap then new = require('almanote.wrap').wrap(text) end
   if new == text then return r end
   -- 貼った所。ノーマルモードでは、カーソルの後ろに入る
