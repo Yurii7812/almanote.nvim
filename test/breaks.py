@@ -12,10 +12,11 @@ for case in open(os.path.join(here, 'breaks.txt'), encoding='utf-8').read()[:-1]
     if got != want:
         bad += 1
         print(f'NG\n--- 出た\n{got}\n--- 欲しい\n{want}')
-# 空行は、話が遠い所にだけ足す。入っている空行と箇条書きは、そのまま
-far = lambda a, b: 0.5 if b.startswith('話') else 0.99
-if add_blanks('あ。\nい。\n話が変わる。\nう。\n\n- え', far) != 'あ。\nい。\n\n話が変わる。\nう。\n\n- え':
-    bad += 1
-    print('NG 空行')
+# 空行は全体の長さで段落の大きさを変える。入っている空行と箇条書きは、そのまま
+a, b = '今日は朝から雨が降ってたから、駅まで歩くのやめてバスに乗ったんだけど、かなり混んでて座れなかった。', 'でも、会社にはそんなに遅れなかったから、特に問題なかった。'
+for src, want in ((f'{a}\n{b}\n\n- 牛乳', f'{a}\n\n{b}\n\n- 牛乳'), ('短いです。\nこれも短い。', '短いです。\nこれも短い。')):
+    if add_blanks(src) != want:
+        bad += 1
+        print('NG 空行\n' + add_blanks(src))
 print('ok' if not bad else f'{bad} 件')
 sys.exit(bad)
