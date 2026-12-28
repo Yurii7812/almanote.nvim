@@ -63,8 +63,12 @@ def split_lines(s):  # 文の切れ目で分ける（空行を入れる場所を
 
 # 空行は全体の長さで段落の大きさを変える：150字まで35字、400字まで60字、それより長ければ100字たまった文の終わり。
 # 残りが半分に満たなければ区切らない。入っている空行と、文の形でない行は、そのまま
-def halve(p, most):  # 長すぎるかたまりは、真ん中に近い「、」で空ける（前後が20字以上ある所だけ）
-    at = [i + 1 for i, c in enumerate(p) if c == '、' and len(p[:i + 1].strip()) >= 20 and len(p[i + 1:].strip()) >= 20]
+def halve(p, most):  # 長すぎるかたまりは、真ん中に近い「。」で空ける。無ければ「、」（前後が20字以上ある所だけ）
+    for marks in ('。？！', '、'):
+        at = [i + 1 for i, c in enumerate(p) if c in marks and len(p[:i + 1].strip()) >= 20 and len(p[i + 1:].strip()) >= 20
+              and p[i + 1] not in '。？！」』）']
+        if at:
+            break
     if len(p.strip()) <= most or not at:
         return p
     m = min(at, key=lambda i: abs(i - len(p) / 2))
