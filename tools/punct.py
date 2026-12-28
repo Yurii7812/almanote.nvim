@@ -61,39 +61,39 @@ def join_lines(s):  # すでにある改行は残し、文の途中で切れた�
 def split_lines(s):  # 文の切れ目で分ける（空行を入れる場所を探すのに使う）
     return '\n'.join(re.sub('([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*', '\\1\n', l) if prose(l) else l for l in s.split('\n'))
 
-# 空行は全体の長さで段落の大きさを変える：150字まで35字、400字まで60字、それより長ければ100字たまった文の終わり。
-# 残りが半分に満たなければ区切らない。入っている空行と、文の形でない行は、そのまま
-def halve(p, most):  # 長すぎるかたまりは、真ん中に近い「。」で空ける。無ければ「、」（前後が20字以上ある所だけ）
-    for marks in ('。？！', '、'):
-        at = [i + 1 for i, c in enumerate(p) if c in marks and len(p[:i + 1].strip()) >= 20 and len(p[i + 1:].strip()) >= 20
-              and p[i + 1] not in '。？！」』）']
-        if at:
-            break
-    if len(p.strip()) <= most or not at:
-        return p
-    m = min(at, key=lambda i: abs(i - len(p) / 2))
-    return halve(p[:m], most) + '\n\n' + halve(p[m:], most)
+# 空行は字数の境目で決めず、ゆるく決める。ちょうどいい段落の長さは全体が長いほど少しずつ大きくし（30〜100字）、
+# それに近くなる切れ目を全体を見て選ぶ。「。」と入っている改行が先で、「、」は切ったほうがずっと読みやすい時だけ
+COMMA = 0.25  # 「、」で切る分の重み
+SHORTEST = 12  # これより短い段落は作らない
+
+def fit(pieces, want):  # pieces = [(文字, 切らない時のつなぎ, 切る重み)]。空行を入れて返す
+    n = len(pieces)
+    best, back = [0.0] + [None] * n, [0] * (n + 1)
+    for j in range(1, n + 1):
+        length = 0
+        for i in range(j - 1, -1, -1):
+            length += len(pieces[i][0].strip())
+            cost = best[i] + ((length - want) / want) ** 2 + (pieces[i][2] if i else 0) + (10 if length < SHORTEST and (i or j < n) else 0)
+            if best[j] is None or cost < best[j]:
+                best[j], back[j] = cost, i
+    cuts, j = set(), n
+    while j:
+        j = back[j]
+        cuts.add(j)
+    return ''.join(('' if not k else '\n\n' if k in cuts else sep) + t for k, (t, sep, _) in enumerate(pieces))
 
 def add_blanks(text):
-    n = len(text.replace('\n', ''))
-    limit = 35 if n <= 150 else 60 if n <= 400 else 100
-    most = 80 if n <= 150 else 120 if n <= 400 else None  # これより長いかたまりは「、」でも空ける。長文はしない
+    want = min(100, max(30, len(text.replace('\n', '')) * 0.2 + 15))
     out, block = [], []
 
-    def flush():  # 行の中の文の切れ目にも空行を入れる。空行でない所に、改行は足さない
-        parts = [(s, j > 0) for l in block for j, s in enumerate(split_lines(l).split('\n'))]
-        length, rest, buf, blank = 0, sum(len(s.strip()) for s, _ in parts), '', False
-        for s, same in parts:
-            if buf:
-                buf += '\n\n' if blank else '' if same else '\n'
-            buf += s
-            length += len(s.strip())
-            rest -= len(s.strip())
-            blank = length >= limit and (s.rstrip()[-1] in '。？！' or len(s.strip()) >= 8) and rest >= max(10, limit // 2)
-            if blank:
-                length = 0
-        if parts:
-            out.append('\n'.join(halve(l, most) for l in buf.split('\n')) if most else buf)
+    def flush():
+        pieces = []
+        for line in block:
+            for j, sentence in enumerate(split_lines(line).split('\n')):
+                for k, part in enumerate(re.findall('[^、]*、|[^、]+$', sentence)):
+                    pieces.append((part, '' if j or k else '\n', COMMA if k else 0))
+        if pieces:
+            out.append(fit(pieces, want))
         block.clear()
 
     for l in text.split('\n'):
