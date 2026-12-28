@@ -12,6 +12,11 @@ export def Add(text: string, breaks: bool): list<any>
   endif
   # 道具がある時は、短い文を今までの改行（約22字ごと）にも回さない
   if len(text) < 24
+    # それだけの短い文は「。」を取る
+    const body = substitute(text, '[。．]\+$', '', '')
+    if body =~# '^\%([ァ-ヶー一-龠々]\+\|[ぁ-んー〜～]\{1,6}\|お疲れ様\|お疲れさま\|了解です\)$'
+      return [body, true]
+    endif
     return [text, true]
   endif
   const out = system('timeout 8 ' .. shellescape(py) .. ' ' .. shellescape(script) .. ' ' .. shellescape(dir) .. (breaks ? '' : ' nobreak'), text)

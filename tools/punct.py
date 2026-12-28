@@ -105,6 +105,16 @@ def add_blanks(text):
     flush()
     return '\n'.join(out)
 
+# あいさつや単語だけの文。「。」は付けず、付いていたら取る（漢字・カタカナ・英数だけは10字まで、ひらがなだけは6字まで、ほかは下の一覧）
+GREETINGS = ('おはようございます', 'ありがとうございます', 'ありがとうございました', 'おやすみなさい', 'お疲れ様でした', 'お疲れさまでした', 'よろしくお願いします', 'よろしくお願いいたします', 'お疲れ様', 'お疲れさま', 'お疲れ様です', 'お疲れさまです', 'お願いします', 'よろしくです', '了解です', '了解しました')
+
+def alone(text):  # それだけの文なら「。」を取った文、そうでなければ None
+    t = text.strip()
+    body = re.sub('[。．]+$', '', t)
+    if '\n' in body or not prose(body) or re.search('[。、！？!?]', body):
+        return None
+    return text.replace(t, body) if re.fullmatch('[ァ-ヶー一-龠々A-Za-z0-9Ａ-Ｚａ-ｚ０-９]{1,10}|[ぁ-んー〜～]{1,6}', body) or body in GREETINGS else None
+
 def restore(text, tokenizer, session):
     import numpy as np
     start = len(text) - len(text.lstrip())
@@ -141,6 +151,9 @@ def restore(text, tokenizer, session):
 def main():
     text = sys.stdin.buffer.read().decode('utf-8')
     breaks = sys.argv[2:] != ['nobreak']
+    if alone(text) is not None:
+        sys.stdout.buffer.write(alone(text).encode('utf-8'))
+        return
     if breaks:
         text = join_lines(text)
     lines = text.split('\n')
