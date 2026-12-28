@@ -63,9 +63,17 @@ def split_lines(s):  # 文の切れ目で分ける（空行を入れる場所を
 
 # 空行は全体の長さで段落の大きさを変える：150字まで35字、400字まで60字、それより長ければ100字たまった文の終わり。
 # 残りが半分に満たなければ区切らない。入っている空行と、文の形でない行は、そのまま
+def halve(p, most):  # 長すぎるかたまりは、真ん中に近い「、」で空ける（前後が20字以上ある所だけ）
+    at = [i + 1 for i, c in enumerate(p) if c == '、' and len(p[:i + 1].strip()) >= 20 and len(p[i + 1:].strip()) >= 20]
+    if len(p.strip()) <= most or not at:
+        return p
+    m = min(at, key=lambda i: abs(i - len(p) / 2))
+    return halve(p[:m], most) + '\n\n' + halve(p[m:], most)
+
 def add_blanks(text):
     n = len(text.replace('\n', ''))
     limit = 35 if n <= 150 else 60 if n <= 400 else 100
+    most = 80 if n <= 150 else 120 if n <= 400 else None  # これより長いかたまりは「、」でも空ける。長文はしない
     out, block = [], []
 
     def flush():  # 行の中の文の切れ目にも空行を入れる。空行でない所に、改行は足さない
@@ -81,7 +89,7 @@ def add_blanks(text):
             if blank:
                 length = 0
         if parts:
-            out.append(buf)
+            out.append('\n'.join(halve(l, most) for l in buf.split('\n')) if most else buf)
         block.clear()
 
     for l in text.split('\n'):
