@@ -31,14 +31,14 @@ def continues(last, nxt):
         return True
     return len(last) >= 6 and bool(CONT.search(last)) and not NOUN.search(last)
 
-def join_lines(s):  # 1回だけの改行は気にせずつなぐ（短い単語の並びは残す）。空行は、文の途中でなければ残す。句読点を足す前に行う（切れた所に。が付かないように）
+def join_lines(s):  # すでにある改行は残し、文の途中で切れた所だけつなぐ。空行は、文の途中でなければ残す。句読点を足す前に行う（切れた所に。が付かないように）
     out, para, last, gap = [], None, '', 0
     for l in s.split('\n'):
         if not l.strip():
             gap += 1
             continue
         t = l.strip()
-        if para is not None and prose(l) and (continues(last, t) or not gap and min(len(last), len(t)) >= 6):
+        if para is not None and prose(l) and continues(last, t):
             para += t
             last, gap = t, 0
             continue
@@ -74,7 +74,7 @@ def add_blanks(text):
             out.append(l)
             length += len(l.strip())
             rest -= len(l.strip())
-            if length >= limit and l.rstrip()[-1] in '。？！' and rest >= max(10, limit // 2):
+            if length >= limit and (l.rstrip()[-1] in '。？！' or len(l.strip()) >= 8) and rest >= max(10, limit // 2):
                 out.append('')
                 length = 0
         block.clear()
