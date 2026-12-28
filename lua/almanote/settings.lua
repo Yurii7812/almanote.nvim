@@ -11,6 +11,7 @@ M.DEFAULT = {
   show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
   wrap = true, -- 長い文（音声入力など）を貼った時、句読点と改行・空行を入れるか（句読点は道具がある時）
+  breaks = true, -- wrap の時、改行・空行も入れるか。false なら句読点だけ
   links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
@@ -34,7 +35,7 @@ M.ITEMS = {
   { section = '書く' },
   { key = 'lines', label = '1ブロックの行数', range = { 10, 100, 5 }, help = 'gb や AI がリンクする時の区切りです。gm では、見えている範囲が1ブロックになります' },
   { key = 'ime', label = '日本語入力を自動で切る', help = 'ノーマルモードに戻った時に、日本語入力を切る' },
-  { key = 'wrap', label = '句読点と改行', help = 'ジャーナルに長い文を貼ると（音声入力など）、、。？を足して、読みやすい所に空行を入れる。u で元に戻る。初めてオンにすると句読点の道具を入れる（約200MB）' },
+  { key = 'wrap', label = '句読点と改行', help = 'Space でオン・オフ、←→ で「句読点」と「句読点・改行」。ジャーナルに長い文を貼ると（音声入力など）、、。？を足して、読みやすい所に空行を入れる。u で元に戻る。初めてオンにすると句読点の道具を入れる（約200MB）' },
   { key = 'links', label = 'URL のタイトルを取ってくる', help = 'URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける' },
   { section = '場所' },
   { act = 'vault', label = 'vault', help = 'Enter で、書いたものを置くフォルダを変える' },
@@ -105,7 +106,7 @@ function M.load()
   local s = saved()
   for _, t in ipairs({ conf, s }) do if t.colors == 'almanote' then t.colors = 'nvim' end end -- 前の名前
   if err then conf.mcp.read = false end -- config.lua でオフにしていたかもしれない
-  for _, it in ipairs(vim.list_extend(vim.list_slice(M.ITEMS), M.QUICK)) do
+  for _, it in ipairs(vim.list_extend(vim.list_extend(vim.list_slice(M.ITEMS), M.QUICK), { { key = 'breaks' } })) do
     if it.key then
       local v = M.get(s, it.key)
       if it.key == 'mcp.read' and v ~= nil and type(v) ~= 'boolean' then v = false end
@@ -130,6 +131,12 @@ function M.chosen(key)
   if M.get(saved(), key) ~= nil then return true end
   local ok, r = pcall(dofile, fn.stdpath('config') .. '/config.lua')
   return ok and type(r) == 'table' and M.get(r, key) ~= nil
+end
+
+--- 「句読点と改行」の行で変える物。side は ←→（オンなら種類、オフならまずオン）。無ければオン・オフ
+function M.punct(conf, side)
+  if side and conf.wrap then return 'breaks', not conf.breaks end
+  return 'wrap', not conf.wrap
 end
 
 --- 次（前）の値

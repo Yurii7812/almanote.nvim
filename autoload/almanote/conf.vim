@@ -3,7 +3,7 @@ vim9script
 import autoload './doc.vim'
 import autoload './data.vim'
 
-const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, links: true, ime: true, arrows: true}
+const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, breaks: true, links: true, ime: true, arrows: true}
 export const ITEMS = [
   {key: 'lang', label: '言語', choices: ['ja', 'en', 'ru']},
   {key: 'colors', label: '色', list: true},

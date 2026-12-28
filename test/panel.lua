@@ -26,13 +26,14 @@ for _, code in ipairs({ 'ja', 'en', 'ru' }) do
       while api.nvim_win_get_cursor(0)[1] > i do key('k') end -- 前に閉じた所から始まる
       while api.nvim_win_get_cursor(0)[1] < i do key('j') end
       assert(api.nvim_win_get_cursor(0)[1] == i, it.key)
-      local was = settings.get(M.config, it.key)
+      local k = it.key == 'wrap' and 'breaks' or it.key -- この行の ←→ は種類（Space がオン・オフ）
+      local was = settings.get(M.config, k)
       local go, back = 'l', 'h'
       if was == (it.range or {})[2] then go, back = 'h', 'l' end
       key(go)
-      assert(settings.get(M.config, it.key) ~= was, it.key .. ' が変わらない')
+      assert(settings.get(M.config, k) ~= was, it.key .. ' が変わらない')
       key(back)
-      assert(vim.deep_equal(settings.get(M.config, it.key), was), it.key .. ' が戻らない')
+      assert(vim.deep_equal(settings.get(M.config, k), was), it.key .. ' が戻らない')
       assert(vim.v.errmsg == '', vim.v.errmsg)
     end
   end

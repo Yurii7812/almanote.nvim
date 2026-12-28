@@ -1568,8 +1568,8 @@ def PutText(text0: string)
     return
   endif
   # 道具があれば句読点と改行はそちら。無ければ今までの改行
-  const [done, ran] = conf.conf.wrap ? punct.Add(text, true) : [text, true]
-  const new = !ran ? wrap.Wrap(old) : split(done, "\n", 1)
+  const [done, ran] = conf.conf.wrap ? punct.Add(text, conf.conf.breaks) : [text, true]
+  const new = !ran && conf.conf.breaks ? wrap.Wrap(old) : split(done, "\n", 1)
   if new != old
     &l:undolevels = &l:undolevels # ここまでを、1回の u で戻る区切りにする
     Insert(len(old), new)

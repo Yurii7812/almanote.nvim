@@ -51,6 +51,7 @@ local function shown(it, conf, dir)
   if it.act == 'connect' then local l = require('almanote.link') return l.state.url and T('つながっています') or T('開く') end
   if it.act == 'manual' or it.act == 'tutorial' then return T('開く') end
   local v = settings.get(conf, it.key)
+  if it.key == 'wrap' then return T(not v and 'オフ' or conf.breaks and '句読点・改行' or '句読点') end
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
   if it.key == 'lang' then return lang.NAMES[v] end
   if it.choices then return tostring(v) end
@@ -153,7 +154,9 @@ function M.open(o)
         if api.nvim_buf_is_valid(buf) then draw() end
       end)
     end
-    local ok, why = pcall(settings.save, o.conf, it.key, v)
+    local key = it.key
+    if key == 'wrap' then key, v = settings.punct(o.conf, d ~= 0) end
+    local ok, why = pcall(settings.save, o.conf, key, v)
     if not ok then note = T('設定を保存できませんでした: ') .. tostring(why) end
     o.changed(it.key)
     if it.key == 'lang' then
@@ -195,18 +198,24 @@ function M.quick(o)
     if win then api.nvim_win_set_cursor(win, { k, 0 }) end
   end
   draw()
-  win = float(buf, 'gT', T('Enter 切り替え  Esc 閉じる'), math.max(w + 10, width(T('Enter 切り替え  Esc 閉じる')) + 4), #items)
+  win = float(buf, 'gT', T('Space オン・オフ  ←→ 種類  Esc 閉じる'), math.max(w + 10, width(T('Space オン・オフ  ←→ 種類  Esc 閉じる')) + 4), #items)
   api.nvim_win_set_config(win, { height = #items })
   vim.wo[win][0].cursorline = true
   local function map(keys, cb) for _, x in ipairs(keys) do vim.keymap.set('n', x, cb, { buffer = buf, silent = true, nowait = true }) end end
   local function move(d) return function() k = math.max(1, math.min(#items, k + d)) draw() end end
   map({ 'j', '<Down>', '<Tab>' }, move(1))
   map({ 'k', '<Up>', '<S-Tab>' }, move(-1))
-  map({ '<CR>', '<Space>', 'h', 'l', '<Left>', '<Right>' }, function()
-    local ok, why = pcall(settings.save, o.conf, items[k].key, not settings.get(o.conf, items[k].key))
-    if not ok then vim.notify('almanote: ' .. T('設定を保存できませんでした: ') .. tostring(why), vim.log.levels.WARN) end
-    draw()
-  end)
+  local function change(side)
+    return function()
+      local key, v = items[k].key, not settings.get(o.conf, items[k].key)
+      if key == 'wrap' then key, v = settings.punct(o.conf, side) end
+      local ok, why = pcall(settings.save, o.conf, key, v)
+      if not ok then vim.notify('almanote: ' .. T('設定を保存できませんでした: ') .. tostring(why), vim.log.levels.WARN) end
+      draw()
+    end
+  end
+  map({ '<CR>', '<Space>' }, change(false))
+  map({ 'h', 'l', '<Left>', '<Right>' }, change(true))
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
   map({ 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
 end

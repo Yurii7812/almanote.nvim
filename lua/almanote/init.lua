@@ -966,9 +966,8 @@ local function put_text(text, put, at)
   text = text:gsub('\r\n?', '\n')
   if before:match('^%s*[-*+>#|]') or before:match('^%s*%d+[.)] ') then return r end -- 箇条書きや引用の中は、そのまま
   -- 道具があれば句読点と改行はそちら。無ければ今までの改行
-  local new, ran = text, false
-  new, ran = require('almanote.punct').add(text, true)
-  if not ran then new = require('almanote.wrap').wrap(text) end
+  local new, ran = require('almanote.punct').add(text, M.config.breaks)
+  if not ran and M.config.breaks then new = require('almanote.wrap').wrap(text) end
   if new == text then return r end
   -- 貼った所。ノーマルモードでは、カーソルの後ろに入る
   local a = (insert or at) and { row, col } or api.nvim_buf_get_mark(0, '[')

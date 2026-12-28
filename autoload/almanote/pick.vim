@@ -298,7 +298,9 @@ def Shown(it: dict<any>, dir: string): string
     return fnamemodify(dir, ':~')
   endif
   const v = conf.conf[it.key]
-  if type(v) == v:t_bool
+  if it.key == 'wrap'
+    return T(!v ? 'オフ' : conf.conf.breaks ? '句読点・改行' : '句読点')
+  elseif type(v) == v:t_bool
     return v ? T('オン') : T('オフ')
   elseif it.key == 'lang'
     return conf.LANGS[v]
@@ -321,6 +323,10 @@ def Next(it: dict<any>, d: number): any
   endif
   const all = has_key(it, 'choices') ? it.choices : conf.ColorNames()
   return all[(index(all, v) + d) % len(all)]
+enddef
+# 「句読点と改行」の行で変える物。side は ←→（オンなら種類、オフならまずオン）。無ければオン・オフ
+def Punct(side: bool): list<any>
+  return side && conf.conf.wrap ? ['breaks', !conf.conf.breaks] : ['wrap', !conf.conf.wrap]
 enddef
 def Box(title: string): dict<any>
   return {title: ' ' .. title .. ' ', border: [], borderchars: ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], highlight: 'Normal', borderhighlight: ['AlmanoteBorder'], padding: [0, 1, 0, 1], cursorline: true, mapping: false, drag: false, zindex: 200, maxheight: &lines - 4}
@@ -358,6 +364,9 @@ export def Settings(dir: string, Changed: func(string), Vault: func())
       popup_close(id)
       ColorList(dir, Changed, Vault)
       return true
+    elseif it.key == 'wrap' && index(["\<CR>", ' ', 'h', 'l', "\<Left>", "\<Right>"], key) >= 0
+      const [k, v] = Punct(key != "\<CR>" && key != ' ')
+      Set_({key: k}, v)
     elseif it.key != 'vault' && index(["\<CR>", ' ', 'l', "\<Right>"], key) >= 0
       Set_(it, Next(it, 1))
     elseif it.key != 'vault' && index(['h', "\<Left>"], key) >= 0
@@ -377,7 +386,7 @@ export def Quick()
   const items = conf.QUICK
   const Draw = (): list<string> => {
     const w = max(mapnew(items, (_, it) => strdisplaywidth(T(it.label)))) + 3
-    return mapnew(items, (_, it) => T(it.label) .. repeat(' ', w - strdisplaywidth(T(it.label))) .. (conf.conf[it.key] ? T('オン') : T('オフ'))) + ['', T('Enter 切り替え  Esc 閉じる')]
+    return mapnew(items, (_, it) => T(it.label) .. repeat(' ', w - strdisplaywidth(T(it.label))) .. Shown(it, '')) + ['', T('Space オン・オフ  ←→ 種類  Esc 閉じる')]
   }
   const Filter = (id: number, key: string): bool => {
     if index(["\<Esc>", 'q', "\<BS>", "\<C-q>", "\<C-c>"], key) >= 0
@@ -389,7 +398,11 @@ export def Quick()
       k = max([0, k - 1])
     elseif index(["\<CR>", ' ', 'h', 'l', "\<Left>", "\<Right>"], key) >= 0
       try
-        conf.Save(items[k].key, !conf.conf[items[k].key])
+        var [name, v] = [items[k].key, !conf.conf[items[k].key]]
+        if name == 'wrap'
+          [name, v] = Punct(key != "\<CR>" && key != ' ')
+        endif
+        conf.Save(name, v)
       catch
         echomsg 'almanote: ' .. T('設定を保存できませんでした: ') .. v:exception
       endtry
