@@ -7,7 +7,7 @@ local root = vim.fn.fnamemodify(debug.getinfo(1, 'S').source:sub(2), ':p:h:h:h')
 local function data() return (vim.env.XDG_DATA_HOME or (vim.env.HOME or '') .. '/.local/share') .. '/almanote-punct' end
 
 local installing = false
--- 「句読点を足す」をオンにした時、道具が無ければ裏で入れる
+-- 「句読点と改行」をオンにした時、道具が無ければ裏で入れる
 function M.ensure()
   if installing or vim.fn.filereadable(data() .. '/tokenizer.json') == 1 then return end
   if vim.fn.has('win32') == 1 then return vim.notify('almanote: ' .. T('句読点の道具は、Windows ではまだ使えません'), vim.log.levels.WARN) end

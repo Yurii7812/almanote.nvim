@@ -58,7 +58,7 @@ def join_lines(s):  # すでにある改行は残し、文の途中で切れた�
     out += [''] * gap
     return '\n'.join(out)
 
-def split_lines(s):  # 1文を1行に
+def split_lines(s):  # 文の切れ目で分ける（空行を入れる場所を探すのに使う）
     return '\n'.join(re.sub('([。？！])(?![。？！」』）]|という|っていう|って|$)[ 　]*', '\\1\n', l) if prose(l) else l for l in s.split('\n'))
 
 # 空行は全体の長さで段落の大きさを変える：150字まで35字、400字まで60字、それより長ければ100字たまった文の終わり。
@@ -68,15 +68,20 @@ def add_blanks(text):
     limit = 35 if n <= 150 else 60 if n <= 400 else 100
     out, block = [], []
 
-    def flush():
-        length, rest = 0, sum(len(l.strip()) for l in block)
-        for l in block:
-            out.append(l)
-            length += len(l.strip())
-            rest -= len(l.strip())
-            if length >= limit and (l.rstrip()[-1] in '。？！' or len(l.strip()) >= 8) and rest >= max(10, limit // 2):
-                out.append('')
+    def flush():  # 行の中の文の切れ目にも空行を入れる。空行でない所に、改行は足さない
+        parts = [(s, j > 0) for l in block for j, s in enumerate(split_lines(l).split('\n'))]
+        length, rest, buf, blank = 0, sum(len(s.strip()) for s, _ in parts), '', False
+        for s, same in parts:
+            if buf:
+                buf += '\n\n' if blank else '' if same else '\n'
+            buf += s
+            length += len(s.strip())
+            rest -= len(s.strip())
+            blank = length >= limit and (s.rstrip()[-1] in '。？！' or len(s.strip()) >= 8) and rest >= max(10, limit // 2)
+            if blank:
                 length = 0
+        if parts:
+            out.append(buf)
         block.clear()
 
     for l in text.split('\n'):
@@ -137,7 +142,7 @@ def main():
             if needs(l):
                 lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
     if breaks:
-        lines = [add_blanks(split_lines('\n'.join(lines)))]
+        lines = [add_blanks('\n'.join(lines))]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))
 
 if __name__ == '__main__':

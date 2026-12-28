@@ -3,7 +3,7 @@ vim9script
 import autoload './doc.vim'
 import autoload './data.vim'
 
-const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, punct: false, links: true, ime: true, arrows: true}
+const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, links: true, ime: true, arrows: true}
 export const ITEMS = [
   {key: 'lang', label: '言語', choices: ['ja', 'en', 'ru']},
   {key: 'colors', label: '色', list: true},
@@ -12,16 +12,14 @@ export const ITEMS = [
   {key: 'show_time', label: '書いた時刻'},
   {key: 'lines', label: '1ブロックの行数', range: [10, 100, 5]},
   {key: 'ime', label: '日本語入力を自動で切る'},
-  {key: 'wrap', label: '話した言葉の改行'},
-  {key: 'punct', label: '句読点を足す'},
+  {key: 'wrap', label: '句読点と改行'},
   {key: 'links', label: 'URL のタイトルを取ってくる'},
   {key: 'vault', label: 'vault'},
 ]
 # gT で切り替えるもの
 export const QUICK = [
   {key: 'arrows', label: 'Ctrl＋矢印で移動'},
-  {key: 'wrap', label: '話した言葉の改行'},
-  {key: 'punct', label: '句読点を足す'},
+  {key: 'wrap', label: '句読点と改行'},
 ]
 export const LANGS = {ja: '日本語', en: 'English', ru: 'Русский'}
 export var conf: dict<any> = copy(DEFAULT)
@@ -78,7 +76,7 @@ export def Load()
   g:almanote_lang = conf.lang
 enddef
 # Neovim 版だけの設定（AI など）も残す。読めない時は、壊さないように書かない
-# 「句読点を足す」をオンにした時、道具が無ければ裏で入れる
+# 「句読点と改行」をオンにした時、道具が無ければ裏で入れる
 const punct_sh = fnamemodify(expand('<script>:p'), ':h:h:h') .. '/tools/punct.sh'
 var installing = false
 def Ensure()
@@ -106,7 +104,7 @@ export def Save(key: string, value: any)
   endif
   t[key] = value
   doc.Write(f, [json_encode(t)])
-  if key == 'punct' && value
+  if key == 'wrap' && value
     Ensure()
   endif
 enddef
