@@ -71,3 +71,5 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback =
     vim.schedule(function() vim.notify(msg) end)
    end
 end })
+-- 端末では Ctrl+Alt+Space（音声入力の Handy のキーなど）が空白のように届くので、何もしない
+vim.keymap.set({ 'n', 'x', 'i', 'c', 't' }, '<M-C-Space>', '<Nop>')
