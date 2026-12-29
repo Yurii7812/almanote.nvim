@@ -15,6 +15,7 @@ syntax match almaB3 /^\s\{4,5}[-*]\ze /
 syntax match almaB4 /^\s\{6,}[-*]\ze /
 syntax region almaLink matchgroup=almaHide start=/\[\ze[^\]]*\]([^)]*)/ end=/\]([^)]*)/ oneline concealends
 syntax match almaItem /\%(^\s*- \)\@<=\[\d\+\](#\d\+) \?/ conceal
+syntax match almaToc /\%(^\s*- \[\(\d\+\)\](#\1) \)\@80<=.\+$/ contains=@almaIn
 syntax match almaAnchor /<a id="r\?\d\+"><\/a>/ conceal
 syntax match almaImage /^\s*!\[[^\]]*\]([^)]\+)\s*$/ conceal
 if get(g:, 'almanote_lang', 'ja') !=# 'ja'
@@ -38,5 +39,6 @@ highlight default link almaB2 AlmanoteB2
 highlight default link almaB3 AlmanoteB3
 highlight default link almaB4 AlmanoteB4
 highlight default link almaLink AlmanoteLink
+highlight default link almaToc AlmanoteLink
 highlight default link almaYaml AlmanoteDim
 let b:current_syntax = 'almanote'

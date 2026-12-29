@@ -1,4 +1,4 @@
--- 探す画面（gs・gb）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
+-- 探す画面（gs・gS）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
 local dates = require('almanote.dates')
 local doc = require('almanote.doc')
 local tree = require('almanote.tree')
@@ -95,6 +95,33 @@ function M.blocks(dir, size)
   return out
 end
 
+--- 全部の日の、目次の行。行き先は本文（その話、分からなければブロックの頭）
+function M.toc(dir)
+  local out = {}
+  for _, f in ipairs(files(dir)) do
+    if dates.kind(f.name) == 'day' then
+      local d, secs, to = doc.parse_lines(f.lines), doc.sections(f.lines), {}
+      for i = 1, #secs do
+        local at = doc.entry(f.lines, i)
+        if at then to[at] = secs[i].first end
+      end
+      for k = #d.items, 1, -1 do
+        local it = d.items[k]
+        local _, len = doc.item(f.lines[it.lnum])
+        local title = doc.title(f.lines[it.lnum]:sub(len + 1))
+        if title ~= '' then
+          local body = to[it.lnum] or doc.chunk(d, it.id) or it.lnum
+          out[#out + 1] = {
+            name = f.name, block = it.id, title = title, label = f.name, file = f.lines, lnum = body, raw = f.lines[body],
+            rows = { { body, title, title:lower() } }, low = title:lower(),
+          }
+        end
+      end
+    end
+  end
+  return out
+end
+
 --- 言葉を全部含むものと、それぞれの見せる行（一番多く当たった行）
 function M.filter(items, words)
   local out = {}
@@ -128,12 +155,19 @@ end
 --- 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
 local last = {}
 
---- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, again（前の続きから）, choose }
+--- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, again（前の続きから）, choose, tab（Tab で切り替わる先の名前）, other（切り替え先の o を返す） }
 function M.open(o)
+  local first, second, switched = o, nil, false
+  local function swap()
+    second = second or first.other()
+    switched = not switched
+    o = switched and second or first
+  end
+  if first.other and first.again and last.switched then swap() end
   local origin = api.nvim_get_current_win()
   local wins, bufs = {}, {}
   local hits, words, at, shown, group = {}, {}, 1, nil, nil
-  local before = o.again and last.q -- まだ何も打っていない、前の言葉
+  local before = first.again and last.q -- まだ何も打っていない、前の言葉
 
   --- それぞれの窓の場所
   local function layout()
@@ -146,7 +180,7 @@ function M.open(o)
     local top, left = row + 1, col + 1
     local c = { frame = at_(row, col, w, h, 60, {
       border = 'rounded', title = { { ' ' .. o.title .. ' ', 'AlmanotePrompt' } }, title_pos = 'left',
-      footer = { { (T(' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる ')):format(o.enter), 'AlmanoteDim' } }, footer_pos = 'right',
+      footer = { { (T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+D/U 右を送る  Esc 閉じる ')):format(o.enter, o.tab), 'AlmanoteDim' } }, footer_pos = 'right',
     }) }
     local lw, lh, ltop = w, h, top
     if w >= 84 then
@@ -285,7 +319,7 @@ function M.open(o)
   local function choose()
     local h = hits[at]
     if not h then return end
-    if o.again then last = { q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1], at = at } end
+    if first.again then last = { q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1], at = at, switched = switched } end
     close()
     o.choose(h.item, words)
   end
@@ -313,15 +347,21 @@ function M.open(o)
   local both = { 'n', 'i' }
   map(both, { '<CR>' }, choose)
   map(both, { '<Esc>', '<C-x>', '<C-c>', '<C-q>' }, close)
-  map(both, { '<Up>', '<C-p>', '<C-k>', '<Tab>' }, function() move(1) end)
-  map(both, { '<Down>', '<C-n>', '<C-j>', '<S-Tab>' }, function() move(-1) end)
+  map(both, { '<Tab>' }, function()
+    swap()
+    before, shown = nil, nil
+    api.nvim_win_set_config(wins.frame, layout().frame)
+    update()
+  end)
+  map(both, { '<Up>', '<C-p>', '<C-k>' }, function() move(1) end)
+  map(both, { '<Down>', '<C-n>', '<C-j>' }, function() move(-1) end)
   map(both, { '<C-d>' }, function() scroll('\4') end)
   map(both, { '<C-u>' }, function() scroll('\21') end)
   map('n', { 'k' }, function() move(1) end)
   map('n', { 'j' }, function() move(-1) end)
   map('n', { 'q' }, close)
   -- ほかの almanote のキーは、ここでは効かせない
-  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gb', 'gm', 'gu', 'gH' }, function() end)
+  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gS', 'gy', 'gY', 'gm', 'gu', 'gH' }, function() end)
 
   group = api.nvim_create_augroup('almanote.pick', { clear = true })
   local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end

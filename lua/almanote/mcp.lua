@@ -321,7 +321,7 @@ function M.new(opts)
     return lines
   end
 
-  --- 文章の中の [[2026-12-22(1)]] を、gb で入れるのと同じリンクにする。飛び先に目印が無ければ付ける
+  --- 文章の中の [[2026-12-22(1)]] を、gS で入れるのと同じリンクにする。飛び先に目印が無ければ付ける
   local function link(parts)
     local marked, upto, _ = {}, {}, nil
     for _, p in ipairs(parts) do

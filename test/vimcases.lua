@@ -17,6 +17,7 @@ local function buf(lines, f)
   return l, x
 end
 
+local TOCS = { '一つ目', 'a[0] の話', '閉じない ] 字', '[引用](2026-12-01.md#1)', '2', '', '後ろに空白 ', '[括弧]' }
 local DAY = { '2026-12-24', '2026-12-01', '2026-02-28', '2024-02-29', '2025-08-31', '2027-01-03' }
 local UP = { '2026-12-w4', '2026-12', '2026', 'index', '2026-02-w1' }
 local LINE = { '', '', '', 'うーん、傘どうしよう。', '晴れてる', '晴れてる', '- りんご', '  - 青い', '* 星', '1. 一つ', '12) 二つ', '## 見出し', '> 引用', '>> 深い', '---', '***', '===', '```', '```lua', '~~~', '    code', '\tタブ',
@@ -147,4 +148,16 @@ for _ = 1, N * 2 do
   if r(6) == 1 then s = s .. '\n\n' .. table.concat(t, '', 1, 3) end
   case('wrap', vim.split(s, '\n'), vim.split(wrap.wrap(s), '\n'))
 end
+for _ = 1, N do
+  local l = { doc.TOC }
+  for _ = 1, r(0, 5) do
+    local id, ind, t = r(1, 3), one({ '', '  ' }), one(TOCS)
+    l[#l + 1] = one({ doc.prefix(id, ind) .. t, ('%s- [%s](#%d)'):format(ind, t, id), '- ふつうの行' })
+  end
+  l[#l + 1] = doc.JOURNAL
+  l[#l + 1] = '- [本文](#1)'
+  case('to_disk', l, doc.to_disk(l))
+  case('from_disk', l, doc.from_disk(l))
+end
+
 out:close()

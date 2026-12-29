@@ -61,6 +61,54 @@ function M.anchor(buf, lnum)
   return id
 end
 
+---------------------------------------------------------------------------
+-- 目次の行は、ファイルでは文そのものがリンク「- [文](#1)」。開いている間の中身は「- [1](#1) 文」で持つ
+---------------------------------------------------------------------------
+--- リンクの表示名にできる形の文（リンクの印を外す）
+function M.title(s) return vim.trim((s:gsub('!?%[([^%]]*)%]%([^)]*%)', '%1'):gsub('[%[%]]', ''))) end
+
+--- そのままリンクの表示名にできる文か。できないもの（中にリンクがある・前後が空白）は、前の形のまま書く
+local function linkable(t)
+  if t == '' or t:match('^%s') or t:match('%s$') or t:match('\\$') or t:find('](', 1, true) then return false end
+  local depth = 0
+  for c in t:gmatch('[%[%]]') do
+    depth = depth + (c == '[' and 1 or -1)
+    if depth < 0 then return false end
+  end
+  return depth == 0
+end
+
+--- 目次の中の行だけを f で直す
+local function toc_map(lines, f)
+  local out, on = {}, false
+  for i, l in ipairs(lines) do
+    if l == M.JOURNAL then on = false end
+    out[i] = on and f(l) or l
+    if l == M.TOC then on = true end
+  end
+  return out
+end
+
+function M.to_disk(lines)
+  return toc_map(lines, function(l)
+    local id, len, ind = M.item(l)
+    if not id then return l end
+    local t = l:sub(len + 1)
+    if not linkable(t) or t == tostring(id) then return l end
+    return ('%s- [%s](#%d)'):format(ind, t, id)
+  end)
+end
+
+function M.from_disk(lines)
+  return toc_map(lines, function(l)
+    local n, m = l:match('^%s*%- %[(%d+)%]%(#(%d+)%)')
+    if n and n == m then return l end -- 前の形
+    local ind, t, id = l:match('^(%s*)%- %[(.*)%]%(#(%d+)%)$')
+    if ind and linkable(t) then return M.prefix(tonumber(id), ind) .. t end
+    return l
+  end)
+end
+
 --- { lines, toc = 目次の見出しの行, journal = ジャーナルの見出しの行, items = {{lnum,id,empty}}, marks = {{lnum,id}} }
 function M.parse(buf) return M.parse_lines(lines_of(buf)) end
 function M.parse_lines(lines)

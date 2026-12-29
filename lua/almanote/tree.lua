@@ -16,7 +16,7 @@ end
 --- 行ごとの文字と時刻 { { t, c } }
 function M.entries(path)
   local raw = M.raw(path)
-  return raw and stamp.parse(raw)
+  return raw and stamp.parse(doc.from_disk(raw))
 end
 
 --- 時刻を除いた行

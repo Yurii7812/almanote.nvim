@@ -16,6 +16,7 @@ jobs:
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/move.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/entry.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/panel.lua
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --headless -u NONE -l test/toc.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/vimdata.lua
           "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" -u NONE -l test/vimcases.lua "$RUNNER_TEMP/cases.json" 1
           NVIM="$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" sh test/phone.sh

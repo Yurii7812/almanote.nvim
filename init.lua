@@ -60,6 +60,8 @@ vim.api.nvim_create_autocmd('VimEnter', { once = true, nested = true, callback =
   end
   local moved = require('almanote.weeks').migrate(almanote.dir)
   msg = moved and (msg and msg .. ' / ' .. moved or moved) or msg
+  local toc = require('almanote.weeks').toc(almanote.dir) -- 前の形の目次を新しい形に
+  msg = toc and (msg and msg .. ' / ' .. toc or toc) or msg
   if first then practice = require('almanote.tutorial').offer() end
   almanote.today()
   almanote.web()

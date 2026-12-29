@@ -692,13 +692,14 @@ export def Entries(raw: list<string>): list<dict<string>>
 enddef
 export def Join(e: list<dict<string>>): list<string>
   const ok = Allowed(Texts(e))
-  return mapnew(e, (i, x) => {
+  const out = mapnew(e, (i, x) => {
     if x.c == '' || !ok[i]
       return x.t
     endif
     const n = Lead(x.t)
     return strpart(x.t, 0, n) .. '<time datetime="' .. x.c .. '"></time>' .. strpart(x.t, n)
   })
+  return ToDisk(out)
 enddef
 # 行ごとに、出す時刻。時刻を付けない行は '-'
 export def Shown(e: list<dict<string>>): list<string>
@@ -764,8 +765,92 @@ export def Update(prev: list<dict<string>>, lines: list<string>, now: string, go
   return out
 enddef
 
+# ---- 目次の行は、ファイルでは文そのものがリンク「- [文](#1)」。開いている間の中身は「- [1](#1) 文」で持つ
+export def PlainTitle(s: string): string
+  return trim(substitute(substitute(s, '!\?\[\([^\]]*\)\]([^)]*)', '\1', 'g'), '[\[\]]', '', 'g'))
+enddef
+def Linkable(t: string): bool
+  if t == '' || t =~ '^\s' || t =~ '\s$' || t =~ '\\$' || stridx(t, '](') >= 0
+    return false
+  endif
+  var depth = 0
+  for c in split(substitute(t, '[^\[\]]', '', 'g'), '\zs')
+    depth += c == '[' ? 1 : -1
+    if depth < 0
+      return false
+    endif
+  endfor
+  return depth == 0
+enddef
+def TocMap(lines: list<string>, F: func(string): string): list<string>
+  var out: list<string> = []
+  var on = false
+  for l in lines
+    if l ==# JOURNAL
+      on = false
+    endif
+    add(out, on ? F(l) : l)
+    if l ==# TOC
+      on = true
+    endif
+  endfor
+  return out
+enddef
+export def ToDisk(lines: list<string>): list<string>
+  return TocMap(lines, (l: string): string => {
+    const it = Item(l)
+    if empty(it)
+      return l
+    endif
+    const t = strpart(l, it[1])
+    return !Linkable(t) || t ==# string(it[0]) ? l : printf('%s- [%s](#%d)', it[2], t, it[0])
+  })
+enddef
+export def FromDisk(lines: list<string>): list<string>
+  return TocMap(lines, (l: string): string => {
+    const old = matchlist(l, '^\s*- \[\(\d\+\)\](#\(\d\+\))')
+    if !empty(old) && old[1] ==# old[2]
+      return l
+    endif
+    const m = matchlist(l, '^\(\s*\)- \[\(.*\)\](#\(\d\+\))$')
+    return !empty(m) && Linkable(m[2]) ? Prefix(str2nr(m[3]), m[1]) .. m[2] : l
+  })
+enddef
+# 前の形の目次が残っている日を、控えを取ってからまとめて直す。返すのは伝える言葉の元（'' = 何もしない）
+export def Migrate(dir: string, backup: string): string
+  var todo: dict<list<string>> = {}
+  for p in glob(dir .. '/*.md', true, true)
+    const f = fnamemodify(p, ':t')
+    if Kind(fnamemodify(p, ':t:r')) == 'day'
+      const raw = RawFile(p)
+      const new = ToDisk(raw)
+      if new != raw
+        todo[f] = new
+      endif
+    endif
+  endfor
+  if empty(todo)
+    return ''
+  endif
+  const keep = backup .. '/toc-' .. strftime('%Y%m%d-%H%M%S')
+  mkdir(keep, 'p')
+  for f in keys(todo)
+    if writefile(readfile(dir .. '/' .. f, 'b'), keep .. '/' .. f, 'b') != 0
+      throw 'almanote: ' .. keep
+    endif
+  endfor
+  for [f, new] in items(todo)
+    Write(dir .. '/' .. f, new)
+  endfor
+  return keep
+enddef
+
 # ---- ファイル
 export def Raw(path: string): list<string>
+  return FromDisk(RawFile(path))
+enddef
+# ファイルそのままの行
+export def RawFile(path: string): list<string>
   var l = readfile(path, 'b')
   if len(l) > 1 && l[-1] == ''
     remove(l, -1)

@@ -59,7 +59,7 @@ function M.join(entries)
       out[i] = e.t
     end
   end
-  return out
+  return doc.to_disk(out)
 end
 
 --- 画面に出す行と時刻だけ（行 → 時刻）

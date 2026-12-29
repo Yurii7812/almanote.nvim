@@ -1,5 +1,5 @@
 vim9script
-# 探す画面（gs・gb）と、設定（gH）
+# 探す画面（gs・gS）と、設定（gH）
 import autoload './doc.vim'
 import autoload './conf.vim'
 
@@ -72,6 +72,35 @@ export def Blocks(dir: string, names: list<string>, size: number): list<dict<any
   endfor
   return out
 enddef
+# 全部の日の、目次の行。行き先は本文（その話、分からなければブロックの頭）
+export def Toc(dir: string, names: list<string>): list<dict<any>>
+  var out: list<dict<any>> = []
+  for f in Files(dir, filter(copy(names), (_, n) => doc.Kind(n) == 'day'))
+    var d = doc.Parse(f.lines)
+    var to: dict<number> = {}
+    var i = 0
+    for s in doc.Sections(f.lines)
+      const line = doc.Entry(f.lines, i)
+      if line > 0
+        to[line] = s.first
+      endif
+      i += 1
+    endfor
+    for it in reverse(copy(d.items))
+      const l = f.lines[it.lnum - 1]
+      const title = doc.PlainTitle(strpart(l, doc.Item(l)[1]))
+      if title != ''
+        var body: number = get(to, it.lnum, 0)
+        if body == 0
+          const c = doc.Chunk(d, it.id)
+          body = empty(c) || c[0] == 0 ? it.lnum : c[0]
+        endif
+        add(out, {name: f.name, id: 0, block: it.id, title: title, label: f.name, file: f.lines, lnum: body, first: body, last: body, raw: f.lines[body - 1], rows: [[body, title]], low: tolower(title)})
+      endif
+    endfor
+  endfor
+  return out
+enddef
 def Count(low: string, words: list<string>): number
   var n = 0
   for w in words
@@ -84,7 +113,7 @@ enddef
 
 # ---- 探す画面。左に一覧（下から上へ）、右に中身、一番下に入力
 var P: dict<any> = {}
-var again = {q: '', at: 0} # 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
+var again = {q: '', at: 0, switched: false} # 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
 def Set(buf: number, lines: list<string>)
   const old = len(getbufline(buf, 1, '$'))
   setbufline(buf, 1, lines ?? [''])
@@ -107,12 +136,12 @@ export def Status(which: string): string
   if empty(P)
     return ''
   endif
-  const s = which == 'list' ? P.info : which == 'view' ? P.shown : printf(T(' ↑↓ 選ぶ  Enter %s  Ctrl+D/U 右を送る  Esc 閉じる '), P.o.enter)
+  const s = which == 'list' ? P.info : which == 'view' ? P.shown : printf(T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+D/U 右を送る  Esc 閉じる '), P.o.enter, P.o.tab)
   return '%#AlmanoteBar# ' .. substitute(s, '%', '%%', 'g')
 enddef
-# o = { title, enter, items, all（言葉が無い時も全部出す）, again（前の続きから）, Render（右の見た目）, Choose }
+# o = { tab（Tab で切り替わる先の名前）, Other（切り替え先の o を返す）, title, enter, items, all（言葉が無い時も全部出す）, again（前の続きから）, Render（右の見た目）, Choose }
 export def Open(o: dict<any>)
-  P = {o: o, origin: win_getid(), hits: [], words: [], at: 0, info: '', shown: '', file: [], tabline: &showtabline, before: get(o, 'again', false) ? again.q : '', closing: false}
+  P = {o: o, first: o, second: {}, switched: false, origin: win_getid(), hits: [], words: [], at: 0, info: '', shown: '', file: [], tabline: &showtabline, before: get(o, 'again', false) ? again.q : '', closing: false}
   &showtabline = 0
   tabnew
   [P.list, P.lbuf] = Scratch('statusline=%!almanote#pick#Status("list")')
@@ -125,7 +154,7 @@ export def Open(o: dict<any>)
   setlocal filetype=almanote syntax=almanote
   botright :1new
   [P.input, P.ibuf] = Scratch('winfixheight statusline=%!almanote#pick#Status("input")')
-  for [keys, call] in [[['<CR>'], 'Choose()'], [['<Esc>', '<C-x>', '<C-c>', '<C-q>'], 'Close()'], [['<Up>', '<C-p>', '<C-k>', '<Tab>'], 'Move(1)'], [['<Down>', '<C-n>', '<C-j>', '<S-Tab>'], 'Move(-1)'], [['<C-d>'], 'Scroll(1)'], [['<C-u>'], 'Scroll(-1)']]
+  for [keys, call] in [[['<CR>'], 'Choose()'], [['<Esc>', '<C-x>', '<C-c>', '<C-q>'], 'Close()'], [['<Tab>'], 'Swap()'], [['<Up>', '<C-p>', '<C-k>'], 'Move(1)'], [['<Down>', '<C-n>', '<C-j>'], 'Move(-1)'], [['<C-d>'], 'Scroll(1)'], [['<C-u>'], 'Scroll(-1)']]
     for k in keys
       for m in ['n', 'i']
         execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#pick#%s<CR>', m, k, call)
@@ -142,8 +171,25 @@ export def Open(o: dict<any>)
     autocmd VimResized * call almanote#pick#Update()
   augroup END
   setbufline(P.ibuf, 1, P.before)
+  if get(o, 'again', false) && again.switched
+    Flip()
+  endif
   Update()
   startinsert!
+enddef
+def Flip()
+  if empty(P.second)
+    const F = P.first.Other
+    P.second = F()
+  endif
+  P.switched = !P.switched
+  P.o = P.switched ? P.second : P.first
+enddef
+export def Swap()
+  Flip()
+  P.before = ''
+  P.file = []
+  Update()
 enddef
 export def Left(_: number)
   if !empty(P) && !P.closing && win_getid() != P.input
@@ -283,8 +329,8 @@ export def Choose()
   const F = P.o.Choose
   const it = P.hits[P.at].item
   const words = P.words
-  if get(P.o, 'again', false)
-    again = {q: getbufline(P.ibuf, 1)[0], at: P.at}
+  if get(P.first, 'again', false)
+    again = {q: getbufline(P.ibuf, 1)[0], at: P.at, switched: P.switched}
   endif
   Close()
   # 閉じて、書くモードが終わってから

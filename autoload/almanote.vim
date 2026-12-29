@@ -134,7 +134,7 @@ def Read(buf: number)
   if filereadable(UndoFile(p))
     execute 'silent! rundo' fnameescape(UndoFile(p))
   endif
-  st[buf] = {base: lines, times: e, gone: {}, stat: Stat(p)}
+  st[buf] = {base: lines, times: e, gone: {}, stat: Stat(p), tocs: TocTexts(lines)}
 enddef
 def SetModified(buf: number, on: bool)
   if getbufvar(buf, '&modified') != on
@@ -197,6 +197,66 @@ def Sync(buf: number)
   SetModified(buf, Lines(buf) != disk)
   After(buf)
 enddef
+def TocTexts(lines: list<string>): dict<list<string>>
+  var out: dict<list<string>> = {}
+  for it in doc.Parse(lines).items
+    const k = string(it.id)
+    if !has_key(out, k)
+      out[k] = []
+    endif
+    const l = lines[it.lnum - 1]
+    add(out[k], doc.PlainTitle(strpart(l, doc.Item(l)[1])))
+  endfor
+  return out
+enddef
+# 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy / gY で変えた所は、前の文と違うのでそのまま）
+def Follow_(buf: number)
+  const name = NameOf(buf)
+  if doc.Kind(name) != 'day' || mode() =~# '^i'
+    return
+  endif
+  var new = TocTexts(Lines(buf))
+  const old: dict<any> = get(st[buf], 'tocs', {})
+  var changes: list<list<string>> = []
+  for [id, o] in items(old)
+    var n: list<string> = get(new, id, [])
+    if len(n) == len(o)
+      for i in range(len(n))
+        if n[i] == ''
+          n[i] = o[i] # 書き直している途中。前の文を覚えておく
+        elseif o[i] != '' && n[i] !=# o[i] && index(n, o[i]) < 0
+          add(changes, [printf('[%s](%s.md#%s)', o[i], name, id), printf('[%s](%s.md#%s)', n[i], name, id)])
+        endif
+      endfor
+    endif
+  endfor
+  st[buf].tocs = new
+  if empty(changes)
+    return
+  endif
+  for p in glob(dir .. '/*.md', true, true)
+    if doc.Kind(fnamemodify(p, ':t:r')) == ''
+      continue
+    endif
+    var lines = doc.RawFile(p)
+    var hit = false
+    for i in range(len(lines))
+      for [from, to] in changes
+        if stridx(lines[i], from) >= 0
+          lines[i] = join(split(lines[i], '\V' .. escape(from, '\'), true), to)
+          hit = true
+        endif
+      endfor
+    endfor
+    if hit
+      doc.Write(p, lines)
+      const b = bufnr('^' .. escape(p, '.*[]^$~\') .. '$')
+      if b > 0
+        Sync(b)
+      endif
+    endif
+  endfor
+enddef
 def Save(buf: number)
   const name = NameOf(buf)
   if name == '' || !has_key(st, buf) || !bufloaded(buf)
@@ -204,6 +264,7 @@ def Save(buf: number)
   endif
   try
     Sync(buf)
+    Follow_(buf)
     # u で戻した時は、Vim には「変更なし」に見えることがあるので、中身でも確かめる
     if !getbufvar(buf, '&modified') && (!filereadable(FileOf(buf)) || st[buf].base == Lines(buf))
       return
@@ -324,7 +385,7 @@ def Plain(win = win_getid())
   win_execute(win, 'setlocal wrap nolinebreak breakindent breakindentopt=list:-1 formatlistpat=^\\s*-\\s conceallevel=2 concealcursor=nc nofoldenable nospell nolist nonumber norelativenumber signcolumn=no scrolloff=0 statusline=%!almanote#Bar()')
 enddef
 def Dedicated(): string
-  return join([' gj ' .. T('今日'), 'gm ' .. trim(T('書く ')), 'gu ' .. T('上'), 'gh/gl ' .. T('前後'), 'gi index', 'gs ' .. T('検索'), 'gb ' .. T('リンク'), 'gH ' .. T('設定')], '  ') .. ' '
+  return join([' gj ' .. T('今日'), 'gm ' .. trim(T('書く ')), 'gu ' .. T('上'), 'gh/gl ' .. T('前後'), 'gi index', 'gs ' .. T('検索'), 'gS ' .. T('リンク'), 'gH ' .. T('設定')], '  ') .. ' '
 enddef
 export def Bar(): string
   const win = g:statusline_winid
@@ -1852,7 +1913,7 @@ export def Search()
     Say(T('まだ何も書いてありません'))
     return
   endif
-  pick.Open({title: T('検索'), enter: T('そこへ飛ぶ'), items: pick.Lines(dir, Names_()), all: false, again: true, Render: Decorate, Choose: (it: dict<any>, words: list<string>) => {
+  const Jump = (it: dict<any>, words: list<string>) => {
     Leave()
     Single()
     OpenName(it.name)
@@ -1873,7 +1934,9 @@ export def Search()
     const hit = empty(words) ? -1 : stridx(tolower(getline(at)), words[0], from)
     Goto(at, hit < 0 ? from : hit)
     normal! zz
-  }})
+  }
+  pick.Open({title: T('検索'), enter: T('そこへ飛ぶ'), tab: T('目次'), items: pick.Lines(dir, Names_()), all: false, again: true, Render: Decorate, Choose: Jump,
+    Other: () => ({title: T('目次を検索'), enter: T('本文へ飛ぶ'), tab: T('本文'), items: pick.Toc(dir, Names_()), all: true, Render: Decorate, Choose: Jump})})
 enddef
 # 日のファイルに、区切りの目印 id を付ける（もうあれば何もしない）
 def MarkBlock(name: string, id: number)
@@ -1892,7 +1955,7 @@ def MarkBlock(name: string, id: number)
     doc.Write(p, doc.Join(doc.Update(e, doc.EnsureMarks(doc.Texts(e), conf.conf.lines, id), doc.Now(), {})))
   endif
 enddef
-# gb: 区切りごとに探して、カーソルの下にリンクを入れる
+# gS: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
 export def LinkBlock()
   const buf = bufnr()
   if NameOf() == ''
@@ -1905,9 +1968,10 @@ export def LinkBlock()
     Say(T('ジャーナルにまだ何も書いてありません'))
     return
   endif
-  pick.Open({title: T('リンク'), enter: T('下に入れる'), items: list, all: true, Render: Decorate, Choose: (it: dict<any>, _: list<string>) => {
-    MarkBlock(it.name, it.id)
-    var link = printf('[%s](%s.md#%d)', it.label, it.name, it.id)
+  const Put_ = (it: dict<any>, _: list<string>) => {
+    const id: number = has_key(it, 'block') ? it.block : it.id
+    MarkBlock(it.name, id)
+    var link = printf('[%s](%s.md#%d)', get(it, 'title', it.label), it.name, id)
     var row = line('.')
     const d = doc.Parse(Lines())
     const line = getline('.')
@@ -1929,12 +1993,71 @@ export def LinkBlock()
     const empty_ = row == here && !doc.Text(strpart(line, empty(b) ? 0 : b[0]))
     Splice(buf, empty_ ? row : row + 1, empty_ ? 1 : 0, [link])
     After(buf)
-    Goto(empty_ ? row : row + 1, match(link, '\[\d\{4}-') + 1)
+    Goto(empty_ ? row : row + 1, match(link, '\[[^\[]*$') + 1)
     SaveSoon()
-  }})
+  }
+  pick.Open({title: T('リンク'), enter: T('下に入れる'), tab: T('目次'), items: list, all: true, Render: Decorate, Choose: Put_,
+    Other: () => ({title: T('目次を引用'), enter: T('下に入れる'), tab: T('ブロック'), items: pick.Toc(dir, Names_()), all: true, Render: Decorate, Choose: Put_})})
 enddef
 
 # ---------------------------------------------------------------- リンク
+# gy（空から）・gY（今の名前を直す）: カーソルのリンクの表示名を変える。目次の行では、目次の文
+def Renaming(): dict<any>
+  const line = getline('.')
+  const col = col('.') - 1
+  const it = doc.Item(line)
+  var all: list<list<any>> = []
+  var hit: list<any> = []
+  var at = 0
+  while true
+    const [s, a, e] = matchstrpos(line, '\[[^\]]*\]([^)]*)', at)
+    if a < 0
+      break
+    endif
+    at = e
+    if (!empty(it) && a < it[1]) || (a > 0 && line[a - 1] == '!')
+      continue
+    endif
+    add(all, [s, a, e])
+    if col >= a && col < e
+      hit = [s, a, e]
+    endif
+  endwhile
+  if empty(hit) && empty(it) && len(all) == 1
+    hit = all[0]
+  endif
+  if !empty(hit)
+    const [s, a, e] = hit
+    const m = matchlist(s, '^\[\([^\]]*\)\]\(([^)]*)\)$')
+    return {row: line('.'), line: line, name: m[1], head: strpart(line, 0, a) .. '[', tail: ']' .. m[2] .. strpart(line, e)}
+  elseif !empty(it) && doc.Text(strpart(line, it[1]))
+    return {row: line('.'), line: line, name: strpart(line, it[1]), head: strpart(line, 0, it[1]), tail: ''}
+  endif
+  return {}
+enddef
+export def Rename(edit: bool)
+  const buf = bufnr()
+  const x = Renaming()
+  if empty(x)
+    Say(T('リンクの上で使います'))
+    return
+  endif
+  const got = input(T('表示名: '), edit ? x.name : '')
+  if conf.conf.ime
+    ImeOff()
+  endif
+  const name = doc.PlainTitle(substitute(got, '[\r\n]\+', ' ', 'g'))
+  if name == ''
+    return
+  endif
+  if getbufline(buf, x.row)[0] !=# x.line
+    Say(T('中身が変わりました。もう一度押してください'))
+    return
+  endif
+  setbufline(buf, x.row, x.head .. name .. x.tail)
+  After(buf)
+  SaveSoon()
+enddef
 # { lnum, col（カーソルを置く所）, to, s, e }
 def Links(): list<dict<any>>
   var out: list<dict<any>> = []
@@ -2370,7 +2493,7 @@ def Attach(buf: number)
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gb', 'LinkBlock()'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gS', 'LinkBlock()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
   ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')
@@ -2578,7 +2701,16 @@ export def Start()
     endif
   endif
   &laststatus = max([2, &laststatus])
+  var moved = ''
+  try
+    moved = doc.Migrate(dir, (getenv('XDG_DATA_HOME') ?? expand('~') .. '/.local/share') .. '/almanote/backup')
+  catch
+    Warn(T('目次を新しい形にできませんでした（') .. v:exception .. T('）: '))
+  endtry
   Today()
+  if moved != ''
+    Say(T('目次を新しい形にしました（') .. T('控え: ') .. fnamemodify(moved, ':~') .. T('）'))
+  endif
 enddef
 # 置き場所の中の md を、じかに開いた時
 export def Opened()

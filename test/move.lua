@@ -67,7 +67,7 @@ key('<C-Left>') key('<C-Left>') eq(names(), { '2026-12-23', '2026-12-23' })
 M._open(false) key('<Esc>')
 api.nvim_feedkeys('A要点' .. vim.keycode('<C-Up>'), 'xt!', false)
 eq(names(), { '2026-12-23', '2026-12-w4' })
-assert(table.concat(fn.readfile(dir .. '/2026-12-23.md'), '\n'):find('%) 要点'))
+assert(table.concat(fn.readfile(dir .. '/2026-12-23.md'), '\n'):find('%- %[要点%]%(#%d+%)'))
 eq(api.nvim_get_mode().mode, 'n')
 -- 左を読んでいる時は、左のまま
 api.nvim_set_current_win(api.nvim_tabpage_list_wins(0)[1])

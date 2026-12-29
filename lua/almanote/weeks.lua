@@ -165,6 +165,30 @@ local function run(dir, olds, keep)
   for _, old in ipairs(olds) do assert(uv.fs_unlink(dir .. '/' .. old .. '.md')) end -- 全部済んでから消す
 end
 
+--- 前の形の目次「- [1](#1) 文」が残っている日を、まとめて新しい形にする。返すのは伝える言葉（することが無ければ nil）
+function M.toc(dir, backup)
+  if not uv.fs_stat(dir) then return end
+  local todo = {}
+  for f in vim.fs.dir(dir) do
+    local n = f:match('^(.*)%.md$')
+    if n and dates.kind(n) == 'day' then
+      local raw = tree.raw(dir .. '/' .. f)
+      local new = doc.to_disk(raw)
+      if not vim.deep_equal(raw, new) then todo[f] = new end
+    end
+  end
+  if not next(todo) then return end
+  local keep = (backup or vim.fn.stdpath('data') .. '/backup') .. '/toc-' .. os.date('%Y%m%d-%H%M%S')
+  local ok, why = pcall(function()
+    vim.fn.mkdir(keep, 'p')
+    for f in pairs(todo) do assert(uv.fs_copyfile(dir .. '/' .. f, keep .. '/' .. f)) end -- 全部の控えを取ってから
+    for f, new in pairs(todo) do tree.write(dir .. '/' .. f, table.concat(new, '\n') .. '\n') end
+  end)
+  local at = T('控え: ') .. vim.fn.fnamemodify(keep, ':~')
+  if not ok then return T('目次を新しい形にできませんでした（') .. at .. T('）: ') .. tostring(why) end
+  return T('目次を新しい形にしました（') .. at .. T('）')
+end
+
 --- 前の版の週があれば移す。返すのは伝える言葉（することが無ければ nil）
 function M.migrate(dir, backup)
   local olds = {}

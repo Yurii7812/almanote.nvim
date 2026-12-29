@@ -50,6 +50,10 @@ def Run(f: string, a: any): any
     return doc.Target(a[0], a[1])
   elseif f == 'split'
     return mapnew(doc.Entries(a), (_, x) => [x.t, x.c])
+  elseif f == 'to_disk'
+    return doc.ToDisk(a)
+  elseif f == 'from_disk'
+    return doc.FromDisk(a)
   elseif f == 'join'
     return doc.Join(doc.Entries(a))
   elseif f == 'latest'
