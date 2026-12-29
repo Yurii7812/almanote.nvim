@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gb', entry = 'ga', entry_auto = 'gA', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -180,7 +180,7 @@ local COLORS = require('almanote.colors').OWN
 -- 色が「vim」の時：Vim の標準の色の、どの組を使うか
 local VIM = {
   H1 = 'Title', H2 = 'Statement', H3 = 'Type', Rule = 'PreProc', B1 = 'Constant', B2 = 'Statement', B3 = 'Type', B4 = 'Special',
-  Link = 'Underlined', Quote = 'Comment', Code = 'Special', Hit = 'WarningMsg', Label = 'Directory', Prompt = 'Question', Info = 'Comment',
+  Done = 'Type', Link = 'Underlined', Quote = 'Comment', Code = 'Special', Hit = 'WarningMsg', Label = 'Directory', Prompt = 'Question', Info = 'Comment',
   Pointer = 'WarningMsg', Border = 'Comment', Pick = 'Visual',
 }
 local rgb, own_bg, painting -- own_bg は、色の見本が明るさを変える前の値
@@ -231,6 +231,9 @@ local function set_colors()
   if not ok then error(why, 0) end
 end
 
+--- まだ書き足している日か
+local function growing(buf) return name_of(buf) == (M.writing or dates.today()) end
+
 local LINK = '()%[([^%]]*)%]%(([^)]*)%)()'
 
 local function render(buf)
@@ -242,6 +245,11 @@ local function render(buf)
   local lines = api.nvim_buf_get_lines(buf, 0, -1, false)
   local yaml = doc.head(lines)
   local name = lang.code ~= 'ja' and name_of(buf)
+  local green = {} -- 目次に入れた話の、上の区切り
+  if name_of(buf) and dates.kind(name_of(buf)) == 'day' then
+    local done, secs = doc.done(lines, growing(buf))
+    for i, x in ipairs(secs) do if done[i] then green[x.rule] = true end end
+  end
   --- 決まった言葉（日付の名前・目次・ジャーナル）は、ファイルはそのままで、見た目だけ今の言葉にする
   local function show(row, s, e, text, hl)
     mark(row, s, { end_col = e, conceal = '' })
@@ -289,7 +297,7 @@ local function render(buf)
     local _, dash = l:find('^%s*[-*] ')
     if i <= yaml then
     elseif sharps and #sharps <= 6 then color(row, 0, #l, 'H' .. math.min(#sharps, 3))
-    elseif l:match('^%s*%-%-%-+%s*$') or l:match('^%s*%*%*%*+%s*$') then color(row, 0, #l, 'Rule')
+    elseif l:match('^%s*%-%-%-+%s*$') or l:match('^%s*%*%*%*+%s*$') then color(row, 0, #l, green[i] and 'Done' or 'Rule')
     elseif quote then color(row, 0, #l, 'Quote')
     elseif dash then
       local depth = math.floor((dash - 2) / #doc.INDENT) + 1
@@ -365,6 +373,35 @@ end
 ---------------------------------------------------------------------------
 -- 2画面
 ---------------------------------------------------------------------------
+--- 中身を new にする。変わらない行には触らない（カーソルが、同じ文の上に残るように）
+local function put(buf, new)
+  local old = buf_lines(buf)
+  local a, z = 0, 0
+  while a < #old and a < #new and old[a + 1] == new[a + 1] do a = a + 1 end
+  while z < #old - a and z < #new - a and old[#old - z] == new[#new - z] do z = z + 1 end
+  if a == #old and a == #new then return false end
+  api.nvim_buf_set_lines(buf, a, #old - z, false, vim.list_slice(new, a + 1, #new - z))
+  return true
+end
+
+local shapes, blank = {}, {} -- buf → 前の目次の形／まだ何も書いていないか
+local function remember(buf) shapes[buf], blank[buf] = doc.shape(buf_lines(buf)), doc.blank(buf_lines(buf)) end
+
+--- 書いた後の、区切りの直し。その日の最初に書いた時は、一番上に区切りを足す。
+--- 目次の行を消した時は、その話の区切りを「まだ」に戻す（書き直している途中では見ない）
+local function tidy(buf)
+  local lines = buf_lines(buf)
+  local new = lines
+  if blank[buf] and not doc.blank(lines) and doc.sections(lines)[1].rule == 0 then new = doc.top_rule(lines, '---') end
+  if fn.mode() ~= 'i' and shapes[buf] then new = doc.revert(new, shapes[buf]) end
+  if new ~= lines then
+    pcall(vim.cmd, 'undojoin')
+    put(buf, new)
+  end
+  blank[buf] = doc.blank(new)
+  if fn.mode() ~= 'i' then shapes[buf] = doc.shape(new) end
+end
+
 local function valid() return S and api.nvim_win_is_valid(S.left) and api.nvim_win_is_valid(S.right) end
 local function in_toc() return valid() and S.kind == 'toc' and api.nvim_get_current_win() == S.right end
 
@@ -384,7 +421,11 @@ local function close_screen(keep)
       local b = api.nvim_win_get_buf(w)
       if name_of(b) then
         doc.clean(b)
-        if s.kind == 'toc' and b == s.buf and w == s.left then untile(s) end
+        if s.kind == 'toc' and b == s.buf and w == s.left then
+          put(b, doc.seal(doc.revert(buf_lines(b), shapes[b] or {}), s.had))
+          untile(s)
+          remember(b)
+        end
         api.nvim_buf_clear_namespace(b, ns_dim, 0, -1)
         api.nvim_buf_clear_namespace(b, ns_label, 0, -1)
         render(b)
@@ -773,7 +814,7 @@ function M._rule()
   if not table.concat(d.lines, '', d.journal + 1):match('%S') then return end -- まだ何も書いていない
   local first = row -- この行までは残す
   while first > d.journal and not d.lines[first]:match('%S') do first = first - 1 end
-  if d.lines[first] == '---' then return end -- もう区切ってある
+  if doc.is_rule(d.lines[first]) then return end -- もう区切ってある
   api.nvim_buf_set_lines(0, first, row, false, { '', '---', '', '' })
   api.nvim_win_set_cursor(0, { first + 4, 0 })
 end
@@ -797,9 +838,24 @@ function M._topic(dir)
   api.nvim_win_set_cursor(0, { to, 0 })
 end
 
---- } は区切り（---）の中の一番最後の字へ、{ は一番最初の字へ。そこにいれば次（前）の区切り
+--- 普段は、まだ目次に入れていない次（前）の話の頭へ。
+--- 選んでいる時（ビジュアルモード）は、} で区切り（---）の中の一番最後の字へ、{ で一番最初の字へ。そこにいれば次（前）の区切り
 function M._para(dir)
   if in_toc() then return end
+  if fn.mode() == 'n' then
+    if not doc.parse(0).journal then return end
+    local row, to, any = api.nvim_win_get_cursor(0)[1], nil, false
+    local done, secs = doc.done(buf_lines(0), growing(api.nvim_get_current_buf()))
+    local left = vim.v.count1
+    for k = dir > 0 and 1 or #secs, dir > 0 and #secs or 1, dir do
+      local l = secs[k].first
+      any = any or not done[k]
+      if not done[k] and left > 0 and (l - row) * dir > 0 then to, left = l, left - 1 end
+    end
+    if not to then return say(any and T(dir > 0 and 'この先は全部入っています' or 'この前は全部入っています') or T('全部入っています')) end
+    vim.cmd("normal! m'")
+    return api.nvim_win_set_cursor(0, { to, 0 })
+  end
   local row, col = unpack(api.nvim_win_get_cursor(0))
   local lines, to = api.nvim_buf_get_lines(0, 0, -1, false), nil
   local all = (dir > 0 and doc.ends or doc.topics)(lines)
@@ -955,11 +1011,22 @@ local function paste_url(text)
   end
 end
 
+--- その日の最初に貼る前に、一番上の区切りを入れておく（u で貼ったままに戻しても、区切りは残るように）
+local function first_text(buf)
+  local d = doc.parse(buf)
+  if not blank[buf] or not d.journal then return end
+  for i = d.journal + 1, #d.lines do if doc.is_rule(d.lines[i]) then return end end
+  put(buf, doc.top_rule(d.lines, '---'))
+  api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(buf), 0 })
+end
+
 --- 長い文（音声入力など）を貼る。まずそのまま貼り、続けて改行と空行を入れる。u で、貼ったままの1行に戻る
 --- put は貼る関数。at は、貼り始める前のカーソル（分けて届く時だけ）
 local function put_text(text, put, at)
   if not M.config.wrap or not can_attach() then return put() end
   local insert = fn.mode() == 'i'
+  local buf = api.nvim_get_current_buf()
+  if not at then first_text(buf) end
   local row, col = unpack(at or api.nvim_win_get_cursor(0))
   local before = fn.getline(row):sub(1, col)
   local r = put()
@@ -1028,6 +1095,7 @@ local function hook_paste()
     if M._raw then return paste(lines, phase) end
     if phase == -1 then return put_text(table.concat(lines, '\n'), function() return paste(lines, phase) end) end
     if phase == 1 then
+      first_text(api.nvim_get_current_buf())
       got, from = '', api.nvim_win_get_cursor(0)
       -- ノーマルモードでは、カーソルの字の後ろに入る
       if fn.mode() ~= 'i' then from[2] = from[2] + #fn.matchstr(fn.getline(from[1]):sub(from[2] + 1), '^.') end
@@ -1068,7 +1136,7 @@ function M.write(quiet)
   if not name then return say(T('almanote のファイルで使います')) end
   if dates.kind(name) ~= 'day' then return M._write_section(buf, quiet) end
   local bare = #doc.parse(buf).marks == 0
-  if not doc.ensure_marks(buf, math.huge) then return say(T('ジャーナルにまだ何も書いてありません')) end
+  if doc.blank(buf_lines(buf)) or not doc.ensure_marks(buf, math.huge) then return say(T('ジャーナルにまだ何も書いてありません')) end
   doc.ensure_toc(buf)
   busy = true
   vim.cmd('silent! only')
@@ -1077,7 +1145,7 @@ function M.write(quiet)
   local right = api.nvim_get_current_win()
   plain(left)
   plain(right)
-  S = { kind = 'toc', left = left, right = right, buf = buf, from = { name = name }, fresh = {} }
+  S = { kind = 'toc', left = left, right = right, buf = buf, from = { name = name }, fresh = {}, had = doc.shape(buf_lines(buf)) }
   if bare then S.fresh[doc.parse(buf).marks[1].id] = true end
   set_width()
   local o = vim.wo[right][0]
@@ -1088,6 +1156,7 @@ function M.write(quiet)
   vim.wo[left][0].smoothscroll = true
   render(buf)
   tile()
+  remember(buf)
   fold_journal()
   busy = false
   -- 直前に書いた文のあるブロックから。時刻の無い日は、最後のブロック
@@ -1102,6 +1171,80 @@ function M.write(quiet)
     look(id)
   else write_item(id) end
   api.nvim_win_call(right, function() fn.winrestview({ topline = toc }) end)
+end
+
+--- gm を開かずに、gm と同じ区切り（画面に入る分ずつ）でブロックの目印を付けて、f を呼ぶ。使わなかった目印は消す
+local function in_blocks(buf, f)
+  if valid() and S.kind == 'toc' and S.buf == buf then
+    tile()
+    f()
+    S.had = doc.shape(buf_lines(buf)) -- ここで入れた分は、閉じる時に画面全部のまとめとはみなさない
+    return
+  end
+  local was, bare = S, #doc.parse(buf).marks == 0
+  if not doc.ensure_marks(buf, math.huge) then return end
+  busy = true
+  local left = math.min(0.9, math.max(0.1, tonumber(M.config.left) or 0.6))
+  -- gm で左右に分けた時の高さ。窓が1つなら今の窓と同じ（下のバーが出る分だけ引く）
+  local high = fn.winlayout()[1] == 'leaf' and api.nvim_win_get_height(0) - (vim.o.laststatus == 1 and 1 or 0)
+    or vim.o.lines - vim.o.cmdheight - (vim.o.laststatus > 0 and 1 or 0)
+  local win = api.nvim_open_win(buf, false, {
+    relative = 'editor', row = 0, col = 0, style = 'minimal', focusable = false, hide = true, noautocmd = true,
+    width = math.floor(vim.o.columns * left), height = math.max(1, high),
+  })
+  plain(win)
+  local s = { kind = 'toc', left = win, right = win, buf = buf, fresh = {} }
+  S = s
+  if bare then s.fresh[doc.parse(buf).marks[1].id] = true end
+  local ok, err = pcall(function()
+    render(buf)
+    tile()
+    f()
+    untile(s)
+  end)
+  S = was
+  api.nvim_win_close(win, true)
+  busy = false
+  if not ok then error(err, 0) end
+end
+
+--- カーソルのある話（区切りから区切りまで）を、目次に入れる。gA は初めの40文字、ga は自分で書く。
+--- もう入れてある話で ga を押すと、その目次を直す
+function M.entry(auto)
+  local buf = api.nvim_get_current_buf()
+  local d = doc.parse(buf)
+  local row = api.nvim_win_get_cursor(0)[1]
+  if in_toc() or not d.journal or row <= d.journal then return say(T('ジャーナルの中で使います')) end
+  local i = doc.section_of(d.lines, row)
+  if not i then return say(T('ここにはまだ何も書いてありません')) end
+  local at = doc.entry(d.lines, i)
+  local title
+  if auto then
+    if doc.done(d.lines, growing(buf))[i] then return say(T('もう目次に入っています。直すなら ga')) end
+    title = doc.lead(d.lines, doc.sections(d.lines)[i], 40)
+    if title == '' then return say(T('文字がありません。ga で書いてください')) end
+  else
+    local _, len = doc.item(at and d.lines[at] or '')
+    local ok, got = pcall(fn.input, { prompt = T('目次: '), default = at and d.lines[at]:sub(len + 1) or '', cancelreturn = '' })
+    if M.config.ime then M._ime_off() end
+    title = ok and vim.trim((got:gsub('[\r\n%z]+', ' '))) or ''
+    if title == '' then return end
+    -- 書いている間に、外から中身が変わっていたら、場所を探し直す
+    local head = d.lines[doc.sections(d.lines)[i].first]
+    d = doc.parse(buf)
+    i = doc.section_of(d.lines, api.nvim_win_get_cursor(0)[1])
+    if not i or d.lines[doc.sections(d.lines)[i].first] ~= head then return say(T('中身が変わりました。もう一度押してください')) end
+    at = doc.entry(d.lines, i)
+  end
+  if at then
+    local _, len = doc.item(d.lines[at])
+    api.nvim_buf_set_lines(buf, at - 1, at, false, { d.lines[at]:sub(1, len) .. title })
+  else
+    in_blocks(buf, function() put(buf, doc.add_entry(buf_lines(buf), i, title, growing(buf))) end)
+  end
+  remember(buf)
+  after_sync(buf)
+  save_soon(buf)
 end
 
 --- 一番下の行の、最後の字の後ろで書き始める
@@ -1151,6 +1294,7 @@ function M.today()
     local lines = doc.new_day(dates.today())
     api.nvim_buf_set_lines(0, 0, -1, false, vim.list_extend(vim.deepcopy(lines), { '' }))
     vim.bo.modified = false -- 何も書かなければ、ファイルは作らない
+    remember(api.nvim_get_current_buf())
     base[api.nvim_get_current_buf()] = lines
   else
     doc.ensure_head(0, dates.today(), dates.today())
@@ -1883,8 +2027,8 @@ local function attach(buf)
   map('n', M.config.keys.up, M.up, { desc = 'almanote: 上へ' })
   map('n', M.config.keys.prev, function() M.sibling(-1) end, { desc = 'almanote: 前へ' })
   map('n', M.config.keys.next, function() M.sibling(1) end, { desc = 'almanote: 次へ' })
-  map({ 'n', 'x' }, '{', function() M._para(-1) end, { desc = 'almanote: 区切りの一番最初へ' })
-  map({ 'n', 'x' }, '}', function() M._para(1) end, { desc = 'almanote: 区切りの一番最後へ' })
+  map({ 'n', 'x' }, '{', function() M._para(-1) end, { desc = 'almanote: まだ目次に入れていない前の話へ' })
+  map({ 'n', 'x' }, '}', function() M._para(1) end, { desc = 'almanote: まだ目次に入れていない次の話へ' })
   local function writing() return valid() and api.nvim_get_current_win() == S.right end
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almanote: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
@@ -1917,6 +2061,9 @@ local function attach(buf)
   expr('n', '>>', function() return bullet() and act('_indent', '1') end)
   expr('n', '<lt><lt>', function() return bullet() and act('_indent', '-1') end)
   if day then
+    map('n', M.config.keys.entry, function() M.entry() end, { desc = 'almanote: 目次に入れる' })
+    map('n', M.config.keys.entry_auto, function() M.entry(true) end, { desc = 'almanote: 初めの40文字を目次に入れる' })
+    remember(buf)
     -- nowait: [ で始まる Vim の2文字のキー（[[ など）を待たずに、すぐ動く
     map({ 'n', 'x' }, M.config.keys.topic_prev, function() M._topic(-1) end, { nowait = true, desc = 'almanote: 前の区切りへ' })
     map({ 'n', 'x' }, M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
@@ -1967,13 +2114,17 @@ local function attach(buf)
     watch()
   end })
   au({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, function()
-    if day then track(buf) end
+    if day then
+      tidy(buf)
+      track(buf)
+    end
     render(buf)
     if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end
     save_soon(buf)
   end)
   au({ 'CursorMoved', 'CursorMovedI' }, function() moved(buf) end)
   au('InsertEnter', function() vim.schedule(function() if api.nvim_get_current_buf() == buf then moved(buf) end end) end)
+  if day then au('InsertLeave', function() if not busy then vim.schedule(function() if api.nvim_buf_is_loaded(buf) and fn.mode() == 'n' then tidy(buf) render(buf) if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end save_soon(buf) end end) end end) end
   au({ 'InsertLeave', 'BufLeave' }, function() if not busy then save(buf) end end)
   au('BufWinEnter', function() if not valid() then plain(0) render(buf) end end)
   render(buf)
@@ -2038,7 +2189,7 @@ function M.setup(opts)
     if a.event == 'BufReadPost' and name_of(a.buf) then load(a.buf) end
     attach(a.buf)
   end)
-  au('BufWipeout', function(a) times[a.buf], gone[a.buf], base[a.buf] = nil, nil, nil end)
+  au('BufWipeout', function(a) times[a.buf], gone[a.buf], base[a.buf], shapes[a.buf], blank[a.buf] = nil, nil, nil, nil, nil end)
   au('BufReadPost', function(a)
     if not name_of(a.buf) then return end
     watch()
@@ -2060,7 +2211,7 @@ function M.setup(opts)
   au('ExitPre', function()
     if valid() then
       for _, w in ipairs({ S.left, S.right }) do doc.clean(api.nvim_win_get_buf(w)) end
-      if S.kind == 'toc' then untile(S) S.fresh = {} end
+      if S.kind == 'toc' then put(S.buf, doc.seal(buf_lines(S.buf), S.had)) untile(S) S.fresh = {} end
     end
     save_all()
   end)

@@ -52,7 +52,7 @@ function M.groups(name)
     Search = { c.bg, c.yellow }, CurSearch = { c.bg, c.orange }, IncSearch = { c.bg, c.orange }, MatchParen = { nil, c.sel, 'bold' },
     ErrorMsg = { c.red, c.bg, 'bold' }, WarningMsg = { c.orange }, MoreMsg = { c.green }, Question = { c.green }, ModeMsg = { c.fg, nil, 'bold' },
     Pmenu = { c.fg, c.bar }, PmenuSel = { c.bg, c.blue },
-    AlmanoteH1 = { c.orange, nil, 'bold' }, AlmanoteH2 = { c.cyan, nil, 'bold' }, AlmanoteH3 = { c.green, nil, 'bold' }, AlmanoteRule = { c.purple },
+    AlmanoteH1 = { c.orange, nil, 'bold' }, AlmanoteH2 = { c.cyan, nil, 'bold' }, AlmanoteH3 = { c.green, nil, 'bold' }, AlmanoteRule = { c.purple }, AlmanoteDone = { c.green },
     AlmanoteB1 = { c.red, nil, 'bold' }, AlmanoteB2 = { c.blue, nil, 'bold' }, AlmanoteB3 = { c.green, nil, 'bold' }, AlmanoteB4 = { c.orange, nil, 'bold' },
     AlmanoteLink = { c.cyan, nil, 'underline' }, AlmanoteQuote = { c.yellow, nil, 'italic' }, AlmanoteCode = { c.orange }, AlmanoteBold = { c.fg, nil, 'bold' },
     AlmanoteDim = { c.dim }, AlmanoteHit = { c.red, nil, 'bold' }, AlmanoteLabel = { c.blue }, AlmanotePrompt = { c.blue, nil, 'bold' }, AlmanoteInfo = { c.yellow },
@@ -65,14 +65,14 @@ end
 M.OWN = {
   dark = {
     H1 = { '#ffb454', 215, 'bold' }, H2 = { '#7dcfff', 117, 'bold' }, H3 = { '#9ece6a', 149, 'bold' },
-    Rule = { '#c792ea', 176 }, B1 = { '#ff7a93', 204, 'bold' }, B2 = { '#7aa2f7', 111, 'bold' }, B3 = { '#9ece6a', 149, 'bold' }, B4 = { '#ffb454', 215, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
+    Rule = { '#c792ea', 176 }, Done = { '#9ece6a', 149 }, B1 = { '#ff7a93', 204, 'bold' }, B2 = { '#7aa2f7', 111, 'bold' }, B3 = { '#9ece6a', 149, 'bold' }, B4 = { '#ffb454', 215, 'bold' }, Link = { '#5fd7c0', 79, 'underline' },
     Quote = { '#a9b1d6', 146, 'italic' }, Code = { '#ff9e64', 209 }, Bold = { '#ffffff', 231, 'bold' },
     Dim = { '#5c6370', 241 }, Hit = { '#ff5f5f', 203, 'bold' },
     Label = { '#87afd7', 110 }, Prompt = { '#87afd7', 110, 'bold' }, Info = { '#afaf87', 144 }, Pointer = { '#ff5f87', 204 }, Border = { '#6b7089', 60 },
   },
   light = {
     H1 = { '#a85b00', 130, 'bold' }, H2 = { '#0068a8', 25, 'bold' }, H3 = { '#3d7a14', 64, 'bold' },
-    Rule = { '#8a3fb0', 97 }, B1 = { '#c2295a', 161, 'bold' }, B2 = { '#2f5fd0', 26, 'bold' }, B3 = { '#3d7a14', 64, 'bold' }, B4 = { '#a85b00', 130, 'bold' }, Link = { '#007a6c', 30, 'underline' },
+    Rule = { '#8a3fb0', 97 }, Done = { '#3d7a14', 64 }, B1 = { '#c2295a', 161, 'bold' }, B2 = { '#2f5fd0', 26, 'bold' }, B3 = { '#3d7a14', 64, 'bold' }, B4 = { '#a85b00', 130, 'bold' }, Link = { '#007a6c', 30, 'underline' },
     Quote = { '#5a6080', 60, 'italic' }, Code = { '#b04a00', 130 }, Bold = { '#000000', 16, 'bold' },
     Dim = { '#a8adb8', 248 }, Hit = { '#d70000', 160, 'bold' },
     Label = { '#0068a8', 25 }, Prompt = { '#0068a8', 25, 'bold' }, Info = { '#7a6a00', 94 }, Pointer = { '#d7005f', 161 }, Border = { '#a0a4b0', 247 },

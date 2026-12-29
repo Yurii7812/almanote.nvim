@@ -62,8 +62,9 @@ function M.anchor(buf, lnum)
 end
 
 --- { lines, toc = 目次の見出しの行, journal = ジャーナルの見出しの行, items = {{lnum,id,empty}}, marks = {{lnum,id}} }
-function M.parse(buf)
-  local d = { lines = lines_of(buf), items = {}, marks = {} }
+function M.parse(buf) return M.parse_lines(lines_of(buf)) end
+function M.parse_lines(lines)
+  local d = { lines = lines, items = {}, marks = {} }
   for i, l in ipairs(d.lines) do
     if l == M.JOURNAL then d.journal = i break end
     if l == M.TOC and not d.toc then d.toc = i end
@@ -138,7 +139,8 @@ function M.ensure_marks(buf, size, upto)
     pos = (M.is_mark(d.lines[l]) and l + 1 or l) + size
   else
     pos = d.journal + 1
-    while not d.lines[pos]:match('%S') do pos = pos + 1 end
+    -- 一番上の区切りは飛ばして、最初の文の上に
+    while pos <= last_text and (not d.lines[pos]:match('%S') or M.is_rule(d.lines[pos])) do pos = pos + 1 end
   end
   while pos <= last_text do
     -- 「---」のすぐ上に目印を置くと、md では見出しの印になってしまうので避ける
@@ -354,5 +356,195 @@ function M.section(buf, name)
   end
   return head, last
 end
+
+---------------------------------------------------------------------------
+-- 話ごとの目次（ga / gA）。目次に入れた話は、上の区切りが「----」（4本）になる。まだなら「---」
+-- ここは行の並びを受け取って、新しい並びを返す。Vim 版（doc.vim）と同じ結果になる
+---------------------------------------------------------------------------
+function M.is_rule(l) return l ~= nil and l:match('^[ \t]*%-%-%-+[ \t]*$') ~= nil end
+local function text(l) return l:match('[^ \t\r]') ~= nil end
+
+--- 区切りで分けた話 { first, last = 最初と最後の文の行, rule = 上の区切りの行（無ければ 0）, done = 「----」か, id = 始まりのあるブロック（無ければ 0） }
+function M.sections(lines)
+  local d, out = M.parse_lines(lines), {}
+  if not d.journal then return out end
+  local rule, cur, m = 0, nil, 0
+  for i = d.journal + 1, #lines do
+    while d.marks[m + 1] and d.marks[m + 1].lnum <= i do m = m + 1 end
+    if M.is_rule(lines[i]) then rule, cur = i, nil
+    elseif text(lines[i]) and not M.is_mark(lines[i]) then
+      if not cur then
+        cur = { first = i, rule = rule, done = rule > 0 and lines[rule]:match('%-%-%-%-') ~= nil, id = m > 0 and d.marks[m].id or 0 }
+        out[#out + 1] = cur
+      end
+      cur.last = i
+    end
+  end
+  return out
+end
+
+--- 目次の、一番上の段の行。id → { { lnum, text } }
+local function tops(lines)
+  local out = {}
+  for _, it in ipairs(M.parse_lines(lines).items) do
+    local _, len, ind = M.item(lines[it.lnum])
+    if not it.empty and ind == '' then
+      out[it.id] = out[it.id] or {}
+      table.insert(out[it.id], { lnum = it.lnum, text = lines[it.lnum]:sub(len + 1) })
+    end
+  end
+  return out
+end
+
+--- id → 「----」の付いた話の番号
+local function greens(secs)
+  local out = {}
+  for i, s in ipairs(secs) do
+    if s.done then
+      out[s.id] = out[s.id] or {}
+      table.insert(out[s.id], i)
+    end
+  end
+  return out
+end
+
+--- 話ごとに、もう目次に入っているか。「----」の無いブロックに目次だけある時（前の版・画面版で書いた分）は、そのブロックの話は全部入っているとみなす。
+--- growing（今日）なら、最後のブロックはまだ伸びるので、みなさない
+function M.done(lines, growing)
+  local secs, d = M.sections(lines), M.parse_lines(lines)
+  local t, g, last = tops(lines), greens(secs), d.marks[#d.marks]
+  return vim.tbl_map(function(s)
+    if s.done then return true end
+    local n, k = #(t[s.id] or {}), #(g[s.id] or {})
+    return n > k and (s.rule == 0 or k == 0) and not (growing and last ~= nil and last.id == s.id)
+  end, secs), secs
+end
+
+--- lnum 行のある話の番号。区切りの上にいれば、その下の話
+function M.section_of(lines, lnum)
+  for i, s in ipairs(M.sections(lines)) do
+    local from = s.rule > 0 and s.rule or 0
+    local to = #lines
+    for k = s.last + 1, #lines do if M.is_rule(lines[k]) then to = k - 1 break end end
+    if lnum >= from and lnum <= to then return i end
+  end
+end
+
+--- 話の初めの n 文字。行の頭の記号・リンクの先・画像は除く
+function M.lead(lines, s, n)
+  local out = ''
+  for i = s.first, s.last do
+    local l = lines[i]:gsub('<a id="r?%d+"></a>', '')
+    if not l:match('^[ \t]*!%[[^%]]*%]%([^)]+%)[ \t]*$') then
+      l = l:gsub('^[ \t]+', '')
+      for _, p in ipairs({ '^[-*+][ \t]+', '^%d+[.)][ \t]+', '^#+[ \t]+', '^>[> \t]*' }) do l = l:gsub(p, '') end
+      l = l:gsub('%[([^%]]*)%]%([^)]*%)', '%1'):gsub('%*%*', ''):gsub('`', ''):gsub('[ \t\r]+$', '')
+      if l ~= '' then
+        out = out .. (out:match('[!-~]$') and l:match('^[!-~]') and ' ' or '') .. l
+        if vim.fn.strchars(out) >= n then break end
+      end
+    end
+  end
+  return (vim.fn.strcharpart(out, 0, n):gsub('[ \t]+$', ''))
+end
+
+--- ジャーナルの一番上に、区切りを足す
+function M.top_rule(lines, rule)
+  local out, at = vim.deepcopy(lines), nil
+  for i, l in ipairs(out) do if l == M.JOURNAL then at = i + 1 break end end
+  if not at then return out end
+  local gap = at
+  while out[at] and not text(out[at]) do at = at + 1 end
+  if not out[at] then at = math.min(at, gap + 1) end -- まだ何も無ければ、書く行は下に残す
+  table.insert(out, at, '')
+  table.insert(out, at, rule)
+  if at == gap then table.insert(out, at, '') end
+  return out
+end
+
+--- 話 i の上の区切りを、入れた（on）・まだ、の形にする
+function M.set_rule(lines, i, on)
+  local s = M.sections(lines)[i]
+  if s.rule == 0 then return on and M.top_rule(lines, '----') or lines end
+  local out = vim.deepcopy(lines)
+  out[s.rule] = on and '----' or '---'
+  return out
+end
+
+--- 話 i の、目次の行。どれか決められなければ nil
+function M.entry(lines, i)
+  local secs = M.sections(lines)
+  local id = secs[i].id
+  local t, g = tops(lines)[id] or {}, greens(secs)[id] or {}
+  if #t ~= #g then return end
+  for k, x in ipairs(g) do if x == i then return t[k].lnum end end
+end
+
+--- 話 i を title で目次に入れて、区切りを「----」にする。ブロックの目印は、もう付いていること
+function M.add_entry(lines, i, title, growing)
+  local id = M.sections(lines)[i].id
+  local was = M.done(lines, growing)
+  for k, s in ipairs(M.sections(lines)) do -- 入っているとみなしていた話は、はっきり「----」にしておく
+    if k ~= i and s.id == id and was[k] and not s.done and s.rule > 0 then lines = M.set_rule(lines, k, true) end
+  end
+  lines = vim.deepcopy(lines)
+  local d = M.parse_lines(lines)
+  if not d.toc then
+    table.insert(lines, d.journal, '')
+    table.insert(lines, d.journal, M.TOC)
+    d = M.parse_lines(lines)
+  end
+  local at = d.toc
+  for _, it in ipairs(d.items) do if it.id <= id then at = it.lnum end end
+  local t, g, before = tops(lines)[id] or {}, greens(M.sections(lines))[id] or {}, 0
+  for _, x in ipairs(g) do if x < i then before = before + 1 end end
+  if #t == #g and t[before + 1] then at = t[before + 1].lnum - 1 end
+  table.insert(lines, at + 1, M.prefix(id) .. title)
+  return M.set_rule(lines, i, true)
+end
+
+--- ブロックごとの、目次の行と、「----」の話の数
+function M.shape(lines)
+  local out = {}
+  for id, t in pairs(tops(lines)) do out[id] = { items = vim.tbl_map(function(x) return x.text end, t), done = 0 } end
+  for id, g in pairs(greens(M.sections(lines))) do
+    out[id] = out[id] or { items = {} }
+    out[id].done = #g
+  end
+  return out
+end
+
+--- 目次の行が消えていたら、その話の区切りを「---」に戻す。was は、前の M.shape
+function M.revert(lines, was)
+  local now, g, off = M.shape(lines), greens(M.sections(lines)), {}
+  for id, o in pairs(was) do
+    local items = now[id] and now[id].items or {}
+    local done = g[id] or {}
+    if #items < #o.items and #done == o.done then
+      if #items == 0 then vim.list_extend(off, done)
+      elseif #o.items == #done then
+        local k = 1
+        for j, t in ipairs(o.items) do
+          if items[k] == t then k = k + 1 else off[#off + 1] = done[j] end
+        end
+      end
+    end
+  end
+  for _, i in ipairs(off) do lines = M.set_rule(lines, i, false) end
+  return lines
+end
+
+--- 書く画面で目次の増えたブロックの話を、全部「----」にする。had は、開いた時の M.shape
+function M.seal(lines, had)
+  for id, x in pairs(M.shape(lines)) do
+    if #x.items > (had[id] and #had[id].items or 0) then
+      for i, s in ipairs(M.sections(lines)) do if s.id == id and s.rule > 0 then lines = M.set_rule(lines, i, true) end end
+    end
+  end
+  return lines
+end
+
+--- まだ何も書いていないジャーナルか
+function M.blank(lines) return #M.sections(lines) == 0 end
 
 return M

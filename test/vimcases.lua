@@ -101,6 +101,22 @@ for _ = 1, N do
       local new = buf(m, function(b) at = doc.add_item(b, id, ind) end)
       case('add_item', { m, id, ind }, { new, at })
       local row, a = r(1, #m), nil
+      local secs = doc.sections(m)
+      case('sections', m, vim.tbl_map(function(x) return { x.first, x.last, x.rule, x.done, x.id, doc.lead(m, x, 12) } end, secs))
+      case('done', m, { (doc.done(m, false)), (doc.done(m, true)) })
+      case('section_of', { m, row }, (doc.section_of(m, row) or 0) - 1)
+      if #secs > 0 then
+        local i, g = r(#secs), r(2) == 1
+        local more = doc.add_entry(m, i, '題', g)
+        case('add_entry', { m, i - 1, g }, more)
+        case('entry', { more, i - 1 }, nz(doc.entry(more, i)))
+        local again = doc.add_entry(more, r(#doc.sections(more)), '次', g)
+        local cut = vim.deepcopy(again)
+        for k, x in ipairs(cut) do if doc.item(x) then table.remove(cut, k) break end end
+        case('revert', { cut, again }, doc.revert(cut, doc.shape(again)))
+        case('seal', { again, m }, doc.seal(again, doc.shape(m)))
+      end
+      case('top_rule', m, doc.top_rule(m, '---'))
       new = buf(m, function(b) a = doc.anchor(b, row) end)
       case('anchor', { m, row }, { new, a })
     end

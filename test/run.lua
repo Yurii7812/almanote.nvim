@@ -137,12 +137,12 @@ local m = require('almanote.mcp').new({ dir = dir, state = dir .. '/s/added.json
 local f = dir .. '/2026-12-23.md'
 assert(m.add_journal({ topics = { '樹種の話\n\n二行目', '別の話' } }))
 eq(tree.read(f)[2]:gsub('%d', '0'), 'created: 0000-00-00T00:00:00' .. dates.now():sub(-6):gsub('%d', '0'))
-eq(vim.list_slice(tree.read(f), 4), { '# 2026-12-23（水）', '[第4週（12/20〜26）](2026-12-w4.md)', '', doc.JOURNAL, '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
+eq(vim.list_slice(tree.read(f), 4), { '# 2026-12-23（水）', '[第4週（12/20〜26）](2026-12-w4.md)', '', doc.JOURNAL, '', '---', '', '樹種の話', '', '二行目', '', '---', '', '別の話' })
 assert(m.add_journal({ topics = { '続き' }, continue = true }))
 assert(m.add_journal({ topics = { '新しい話' } }))
-eq(vim.list_slice(tree.read(f), 15), { '別の話', '', '続き', '', '---', '', '新しい話' })
+eq(vim.list_slice(tree.read(f), 17), { '別の話', '', '続き', '', '---', '', '新しい話' })
 assert(m.fix_journal({ old = '樹種', new = '数珠' }))
-eq(tree.read(f)[9], '数珠の話')
+eq(tree.read(f)[11], '数珠の話')
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026-12-w4.md'), 4), { '# 2026年12月 第4週（12/20〜26）', '[12月](2026-12.md)', '', '# [12-23](2026-12-23.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/2026.md'), 4), { '# 2026年', '[index](index.md)', '', '# [12月](2026-12.md)' })
 eq(vim.list_slice(vim.fn.readfile(dir .. '/index.md'), 4), { '# index', '', '# [2026年](2026.md)' })
@@ -155,7 +155,7 @@ eq((m.add_journal({ topics = { '# 目次' } })), nil)
 eq((m.add_journal({ topics = { 'a\n---\nb' } })), nil)
 local hand = tree.read(f)
 hand[#hand + 1] = '手で書いた'
-hand[17] = '続きを書き換えた'
+hand[19] = '続きを書き換えた'
 vim.fn.writefile(hand, f)
 eq((m.fix_journal({ old = '手で', new = 'x' })), nil) -- 手で書いた行
 eq((m.fix_journal({ old = '続き', new = 'x' })), nil) -- 後から書き換えた行
@@ -225,14 +225,14 @@ do
   tree.write(uf, table.concat({ '# 2026-12-23（水）', '', '# 目次', '- [1](#1) まとめ', '', doc.JOURNAL, '', '<a id="1"></a>', '七', '' }, '\n'))
   eq((u.undo_journal()), nil)
   assert(vim.tbl_contains(tree.read(uf), '七'))
-  -- 一番上を消しても、区切りだけが頭に残らない
+  -- 一番上を消しても、次の話の区切りは残る。全部消えたら、区切りも残らない
   vim.fn.delete(uf)
   assert(u.add_journal({ topics = { '八' } }))
   edit(function(l) vim.list_extend(l, { '', '---', '', '九' }) end)
   assert(u.undo_journal())
   local head = tree.read(uf)
   eq(head[#head], '九')
-  assert(not vim.tbl_contains(vim.list_slice(head, 4), '---'))
+  eq(vim.list_slice(head, #head - 4), { doc.JOURNAL, '', '---', '', '九' })
 end
 -- 書き込めるが、読めない設定：どの返事にも、前に書いたものが出ない
 do
@@ -377,11 +377,11 @@ eq(tree.read(ld .. '/2026-12-22.md'), j) -- 探すだけでは書き換えない
 for _, t in ipairs({ '話\n[[2026-12-22(9)]]', '[[2026-12-01(1)]]', '話 [[紙]]' }) do eq((lm.add_journal({ topics = { t } })), nil) end
 eq(vim.fn.filereadable(ld .. '/2026-12-23.md'), 0)
 assert(lm.add_journal({ topics = { '前に話した紙の話\n[[2026-12-22(2)]]' } }))
-eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)' })
+eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 11), { '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)' })
 eq(doc.target(tree.read(ld .. '/2026-12-22.md'), '2'), 35)
 assert(lm.search_journal({ query = '紙だけ' }):find('^2026%-12%-22%(2%)'))
 assert(lm.add_journal({ topics = { '[[2026-12-23(1)]]' }, continue = true })) -- 今日の中へも
-eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 9), { '<a id="1"></a>', '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)', '', '[2026-12-23(1)](2026-12-23.md#1)' })
+eq(vim.list_slice(tree.read(ld .. '/2026-12-23.md'), 11), { '<a id="1"></a>', '前に話した紙の話', '[2026-12-22(2)](2026-12-22.md#2)', '', '[2026-12-23(1)](2026-12-23.md#1)' })
 eq((lm.fix_journal({ old = '22(2)](2026-12-22', new = '21(2)](2026-12-21' })), nil)
 assert(lm.read_journal({}):find('［2026-12-23(1)］\n前に話した紙の話\n2026-12-22(2)\n', 1, true))
 -- 画像の空き。0（今のもの）で渡しても消えず、目印の行の上には取らない
@@ -588,9 +588,9 @@ eq((call(am, 'read_journal')), true)
 local pdf = src .. '/資料 1.pdf'
 vim.fn.writefile({ '%PDF-1.4' }, pdf)
 assert(call(am, 'attach_journal', { path = pdf }))
-eq(vim.list_slice(tree.read(ad .. '/2026-12-24.md'), 14), { '', '---', '', '[資料 1.pdf](attachments/資料_1.pdf)' })
+eq(vim.list_slice(tree.read(ad .. '/2026-12-24.md'), 16), { '', '---', '', '[資料 1.pdf](attachments/資料_1.pdf)' })
 assert(call(am, 'attach_journal', { path = pdf, continue = true }))
-eq(vim.list_slice(tree.read(ad .. '/2026-12-24.md'), 18), { '', '[資料 1.pdf](attachments/資料_1-2.pdf)' })
+eq(vim.list_slice(tree.read(ad .. '/2026-12-24.md'), 20), { '', '[資料 1.pdf](attachments/資料_1-2.pdf)' })
 vim.fn.mkdir(src .. '/.ssh', 'p')
 vim.fn.writefile({ 'k' }, src .. '/.ssh/key.txt')
 vim.fn.writefile({ 'k' }, src .. '/run.sh')
@@ -630,7 +630,7 @@ do
   bf:write('\137PNG\r\n\26\n', ('\0\r\n\255'):rep(2000000))
   bf:close()
   eq({ curl('-X', 'POST', '-H', 'X-Name: IMG%E5%86%99%E7%9C%9F.jpg', '--data-binary', '@' .. big, url) }, { 'ok', '200' })
-  eq(tree.read(ad .. '/2026-12-24.md')[23], '![](attachments/IMG写真.png)')
+  eq(tree.read(ad .. '/2026-12-24.md')[25], '![](attachments/IMG写真.png)')
   eq((vim.system({ 'cmp', big, ad .. '/attachments/IMG写真.png' }):wait()).code, 0)
   eq(select(2, curl('-X', 'POST', '-H', 'X-Name: a.html', '-d', 'x', url)), '400')
   eq(select(2, curl((url:gsub('%x%x$', '00')))), '404')

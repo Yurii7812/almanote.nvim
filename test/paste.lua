@@ -11,8 +11,9 @@ local function lua(s, ...) return vim.rpcrequest(n, 'nvim_exec_lua', s, { ... })
 local function keys(k) vim.rpcrequest(n, 'nvim_input', k) vim.wait(200) end
 local function body()
   local l = lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
-  for i, x in ipairs(l) do if x == '# ジャーナル' then return vim.trim(table.concat(vim.list_slice(l, i + 1), '\n')) end end
+  for i, x in ipairs(l) do if x == '# ジャーナル' then return (vim.trim(table.concat(vim.list_slice(l, i + 1), '\n')):gsub('^%-%-%-\n\n', '', 1)) end end
 end
+local function ruled() return lua('return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\\n")'):find('# ジャーナル\n\n---\n\nうーん', 1, true) end
 local function eq(a, b) if a ~= b then error(('\n--- 出た\n%s\n--- 欲しい\n%s'):format(a, b), 2) end end
 package.path = here .. '/lua/?.lua;' .. package.path
 local long = 'うーん傘どうしよう降るかもって言ってたけど今は晴れてるしどうしようかなでもまあ荷物になるくらいなら濡れてもいいかそういえばりんごが安かった'
@@ -35,6 +36,7 @@ keys('<Esc>u')
 eq(body(), want)
 keys('u')
 eq(body(), long) -- u で、貼ったままの1行に戻る
+assert(ruled())
 -- 分けて届いた時
 fresh()
 vim.rpcrequest(n, 'nvim_paste', long:sub(1, 60), false, 1)

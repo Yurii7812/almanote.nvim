@@ -26,6 +26,22 @@ def Run(f: string, a: any): any
   elseif f == 'parse'
     const d = doc.Parse(a)
     return [d.toc, d.journal, mapnew(d.items, (_, x) => [x.lnum, x.id, x.empty]), mapnew(d.marks, (_, x) => [x.lnum, x.id]), mapnew(d.marks, (_, x) => doc.Chunk(d, x.id))]
+  elseif f == 'sections'
+    return mapnew(doc.Sections(a), (_, x) => [x.first, x.last, x.rule, x.done, x.id, doc.FirstWords(a, x, 12)])
+  elseif f == 'done'
+    return [doc.Done(a, false), doc.Done(a, true)]
+  elseif f == 'section_of'
+    return doc.SectionOf(a[0], a[1])
+  elseif f == 'add_entry'
+    return doc.AddEntry(a[0], a[1], '題', a[2])
+  elseif f == 'entry'
+    return doc.Entry(a[0], a[1])
+  elseif f == 'revert'
+    return doc.Revert(a[0], doc.Shape(a[1]))
+  elseif f == 'seal'
+    return doc.Seal(a[0], doc.Shape(a[1]))
+  elseif f == 'top_rule'
+    return doc.TopRule(a, '---')
   elseif f == 'add_item'
     return doc.AddItem(a[0], a[1], a[2])
   elseif f == 'anchor'

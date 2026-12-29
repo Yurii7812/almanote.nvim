@@ -246,12 +246,28 @@ def Watch(_)
 enddef
 
 # ---------------------------------------------------------------- 見た目（色と隠す所は syntax/almanote.vim）
-const PROPS = {alma_time: 'AlmanoteDim', alma_image: 'AlmanoteDim', alma_head: 'AlmanoteH1', alma_name: 'AlmanoteLink', alma_on: 'AlmanoteRule', alma_off: 'AlmanoteDim', alma_out: 'AlmanoteDim', alma_wait: 'AlmanoteDim'}
+const PROPS = {alma_time: 'AlmanoteDim', alma_image: 'AlmanoteDim', alma_head: 'AlmanoteH1', alma_name: 'AlmanoteLink', alma_on: 'AlmanoteRule', alma_off: 'AlmanoteDim', alma_out: 'AlmanoteDim', alma_wait: 'AlmanoteDim', alma_done: 'AlmanoteDone'}
+# まだ書き足している日か
+def Growing(buf: number): bool
+  return NameOf(buf) ==# (writing == '' ? doc.Today() : writing)
+enddef
 def Render(buf: number)
   if NameOf(buf) == '' || !has_key(st, buf)
     return
   endif
   Decorate(buf, NameOf(buf))
+  if doc.Kind(NameOf(buf)) == 'day' # 目次に入れた話の、上の区切り
+    prop_remove({type: 'alma_done', bufnr: buf, all: true})
+    const lines = Lines(buf)
+    const done = doc.Done(lines, Growing(buf))
+    var k = 0
+    for x in doc.Sections(lines)
+      if done[k] && x.rule > 0
+        prop_add(x.rule, 1, {type: 'alma_done', bufnr: buf, length: len(lines[x.rule - 1])})
+      endif
+      k += 1
+    endfor
+  endif
   if conf.conf.show_time
     var i = 0
     for t in doc.Shown(Track(buf))
@@ -382,6 +398,41 @@ export def Fold(first: number, last: number)
   winrestview(view)
 enddef
 
+# 今の目次の形と、まだ何も書いていないかを覚える
+def Remember(buf: number)
+  if has_key(st, buf)
+    st[buf].shape = doc.Shape(Lines(buf))
+    st[buf].blank = doc.Blank(Lines(buf))
+  endif
+enddef
+# 書いた後の、区切りの直し。その日の最初に書いた時は、一番上に区切りを足す。
+# 目次の行を消した時は、その話の区切りを「まだ」に戻す（書き直している途中では見ない）
+def Tidy(buf: number)
+  if !has_key(st[buf], 'shape')
+    Remember(buf)
+    return
+  endif
+  const lines = Lines(buf)
+  var new = lines
+  if st[buf].blank && !doc.Blank(lines) && doc.Sections(lines)[0].rule == 0
+    new = doc.TopRule(lines, '---')
+  endif
+  if mode() !=# 'i'
+    new = doc.Revert(new, st[buf].shape)
+  endif
+  if new != lines
+    try
+      undojoin
+    catch /^Vim\%((\a\+)\)\=:E790/
+    endtry
+    Put(buf, new)
+  endif
+  st[buf].blank = doc.Blank(new)
+  if mode() !=# 'i'
+    st[buf].shape = doc.Shape(new)
+  endif
+enddef
+
 # 2画面を終える。keep の窓だけを残す
 def CloseScreen(keep0 = 0)
   if empty(S)
@@ -395,7 +446,14 @@ def CloseScreen(keep0 = 0)
     const b = winbufnr(w)
     if b > 0 && NameOf(b) != ''
       const clean = doc.Clean(Lines(b))
-      Put(b, s.kind == 'toc' && b == s.buf ? Untile(s, clean) : clean)
+      Put(b, clean)
+      if s.kind == 'toc' && b == s.buf
+        if w == s.left
+          Put(b, doc.Seal(doc.Revert(clean, get(st[b], 'shape', {})), s.had))
+        endif
+        Put(b, Untile(s, Lines(b)))
+        Remember(b)
+      endif
       prop_remove({types: ['alma_on', 'alma_off', 'alma_out'], bufnr: b, all: true})
       Render(b)
       Save(b)
@@ -426,12 +484,16 @@ enddef
 
 # 左の from〜to 行の、折り返しも入れた高さ
 var measured: list<number> = []
-export def Measure(from: number, to: number)
-  const w = max([1, winwidth(0)])
+export def Measure(from: number, to: number, width = 0)
+  const w = max([1, width > 0 ? width : winwidth(0)])
   measured = from > to ? [] : mapnew(range(from, to), (_, l) => max([1, (virtcol([l, '$']) - 2 + w) / w]))
 enddef
 def Heights(from: number, to: number): list<number>
-  win_execute(S.left, printf('call almanote#Measure(%d, %d)', from, to))
+  if has_key(S, 'room') # gm を開かずに、開いた時の大きさで数える
+    Measure(from, to, S.room[0])
+  else
+    win_execute(S.left, printf('call almanote#Measure(%d, %d)', from, to))
+  endif
   return measured
 enddef
 def Sum(l: list<number>): number
@@ -441,7 +503,7 @@ enddef
 def Pages(first0: number, last: number): list<list<number>>
   const above = get(getbufline(S.buf, first0 - 1), 0, '')
   const first = doc.IsMark(above) ? first0 - 1 : first0 # 見出しから
-  const height = max([1, winheight(S.left)])
+  const height = max([1, has_key(S, 'room') ? S.room[1] : winheight(S.left)])
   var pages: list<list<number>> = []
   var used = 0
   var row = first - 1
@@ -840,7 +902,7 @@ export def Write(quiet = false)
   endif
   const bare = empty(doc.Parse(Lines()).marks)
   const marked = doc.EnsureMarks(Lines(), 1 << 30)
-  if empty(marked)
+  if empty(marked) || doc.Blank(marked)
     Say(T('ジャーナルにまだ何も書いてありません'))
     return
   endif
@@ -852,7 +914,7 @@ export def Write(quiet = false)
   const right = win_getid()
   Plain(left)
   Plain(right)
-  S = {kind: 'toc', left: left, right: right, buf: buf, from: {name: name, section: ''}, id: 0, page: 1, total: 1, edge: 0, child: '', back: 0, fresh: {}, folded: hlget('Folded')}
+  S = {kind: 'toc', left: left, right: right, buf: buf, from: {name: name, section: ''}, id: 0, page: 1, total: 1, edge: 0, child: '', back: 0, fresh: {}, had: doc.Shape(Lines()), folded: hlget('Folded')}
   if bare
     S.fresh[doc.Parse(Lines()).marks[0].id] = true
   endif
@@ -862,6 +924,7 @@ export def Write(quiet = false)
   win_execute(left, 'setlocal fillchars=vert:│,eob:\ ' .. (exists('+smoothscroll') ? ' smoothscroll' : ''))
   Repaint(buf)
   Tile()
+  Remember(buf)
   busy = false
   # 直前に書いた文のあるブロックから。時刻の無い日は、最後のブロック
   const wrote = doc.Latest(Track(buf)) ?? line('$')
@@ -1076,6 +1139,7 @@ export def Today()
     Put(bufnr(), lines + [''])
     setlocal nomodified # 何も書かなければ、ファイルは作らない
     st[bufnr()].base = lines
+    Remember(bufnr())
   elseif !new
     Put(bufnr(), doc.EnsureHead(Lines(), writing, writing))
   endif
@@ -1334,7 +1398,7 @@ export def Rule()
   while first > d.journal && !doc.Text(d.lines[first - 1])
     first -= 1
   endwhile
-  if d.lines[first - 1] ==# '---'
+  if doc.IsRule(d.lines[first - 1])
     return # もう区切ってある
   endif
   Splice(bufnr(), first + 1, row - first, ['', '---', '', ''])
@@ -1361,9 +1425,117 @@ export def Topic(d: number)
     Goto(to)
   endif
 enddef
-# } は区切り（---）の中の一番最後の字へ、{ は一番最初の字へ。そこにいれば次（前）の区切り
+# gm を開かずに、gm と同じ区切り（画面に入る分ずつ）でブロックの目印を付けて、F で中身を変える。使わなかった目印は消す
+def InBlocks(buf: number, F: func(list<string>): list<string>)
+  if Valid() && S.kind == 'toc' && S.buf == buf
+    Tile()
+    Put(buf, F(Lines(buf)))
+    S.had = doc.Shape(Lines(buf)) # ここで入れた分は、閉じる時に画面全部のまとめとはみなさない
+    return
+  endif
+  const was = S
+  const bare = empty(doc.Parse(Lines(buf)).marks)
+  const marked = doc.EnsureMarks(Lines(buf), 1 << 30)
+  if empty(marked)
+    return
+  endif
+  busy = true
+  Put(buf, marked)
+  const high = winlayout()[0] == 'leaf' ? winheight(0) : &lines - &cmdheight - 1 - (tabpagenr('$') > 1 ? 1 : 0)
+  S = {kind: 'toc', left: win_getid(), right: win_getid(), buf: buf, fresh: {}, room: [&columns * min([90, max([10, float2nr(conf.conf.left * 100 + 0.5)])]) / 100, high]}
+  try
+    if bare
+      S.fresh[doc.Parse(Lines(buf)).marks[0].id] = true
+    endif
+    Tile()
+    Put(buf, F(Lines(buf)))
+    Put(buf, Untile(S, Lines(buf)))
+  finally
+    S = was
+    busy = false
+  endtry
+enddef
+# カーソルのある話（区切りから区切りまで）を、目次に入れる。gA は初めの40文字、ga は自分で書く。
+# もう入れてある話で ga を押すと、その目次を直す
+export def TocEntry(auto: bool)
+  const buf = bufnr()
+  var lines = Lines()
+  const journal = doc.Parse(lines).journal
+  if InToc() || journal == 0 || line('.') <= journal
+    Say(T('ジャーナルの中で使います'))
+    return
+  endif
+  var i = doc.SectionOf(lines, line('.'))
+  if i < 0
+    Say(T('ここにはまだ何も書いてありません'))
+    return
+  endif
+  var at = doc.Entry(lines, i)
+  var title = ''
+  if auto
+    if doc.Done(lines, Growing(buf))[i]
+      Say(T('もう目次に入っています。直すなら ga'))
+      return
+    endif
+    title = doc.FirstWords(lines, doc.Sections(lines)[i], 40)
+    if title == ''
+      Say(T('文字がありません。ga で書いてください'))
+      return
+    endif
+  else
+    try
+      title = input(T('目次: '), at > 0 ? strpart(lines[at - 1], doc.Item(lines[at - 1])[1]) : '')
+    catch /^Vim:Interrupt$/
+    endtry
+    ImeOff()
+    title = trim(substitute(title, '[\r\n]\+', ' ', 'g'))
+    redraw
+    if title == ''
+      return
+    endif
+    # 書いている間に、外から中身が変わっていたら、場所を探し直す
+    const head = lines[doc.Sections(lines)[i].first - 1]
+    lines = Lines()
+    i = doc.SectionOf(lines, line('.'))
+    if i < 0 || lines[doc.Sections(lines)[i].first - 1] !=# head
+      Say(T('中身が変わりました。もう一度押してください'))
+      return
+    endif
+    at = doc.Entry(lines, i)
+  endif
+  if at > 0
+    setline(at, strpart(lines[at - 1], 0, doc.Item(lines[at - 1])[1]) .. title)
+  else
+    InBlocks(buf, (l: list<string>): list<string> => doc.AddEntry(l, i, title, Growing(buf)))
+  endif
+  Remember(buf)
+  Track(buf)
+  Repaint(buf)
+  SaveSoon()
+enddef
+# 普段は、まだ目次に入れていない次（前）の話の頭へ。
+# 選んでいる時（ビジュアルモード）は、} で区切り（---）の中の一番最後の字へ、{ で一番最初の字へ。そこにいれば次（前）の区切り
 export def Para(d: number)
   if InToc()
+    return
+  endif
+  if mode() ==# 'n'
+    if doc.Parse(Lines()).journal == 0
+      return
+    endif
+    const done = doc.Done(Lines(), Growing(bufnr()))
+    var heads = filter(mapnew(doc.Sections(Lines()), (_, s) => s.first), (k, _) => !done[k])
+    var next = filter(copy(heads), (_, l) => d > 0 ? l > line('.') : l < line('.'))
+    if empty(next)
+      Say(T(empty(heads) ? '全部入っています' : d > 0 ? 'この先は全部入っています' : 'この前は全部入っています'))
+      return
+    endif
+    if d < 0
+      reverse(next)
+    endif
+    const to = next[min([v:count1, len(next)]) - 1]
+    normal! m'
+    Goto(to)
     return
   endif
   var [row, col] = [line('.'), col('.') - 1]
@@ -2112,6 +2284,9 @@ export def Changed()
   if !has_key(st, buf)
     return
   endif
+  if doc.Kind(NameOf(buf)) == 'day'
+    Tidy(buf)
+  endif
   Track(buf)
   Repaint(buf)
   SaveSoon()
@@ -2146,6 +2321,14 @@ export def Event(name: string)
     endif
     if name == 'InsertLeave'
       ImeOff()
+      const buf = bufnr()
+      if !busy && doc.Kind(NameOf(buf)) == 'day'
+        timer_start(0, (_) => {
+          if has_key(st, buf) && buf == bufnr() && mode() ==# 'n'
+            Changed()
+          endif
+        })
+      endif
     endif
   elseif name == 'InsertEnter'
     timer_start(0, (_) => Moved())
@@ -2181,12 +2364,15 @@ def Attach(buf: number)
   endif
   b:almanote = true
   const day = doc.Kind(name) == 'day'
+  if day
+    Remember(buf)
+  endif
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
     ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gb', 'LinkBlock()'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
-  ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()']] : [])
+  ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')
       execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#%s<CR>', m, key, call)
     endfor
@@ -2247,7 +2433,7 @@ export def Quit()
     for w in [S.left, S.right]
       const b = winbufnr(w)
       const clean = doc.Clean(Lines(b))
-      Put(b, S.kind == 'toc' && b == S.buf ? Untile(S, clean) : clean)
+      Put(b, S.kind == 'toc' && b == S.buf ? Untile(S, w == S.left ? doc.Seal(clean, S.had) : clean) : clean)
     endfor
   endif
   SaveAll()
@@ -2287,7 +2473,7 @@ def Setup()
   conf.Colors()
   for [name, hl] in items(PROPS)
     if empty(prop_type_get(name))
-      prop_type_add(name, {highlight: hl, priority: name == 'alma_out' ? 200 : 10, combine: name != 'alma_out'})
+      prop_type_add(name, {highlight: hl, priority: name == 'alma_out' ? 200 : 10, combine: name != 'alma_out' && name != 'alma_done'})
     endif
   endfor
   if empty(prop_type_get('alma_mark'))

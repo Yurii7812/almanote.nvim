@@ -369,7 +369,7 @@ function M.new(opts)
     if lines[#lines]:match('%S') then added[1] = '' end
     local pre, from = {}, 1 -- 話題ごとの、前に入れた空行と区切り
     for i, p in ipairs(parts) do
-      if i > 1 or not (empty or continue) then vim.list_extend(added, i > 1 and { '', '---', '' } or { '---', '' }) end
+      if i > 1 or empty or not continue then vim.list_extend(added, i > 1 and { '', '---', '' } or { '---', '' }) end
       pre[i] = vim.list_slice(added, from)
       vim.list_extend(added, p)
       from = #added + 1
@@ -590,14 +590,16 @@ function M.new(opts)
       return n
     end
     if used(out) < used(lines) then return nil, 'もう目次にまとめられているので、取り消せません。本人が almanote で消してください' end
-    -- 一番上を消した時に、区切りだけが頭に残らないように
+    -- 全部消えた時に、区切りだけが残らないように
     local j
     for i, l in ipairs(out) do if l == doc.JOURNAL then j = i break end end
     local k = j and j + 1
     while k and out[k] and (not out[k]:match('%S') or doc.is_mark(out[k])) do k = k + 1 end
-    if k and out[k] == '---' and k >= at then
+    if k and out[k] == '---' and k >= at and doc.blank(out) then
       table.remove(out, k)
       while out[k] == '' do table.remove(out, k) end
+    elseif k and out[k] == '---' and k >= at then
+      while k > j + 2 and out[k - 1] == '' and out[k - 2] == '' do table.remove(out, k - 1) k = k - 1 end
     end
     tree.save(file(last.file), out)
     for _, e in ipairs(t) do if e.n == last.n then e.undone = true end end

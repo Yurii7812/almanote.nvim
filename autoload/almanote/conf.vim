@@ -161,7 +161,7 @@ enddef
 
 # ---- 色。vim なら、使っている Vim の色のまま
 const VIM = {
-  H1: 'Title', H2: 'Statement', H3: 'Type', Rule: 'PreProc', B1: 'Constant', B2: 'Statement', B3: 'Type', B4: 'Special',
+  H1: 'Title', H2: 'Statement', H3: 'Type', Rule: 'PreProc', Done: 'Type', B1: 'Constant', B2: 'Statement', B3: 'Type', B4: 'Special',
   Link: 'Underlined', Quote: 'Comment', Code: 'Special', Hit: 'WarningMsg', Label: 'Directory', Prompt: 'Question', Info: 'Comment',
   Border: 'Comment', Pick: 'Visual',
 }

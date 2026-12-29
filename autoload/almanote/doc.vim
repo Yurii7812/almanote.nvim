@@ -392,7 +392,8 @@ export def EnsureMarks(lines0: list<string>, size: number, upto = 0): list<strin
     const l = d.marks[-1].lnum
     pos = (IsMark(lines[l - 1]) ? l + 1 : l) + size
   else
-    while !Text(lines[pos - 1])
+    # 一番上の区切りは飛ばして、最初の文の上に
+    while pos <= last && (!Text(lines[pos - 1]) || IsRule(lines[pos - 1]))
       pos += 1
     endwhile
   endif
@@ -801,4 +802,234 @@ export def Link(dir: string, name0: string)
     name = p
     p = Parent(p)
   endwhile
+enddef
+
+# ---- 話ごとの目次（ga / gA）。目次に入れた話は、上の区切りが「----」（4本）になる。まだなら「---」
+export def IsRule(l: string): bool
+  return match(l, '^[ \t]*---\+[ \t]*$') >= 0
+enddef
+# 区切りで分けた話 {first, last: 最初と最後の文の行, rule: 上の区切りの行（無ければ 0）, done:「----」か, id: 始まりのあるブロック（無ければ 0）}
+export def Sections(lines: list<string>): list<dict<any>>
+  const d = Parse(lines)
+  var out: list<dict<any>> = []
+  if d.journal == 0
+    return out
+  endif
+  var rule = 0
+  var open = false
+  var m = 0
+  for i in Span(d.journal + 1, len(lines))
+    while m < len(d.marks) && d.marks[m].lnum <= i
+      m += 1
+    endwhile
+    const l = lines[i - 1]
+    if IsRule(l)
+      rule = i
+      open = false
+    elseif Text(l) && !IsMark(l)
+      if !open
+        add(out, {first: i, last: i, rule: rule, done: rule > 0 && stridx(lines[rule - 1], '----') >= 0, id: m > 0 ? d.marks[m - 1].id : 0})
+        open = true
+      endif
+      out[-1].last = i
+    endif
+  endfor
+  return out
+enddef
+# 目次の、一番上の段の行。番号 → [{lnum, text}]
+def Tops(lines: list<string>): dict<list<dict<any>>>
+  var out: dict<list<dict<any>>> = {}
+  for it in Parse(lines).items
+    const x = Item(lines[it.lnum - 1])
+    if !it.empty && x[2] == ''
+      out[it.id] = get(out, it.id, []) + [{lnum: it.lnum, text: strpart(lines[it.lnum - 1], x[1])}]
+    endif
+  endfor
+  return out
+enddef
+# 番号 → 「----」の付いた話の番号（0 から）
+def Greens(secs: list<dict<any>>): dict<list<number>>
+  var out: dict<list<number>> = {}
+  for i in range(len(secs))
+    if secs[i].done
+      out[secs[i].id] = get(out, secs[i].id, []) + [i]
+    endif
+  endfor
+  return out
+enddef
+# 話ごとに、もう目次に入っているか。「----」の無いブロックに目次だけある時（前の版・画面版で書いた分）は、そのブロックの話は全部入っているとみなす。
+# growing（今日）なら、最後のブロックはまだ伸びるので、みなさない
+export def Done(lines: list<string>, growing: bool): list<bool>
+  const secs = Sections(lines)
+  const marks = Parse(lines).marks
+  const [t, g] = [Tops(lines), Greens(secs)]
+  const last = empty(marks) ? -1 : marks[-1].id
+  return mapnew(secs, (_, s): bool => {
+    const [n, k] = [len(get(t, s.id, [])), len(get(g, s.id, []))]
+    return s.done || (n > k && (s.rule == 0 || k == 0) && !(growing && last == s.id))
+  })
+enddef
+# lnum 行のある話の番号（0 から。無ければ -1）。区切りの上にいれば、その下の話
+export def SectionOf(lines: list<string>, lnum: number): number
+  const secs = Sections(lines)
+  for i in range(len(secs))
+    var to = len(lines)
+    for k in Span(secs[i].last + 1, len(lines))
+      if IsRule(lines[k - 1])
+        to = k - 1
+        break
+      endif
+    endfor
+    if lnum >= secs[i].rule && lnum <= to
+      return i
+    endif
+  endfor
+  return -1
+enddef
+# 話の初めの n 文字。行の頭の記号・リンクの先・画像は除く
+export def FirstWords(lines: list<string>, s: dict<any>, n: number): string
+  var out = ''
+  for i in Span(s.first, s.last)
+    var l = substitute(lines[i - 1], '\C<a id="r\?\d\+"></a>', '', 'g')
+    if match(l, '^[ \t]*!\[[^\]]*\]([^)]\+)[ \t]*$') >= 0
+      continue
+    endif
+    for p in ['^[ \t]\+', '^[-*+][ \t]\+', '^\d\+[.)][ \t]\+', '^#\+[ \t]\+', '^>[> \t]*']
+      l = substitute(l, p, '', '')
+    endfor
+    l = substitute(l, '\[\([^\]]*\)\]([^)]*)', '\1', 'g')
+    l = substitute(substitute(l, '\*\*', '', 'g'), '`', '', 'g')
+    l = substitute(l, '[ \t\r]\+$', '', '')
+    if l != ''
+      out ..= (match(out, '[!-~]$') >= 0 && match(l, '^[!-~]') >= 0 ? ' ' : '') .. l
+      if strchars(out) >= n
+        break
+      endif
+    endif
+  endfor
+  return substitute(strcharpart(out, 0, n), '[ \t]\+$', '', '')
+enddef
+# ジャーナルの一番上に、区切りを足す
+export def TopRule(lines: list<string>, rule: string): list<string>
+  const j = index(lines, JOURNAL)
+  if j < 0
+    return lines
+  endif
+  const n = len(lines)
+  const gap = j + 1
+  var at = gap
+  while at < n && !Text(lines[at])
+    at += 1
+  endwhile
+  if at >= n
+    at = min([at, gap + 1]) # まだ何も無ければ、書く行は下に残す
+  endif
+  return extend(copy(lines), (at == gap ? [''] : []) + [rule, ''], at)
+enddef
+# 話 i の上の区切りを、入れた（on）・まだ、の形にする
+export def SetRule(lines: list<string>, i: number, on: bool): list<string>
+  const s = Sections(lines)[i]
+  if s.rule == 0
+    return on ? TopRule(lines, '----') : lines
+  endif
+  var out = copy(lines)
+  out[s.rule - 1] = on ? '----' : '---'
+  return out
+enddef
+# 話 i の、目次の行。どれか決められなければ 0
+export def Entry(lines: list<string>, i: number): number
+  const secs = Sections(lines)
+  const t = get(Tops(lines), secs[i].id, [])
+  const g = get(Greens(secs), secs[i].id, [])
+  const k = index(g, i)
+  return len(t) != len(g) || k < 0 ? 0 : t[k].lnum
+enddef
+# 話 i を title で目次に入れて、区切りを「----」にする。ブロックの目印は、もう付いていること
+export def AddEntry(lines0: list<string>, i: number, title: string, growing: bool): list<string>
+  var lines = lines0
+  const secs = Sections(lines)
+  const id = secs[i].id
+  const was = Done(lines, growing)
+  for k in range(len(secs)) # 入っているとみなしていた話は、はっきり「----」にしておく
+    if k != i && secs[k].id == id && was[k] && !secs[k].done && secs[k].rule > 0
+      lines = SetRule(lines, k, true)
+    endif
+  endfor
+  lines = EnsureToc(lines)
+  const d = Parse(lines)
+  var at = d.toc
+  for it in d.items
+    if it.id <= id
+      at = it.lnum
+    endif
+  endfor
+  const t = get(Tops(lines), id, [])
+  const g = get(Greens(Sections(lines)), id, [])
+  var before = 0
+  for x in g
+    before += x < i ? 1 : 0
+  endfor
+  if len(t) == len(g) && before < len(t)
+    at = t[before].lnum - 1
+  endif
+  return SetRule(insert(copy(lines), Prefix(id) .. title, at), i, true)
+enddef
+# ブロックごとの、目次の行と、「----」の話の数
+export def Shape(lines: list<string>): dict<dict<any>>
+  var out: dict<dict<any>> = {}
+  for [id, t] in items(Tops(lines))
+    out[id] = {items: mapnew(t, (_, x) => x.text), done: 0}
+  endfor
+  for [id, g] in items(Greens(Sections(lines)))
+    out[id] = {items: get(get(out, id, {}), 'items', []), done: len(g)}
+  endfor
+  return out
+enddef
+# 目次の行が消えていたら、その話の区切りを「---」に戻す。was は、前の Shape
+export def Revert(lines0: list<string>, was: dict<dict<any>>): list<string>
+  const now = Shape(lines0)
+  const g = Greens(Sections(lines0))
+  var off: list<number> = []
+  for [id, o] in items(was)
+    const have: list<string> = get(get(now, id, {}), 'items', [])
+    const done = get(g, id, [])
+    if len(have) < len(o.items) && len(done) == o.done
+      if empty(have)
+        off += done
+      elseif len(o.items) == len(done)
+        var k = 0
+        for j in range(len(o.items))
+          if k < len(have) && have[k] ==# o.items[j]
+            k += 1
+          else
+            add(off, done[j])
+          endif
+        endfor
+      endif
+    endif
+  endfor
+  var lines = lines0
+  for i in off
+    lines = SetRule(lines, i, false)
+  endfor
+  return lines
+enddef
+# 書く画面で目次の増えたブロックの話を、全部「----」にする。had は、開いた時の Shape
+export def Seal(lines0: list<string>, had: dict<dict<any>>): list<string>
+  var lines = lines0
+  for [id, x] in items(Shape(lines0))
+    if len(x.items) > len(get(get(had, id, {}), 'items', []))
+      const secs = Sections(lines)
+      for i in range(len(secs))
+        if secs[i].id == str2nr(id) && secs[i].rule > 0
+          lines = SetRule(lines, i, true)
+        endif
+      endfor
+    endif
+  endfor
+  return lines
+enddef
+# まだ何も書いていないジャーナルか
+export def Blank(lines: list<string>): bool
+  return empty(Sections(lines))
 enddef
