@@ -83,5 +83,16 @@ key('gy')
 eq(prompted, '')
 assert(api.nvim_get_current_line():find('[新しい靴](2026-12-20.md#1)', 1, true), api.nvim_get_current_line())
 has('2026-12-20', '- [靴の話](#1)')
+-- Tab はリンクの端で止まる
+api.nvim_win_set_cursor(0, { 1, 0 })
+for _ = 1, 20 do key('<Tab>') end
+local last = api.nvim_win_get_cursor(0)
+key('<Tab>')
+eq(api.nvim_win_get_cursor(0), last)
+for _ = 1, 20 do key('<S-Tab>') end
+local first = api.nvim_win_get_cursor(0)
+key('<S-Tab>')
+eq(api.nvim_win_get_cursor(0), first)
+assert(first[1] < last[1])
 print('目次: ok')
 vim.cmd('qa!')

@@ -2104,7 +2104,10 @@ export def NextLink(d: number)
   if d < 0 && !empty(hit) && hit[0].lnum == row && hit[0].s == 0
     hit = filter(hit, (_, l) => l.lnum < row) ?? hit
   endif
-  const to = empty(hit) ? (d > 0 ? all[0] : all[-1]) : hit[0]
+  if empty(hit) # 端では止まる（反対の端へ回らない）
+    return
+  endif
+  const to = hit[0]
   normal! m'
   Goto(to.lnum, to.col)
 enddef

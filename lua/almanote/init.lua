@@ -1858,7 +1858,7 @@ function M._link(dir)
       for i = #all, 1, -1 do if all[i].lnum < row then hit = all[i] break end end
     end
   end
-  hit = hit or (dir > 0 and all[1] or all[#all])
+  if not hit then return end -- 端では止まる（反対の端へ回らない）
   vim.cmd("normal! m'")
   api.nvim_win_set_cursor(0, { hit.lnum, hit.col })
 end
