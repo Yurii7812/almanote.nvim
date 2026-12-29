@@ -385,7 +385,7 @@ def Plain(win = win_getid())
   win_execute(win, 'setlocal wrap nolinebreak breakindent breakindentopt=list:-1 formatlistpat=^\\s*-\\s conceallevel=2 concealcursor=nc nofoldenable nospell nolist nonumber norelativenumber signcolumn=no scrolloff=0 statusline=%!almanote#Bar()')
 enddef
 def Dedicated(): string
-  return join([' gj ' .. T('今日'), 'gm ' .. trim(T('書く ')), 'gu ' .. T('上'), 'gh/gl ' .. T('前後'), 'gi index', 'gs ' .. T('検索'), 'gS ' .. T('リンク'), 'gH ' .. T('設定')], '  ') .. ' '
+  return join([' gj ' .. T('今日'), 'gm ' .. trim(T('書く ')), 'gu ' .. T('上'), 'gh/gl ' .. T('前後'), 'gi index', 'gs ' .. T('検索'), 'gr ' .. T('リンク'), 'gH ' .. T('設定')], '  ') .. ' '
 enddef
 export def Bar(): string
   const win = g:statusline_winid
@@ -1955,7 +1955,7 @@ def MarkBlock(name: string, id: number)
     doc.Write(p, doc.Join(doc.Update(e, doc.EnsureMarks(doc.Texts(e), conf.conf.lines, id), doc.Now(), {})))
   endif
 enddef
-# gS: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
+# gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
 export def LinkBlock()
   const buf = bufnr()
   if NameOf() == ''
@@ -2496,7 +2496,7 @@ def Attach(buf: number)
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gS', 'LinkBlock()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
   ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')

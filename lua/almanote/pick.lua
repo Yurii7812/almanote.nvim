@@ -1,4 +1,4 @@
--- 探す画面（gs・gS）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
+-- 探す画面（gs・gr）。fzf のように、打つそばから一覧が絞られ、右に中身が出る
 local dates = require('almanote.dates')
 local doc = require('almanote.doc')
 local tree = require('almanote.tree')
@@ -361,7 +361,7 @@ function M.open(o)
   map('n', { 'j' }, function() move(-1) end)
   map('n', { 'q' }, close)
   -- ほかの almanote のキーは、ここでは効かせない
-  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gS', 'gy', 'gY', 'gm', 'gu', 'gH' }, function() end)
+  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gr', 'gy', 'gY', 'gm', 'gu', 'gH' }, function() end)
 
   group = api.nvim_create_augroup('almanote.pick', { clear = true })
   local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end

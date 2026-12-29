@@ -1,5 +1,5 @@
 vim9script
-# 探す画面（gs・gS）と、設定（gH）
+# 探す画面（gs・gr）と、設定（gH）
 import autoload './doc.vim'
 import autoload './conf.vim'
 

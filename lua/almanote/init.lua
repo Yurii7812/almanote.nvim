@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gS', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -1743,7 +1743,7 @@ local function mark_block(name, id)
   save(buf)
 end
 
---- gS: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
+--- gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
 function M.link_block()
   local buf = api.nvim_get_current_buf()
   if not name_of(buf) then return say(T('almanote のファイルで使います')) end
@@ -2128,7 +2128,7 @@ local function attach(buf)
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almanote: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almanote: 画像・ファイル・文字を貼る' })
-  map('n', M.config.keys.block, M.link_block, { desc = 'almanote: ブロック・目次へのリンク' })
+  map('n', M.config.keys.block, M.link_block, { nowait = true, desc = 'almanote: ブロック・目次へのリンク' })
   map('n', M.config.keys.rename, function() M.rename() end, { desc = 'almanote: リンクの表示名を付け直す' })
   map('n', M.config.keys.rename_edit, function() M.rename(true) end, { desc = 'almanote: リンクの表示名を直す' })
   map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'almanote: 一番下で書く・区切り' })

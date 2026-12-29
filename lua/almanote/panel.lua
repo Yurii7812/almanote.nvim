@@ -181,7 +181,7 @@ function M.open(o)
   map({ '<CR>', '<Space>' }, function() change(0) end)
   map({ '0' }, function() if items[at].key == 'font' then change(-1, true) end end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gH' }, close)
-  map({ 'gj', 'gi', 'gs', 'gS', 'gm', 'gu', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gg', 'G' }, function() end)
 end
 
 --- gT: よく切り替えるものだけの、小さい窓
@@ -217,7 +217,7 @@ function M.quick(o)
   map({ '<CR>', '<Space>' }, change(false))
   map({ 'h', 'l', '<Left>', '<Right>' }, change(true))
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
-  map({ 'gj', 'gi', 'gs', 'gS', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
 end
 
 --- 一覧から選ぶ。動かすと、その場で試せる。右に寄せて、書いたものが見えるようにする
@@ -255,7 +255,7 @@ function M.choose(o, it)
     back()
   end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>' }, back)
-  map({ 'gj', 'gi', 'gs', 'gS', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
 end
 
 --- マニュアルを書き換える。保存は自動

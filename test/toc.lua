@@ -1,5 +1,5 @@
 -- nvim --headless -u NONE -l test/toc.lua
--- 目次の文そのものがリンク・引用の表示名を合わせる・gy / gY・gs / gS の Tab
+-- 目次の文そのものがリンク・引用の表示名を合わせる・gy / gY・gs / gr の Tab
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 vim.env.ALMANOTE_NO_IME = '1'
 local api, fn = vim.api, vim.fn
@@ -55,10 +55,10 @@ has('2026-12-w4', '- [傘は持たない](2026-12-20.md#1)')
 has('2026-12-w4', '- [雨の日の話](2026-12-20.md#1)')
 has('2026-12-w4', '- [靴の話](2026-12-20.md#1)')
 
--- gS → Tab で目次を引用。文がそのまま表示名
+-- gr → Tab で目次を引用。文がそのまま表示名
 M._open_name('2026-12-21')
 fn.search('今日のこと')
-key('gS')
+key('gr')
 local function float_text()
   local out = {}
   for _, w in ipairs(api.nvim_list_wins()) do

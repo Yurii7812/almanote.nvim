@@ -133,7 +133,7 @@ M.TEXT = {
   ['ここが一番下です'] = { 'This is the lowest level', 'Это самый нижний уровень' },
   ['Ctrl＋矢印で移動'] = { 'Move with Ctrl+arrows', 'Переход по Ctrl+стрелки' },
   ['Space オン・オフ  ←→ 種類  Esc 閉じる'] = { 'Space on/off  ←→ type  Esc close', 'Space вкл/выкл  ←→ тип  Esc закрыть' },
-  ['gS や AI がリンクする時の区切りです。gm では、見えている範囲が1ブロックになります'] = { 'Used when gS or an AI links to a block. In gm, what you see is one block', 'Для ссылок через gS и AI. В gm блок — это то, что видно на экране' },
+  ['gr や AI がリンクする時の区切りです。gm では、見えている範囲が1ブロックになります'] = { 'Used when gr or an AI links to a block. In gm, what you see is one block', 'Для ссылок через gr и AI. В gm блок — это то, что видно на экране' },
   ['日本語入力を自動で切る'] = { 'Turn off IME automatically', 'Отключать IME автоматически' }, ['ノーマルモードに戻った時に、日本語入力を切る'] = { 'Turn off the input method when returning to normal mode', 'Отключать метод ввода при возврате в обычный режим' },
   ['URL のタイトルを取ってくる'] = { 'Fetch titles for URLs', 'Загружать заголовки ссылок' },
   ['URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける'] = { 'When you paste a URL, visit the page and add its title and thumbnail', 'При вставке ссылки открыть страницу и добавить заголовок и миниатюру' },
