@@ -85,6 +85,24 @@ key('gr')
 assert(float_text():find('2026-12-20(1)', 1, true), float_text())
 press('<Esc>')
 
+-- gs は何も打たなくても一覧が出る。選んだ言葉は履歴に残り、Ctrl+↑↓ で呼び出す
+local function input() return api.nvim_get_current_line() end
+local function type_(q) api.nvim_set_current_line(q) api.nvim_exec_autocmds('TextChanged', { buffer = 0 }) end
+key('gs')
+assert(float_text():find('靴を買う', 1, true), float_text())
+type_('傘') press('<CR>')
+key('gs') type_('靴') press('<CR>')
+eq(vim.json.decode(table.concat(fn.readfile(fn.stdpath('config') .. '/searches.json'))), { '靴', '傘' })
+M._open_name('2026-12-21')
+key('gs') type_('打ちかけ')
+press('<C-Up>') eq(input(), '靴')
+press('<C-Up>') eq(input(), '傘')
+press('<C-Up>') eq(input(), '傘')
+press('<C-Down>') eq(input(), '靴')
+press('<C-Down>') eq(input(), '打ちかけ')
+press('<Esc>')
+M._open_name('2026-12-21')
+
 -- gy は空の欄から。引用先だけが変わる
 fn.search('靴の話')
 fn.input = function(o) prompted = o.default return '新しい靴' end

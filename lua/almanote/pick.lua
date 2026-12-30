@@ -157,7 +157,23 @@ local last = {}
 --- gs・gr ごとに、最後に Tab で選んだ方（閉じ方によらず覚える）
 local tabbed = {}
 
---- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, again（前の続きから）, keep（Tab の選び方を覚える名前）, choose, tab（Tab で切り替わる先の名前）, other（切り替え先の o を返す） }
+--- 探した言葉の履歴（新しい順）。vault の外、設定の隣に置く
+local KEEP = 50
+local function history_file() return fn.stdpath('config') .. '/searches.json' end
+local function history()
+  local ok, t = pcall(function() return vim.json.decode(table.concat(fn.readfile(history_file()), '\n')) end)
+  return ok and type(t) == 'table' and t or {}
+end
+local function remember(q)
+  q = vim.trim(q)
+  if q == '' then return end
+  local t = vim.tbl_filter(function(x) return x ~= q end, history())
+  table.insert(t, 1, q)
+  fn.mkdir(fn.stdpath('config'), 'p')
+  fn.writefile({ vim.json.encode(vim.list_slice(t, 1, KEEP)) }, history_file())
+end
+
+--- o = { items, title, enter（Enter の説明）, render（右を md の見た目にする）, again（前の続きから）, keep（Tab の選び方を覚える名前）, choose, tab（Tab で切り替わる先の名前）, other（切り替え先の o を返す） }
 function M.open(o)
   local first, second, switched = o, nil, false
   local function swap()
@@ -170,6 +186,7 @@ function M.open(o)
   local wins, bufs = {}, {}
   local hits, words, at, shown, group = {}, {}, 1, nil, nil
   local before = first.again and last.q -- まだ何も打っていない、前の言葉
+  local past, back, draft = history(), 0, '' -- 履歴の何個前を出しているか（0 は打っている言葉）
 
   --- それぞれの窓の場所
   local function layout()
@@ -182,7 +199,7 @@ function M.open(o)
     local top, left = row + 1, col + 1
     local c = { frame = at_(row, col, w, h, 60, {
       border = 'rounded', title = { { ' ' .. o.title .. ' ', 'AlmanotePrompt' } }, title_pos = 'left',
-      footer = { { (T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+D/U 右を送る  Esc 閉じる ')):format(o.enter, o.tab), 'AlmanoteDim' } }, footer_pos = 'right',
+      footer = { { (T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+↑↓ 履歴  Ctrl+D/U 右を送る  Esc 閉じる ')):format(o.enter, o.tab), 'AlmanoteDim' } }, footer_pos = 'right',
     }) }
     local lw, lh, ltop = w, h, top
     if w >= 84 then
@@ -277,8 +294,9 @@ function M.open(o)
         api.nvim_win_set_cursor(wins.input, { 1, #q })
       end
     end
+    if back > 0 and q ~= past[back] then back = 0 end
     words = M.words(q)
-    hits = (#words > 0 or o.all) and M.filter(o.items, words) or {}
+    hits = M.filter(o.items, words)
     at = before and math.max(1, math.min(#hits, last.at)) or 1
     local rows, height = {}, api.nvim_win_get_height(wins.list)
     for i = 1, math.min(#hits, MAX) do
@@ -309,8 +327,7 @@ function M.open(o)
       paint(lb, n - i, l, words, from + 1)
     end
     local info = ('  %d/%d '):format(#hits, #o.items)
-    if #words == 0 and not o.all then info = T('  言葉を打つと探す。空白で区切ると、全部含むものだけ ')
-    elseif #hits > MAX then info = info .. (T('新しい%d件まで ')):format(MAX) end
+    if #hits > MAX then info = info .. (T('新しい%d件まで ')):format(MAX) end
     api.nvim_buf_set_lines(bufs.info, 0, -1, false, { info .. ('─'):rep(math.max(0, api.nvim_win_get_width(wins.info) - fn.strdisplaywidth(info))) })
     api.nvim_buf_clear_namespace(bufs.info, ns, 0, -1)
     api.nvim_buf_set_extmark(bufs.info, ns, 0, 0, { end_col = #info, hl_group = 'AlmanoteInfo' })
@@ -318,9 +335,24 @@ function M.open(o)
     point()
   end
 
+  --- 履歴の言葉を、入力の欄へ。step が 1 なら古い方、-1 なら新しい方
+  local function recall(step)
+    local q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1] or ''
+    local n = back + step
+    while past[n] == q do n = n + step end -- 今と同じ言葉は飛ばす
+    if n < 0 or n > #past then return end
+    if back == 0 then draft = q end
+    back, before = n, nil
+    local text = n == 0 and draft or past[n]
+    api.nvim_buf_set_lines(bufs.input, 0, 1, false, { text })
+    api.nvim_win_set_cursor(wins.input, { 1, #text })
+    update()
+  end
+
   local function choose()
     local h = hits[at]
     if not h then return end
+    remember(api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1] or '')
     if first.again then last = { q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1], at = at } end
     close()
     o.choose(h.item, words)
@@ -358,6 +390,8 @@ function M.open(o)
   end)
   map(both, { '<Up>', '<C-p>', '<C-k>' }, function() move(1) end)
   map(both, { '<Down>', '<C-n>', '<C-j>' }, function() move(-1) end)
+  map(both, { '<C-Up>' }, function() recall(1) end)
+  map(both, { '<C-Down>' }, function() recall(-1) end)
   map(both, { '<C-d>' }, function() scroll('\4') end)
   map(both, { '<C-u>' }, function() scroll('\21') end)
   map('n', { 'k' }, function() move(1) end)

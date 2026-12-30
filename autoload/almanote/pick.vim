@@ -115,6 +115,24 @@ enddef
 var P: dict<any> = {}
 var again = {q: '', at: 0} # 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
 var tabbed: dict<bool> = {} # gs・gr ごとに、最後に Tab で選んだ方（閉じ方によらず覚える）
+
+# 探した言葉の履歴（新しい順）。vault の外、設定の隣に置く
+const KEEP = 50
+def History(): list<string>
+  try
+    return json_decode(join(readfile(conf.ConfigDir() .. '/searches.json'), "\n"))
+  catch
+    return []
+  endtry
+enddef
+def Remember(q0: string)
+  const q = trim(q0)
+  if q == ''
+    return
+  endif
+  mkdir(conf.ConfigDir(), 'p')
+  writefile([json_encode(([q] + filter(History(), (_, x) => x !=# q))[0 : KEEP - 1])], conf.ConfigDir() .. '/searches.json')
+enddef
 def Set(buf: number, lines: list<string>)
   const old = len(getbufline(buf, 1, '$'))
   setbufline(buf, 1, lines ?? [''])
@@ -137,12 +155,12 @@ export def Status(which: string): string
   if empty(P)
     return ''
   endif
-  const s = which == 'list' ? P.info : which == 'view' ? P.shown : printf(T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+D/U 右を送る  Esc 閉じる '), P.o.enter, P.o.tab)
+  const s = which == 'list' ? P.info : which == 'view' ? P.shown : printf(T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+↑↓ 履歴  Ctrl+D/U 右を送る  Esc 閉じる '), P.o.enter, P.o.tab)
   return '%#AlmanoteBar# ' .. substitute(s, '%', '%%', 'g')
 enddef
-# o = { tab（Tab で切り替わる先の名前）, Other（切り替え先の o を返す）, title, enter, items, all（言葉が無い時も全部出す）, again（前の続きから）, keep（Tab の選び方を覚える名前）, Render（右の見た目）, Choose }
+# o = { tab（Tab で切り替わる先の名前）, Other（切り替え先の o を返す）, title, enter, items, again（前の続きから）, keep（Tab の選び方を覚える名前）, Render（右の見た目）, Choose }
 export def Open(o: dict<any>)
-  P = {o: o, first: o, second: {}, switched: false, origin: win_getid(), hits: [], words: [], at: 0, info: '', shown: '', file: [], tabline: &showtabline, before: get(o, 'again', false) ? again.q : '', closing: false}
+  P = {o: o, first: o, second: {}, switched: false, origin: win_getid(), hits: [], words: [], at: 0, info: '', shown: '', file: [], tabline: &showtabline, before: get(o, 'again', false) ? again.q : '', closing: false, past: History(), back: 0, draft: ''}
   &showtabline = 0
   tabnew
   [P.list, P.lbuf] = Scratch('statusline=%!almanote#pick#Status("list")')
@@ -155,7 +173,7 @@ export def Open(o: dict<any>)
   setlocal filetype=almanote syntax=almanote
   botright :1new
   [P.input, P.ibuf] = Scratch('winfixheight statusline=%!almanote#pick#Status("input")')
-  for [keys, call] in [[['<CR>'], 'Choose()'], [['<Esc>', '<C-x>', '<C-c>', '<C-q>'], 'Close()'], [['<Tab>'], 'Swap()'], [['<Up>', '<C-p>', '<C-k>'], 'Move(1)'], [['<Down>', '<C-n>', '<C-j>'], 'Move(-1)'], [['<C-d>'], 'Scroll(1)'], [['<C-u>'], 'Scroll(-1)']]
+  for [keys, call] in [[['<CR>'], 'Choose()'], [['<Esc>', '<C-x>', '<C-c>', '<C-q>'], 'Close()'], [['<Tab>'], 'Swap()'], [['<Up>', '<C-p>', '<C-k>'], 'Move(1)'], [['<Down>', '<C-n>', '<C-j>'], 'Move(-1)'], [['<C-Up>'], 'Recall(1)'], [['<C-Down>'], 'Recall(-1)'], [['<C-d>'], 'Scroll(1)'], [['<C-u>'], 'Scroll(-1)']]
     for k in keys
       for m in ['n', 'i']
         execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#pick#%s<CR>', m, k, call)
@@ -213,28 +231,29 @@ export def Update()
       win_execute(P.input, 'call cursor(1, ' .. (len(q) + 1) .. ')')
     endif
   endif
+  if P.back > 0 && q !=# P.past[P.back - 1]
+    P.back = 0
+  endif
   const words = split(tolower(substitute(q, '　', ' ', 'g')))
   P.words = words
   P.hits = []
-  if !empty(words) || P.o.all
-    for it in P.o.items
-      if Count(it.low, words) == len(words)
-        # 見せるのは、一番多く当たった行
-        var best = it.rows[0]
-        var most = 0
-        if len(it.rows) > 1 && !empty(words)
-          for r in it.rows
-            const n = Count(tolower(r[1]), words)
-            if n > most
-              best = r
-              most = n
-            endif
-          endfor
-        endif
-        add(P.hits, {item: it, row: best})
+  for it in P.o.items
+    if Count(it.low, words) == len(words)
+      # 見せるのは、一番多く当たった行
+      var best = it.rows[0]
+      var most = 0
+      if len(it.rows) > 1 && !empty(words)
+        for r in it.rows
+          const n = Count(tolower(r[1]), words)
+          if n > most
+            best = r
+            most = n
+          endif
+        endfor
       endif
-    endfor
-  endif
+      add(P.hits, {item: it, row: best})
+    endif
+  endfor
   P.at = P.before == '' ? 0 : max([0, min([len(P.hits) - 1, again.at])])
   const width = winwidth(P.list)
   var rows: list<string> = []
@@ -255,9 +274,7 @@ export def Update()
   Mark(P.list, words)
   matchadd('AlmanoteLabel', '^  \S\+', 10, -1, {window: P.list})
   P.info = P.o.title .. printf('  %d/%d', len(P.hits), len(P.o.items))
-  if empty(words) && !P.o.all
-    P.info = P.o.title .. T('  言葉を打つと探す。空白で区切ると、全部含むものだけ ')
-  elseif len(P.hits) > MAX
+  if len(P.hits) > MAX
     P.info ..= '  ' .. printf(T('新しい%d件まで '), MAX)
   endif
   Point()
@@ -324,10 +341,31 @@ export def Close()
   P = {}
   conf.Colors()
 enddef
+# 履歴の言葉を、入力の欄へ。step が 1 なら古い方、-1 なら新しい方
+export def Recall(step: number)
+  const q = getbufline(P.ibuf, 1)[0]
+  var n = P.back + step
+  while n >= 1 && n <= len(P.past) && P.past[n - 1] ==# q # 今と同じ言葉は飛ばす
+    n += step
+  endwhile
+  if n < 0 || n > len(P.past)
+    return
+  endif
+  if P.back == 0
+    P.draft = q
+  endif
+  P.back = n
+  P.before = ''
+  const text = n == 0 ? P.draft : P.past[n - 1]
+  setbufline(P.ibuf, 1, text)
+  win_execute(P.input, 'call cursor(1, ' .. (len(text) + 1) .. ')')
+  Update()
+enddef
 export def Choose()
   if empty(P.hits)
     return
   endif
+  Remember(getbufline(P.ibuf, 1)[0])
   const F = P.o.Choose
   const it = P.hits[P.at].item
   const words = P.words

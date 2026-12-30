@@ -114,6 +114,11 @@ func s:Run()
   call s:See('search  1/\d')
   call s:Key('外から')
   call s:See("\n外から")
+  " Ctrl+↑↓ で、前に探した言葉を呼び出す
+  call s:Key("\<Esc>[1;5A")
+  call s:See("\n安かった")
+  call s:Key("\<Esc>[1;5B")
+  call s:See("\n外から")
   call s:Key("\<Esc>")
   call s:Gone('Esc close')
   " 上へ。リンクを入れる

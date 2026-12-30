@@ -1727,7 +1727,7 @@ function M.search()
   pick.open({
     title = T('検索'), enter = T('そこへ飛ぶ'), tab = T('目次'), items = pick.lines(M.dir), render = render, again = true, keep = 'gs', choose = choose,
     other = function()
-      return { title = T('目次を検索'), enter = T('本文へ飛ぶ'), tab = T('本文'), items = pick.toc(M.dir), all = true, render = render, choose = choose }
+      return { title = T('目次を検索'), enter = T('本文へ飛ぶ'), tab = T('本文'), items = pick.toc(M.dir), render = render, choose = choose }
     end,
   })
 end
@@ -1776,9 +1776,9 @@ function M.link_block()
       save_soon(buf)
   end
   pick.open({
-    title = T('リンク'), enter = T('下に入れる'), tab = T('目次'), items = items, all = true, render = render, keep = 'gr', choose = choose,
+    title = T('リンク'), enter = T('下に入れる'), tab = T('目次'), items = items, render = render, keep = 'gr', choose = choose,
     other = function()
-      return { title = T('目次を引用'), enter = T('下に入れる'), tab = T('ブロック'), items = pick.toc(M.dir), all = true, render = render, choose = choose }
+      return { title = T('目次を引用'), enter = T('下に入れる'), tab = T('ブロック'), items = pick.toc(M.dir), render = render, choose = choose }
     end,
   })
 end
