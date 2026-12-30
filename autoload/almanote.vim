@@ -1978,7 +1978,9 @@ def AnchorLine(name: string, lnum: number, raw: string): string
   if at == 0
     return ''
   endif
-  const [new, id] = doc.Anchor(lines, at)
+  # 飛び先は、選んだ行のある話（---）の一番上
+  const top = doc.SectionTop(lines, at)
+  const [new, id] = doc.Anchor(lines, top > 0 ? top : at)
   if open
     Put(buf, new)
     After(buf)
@@ -2059,11 +2061,12 @@ def BackLink(buf: number, link: string): string
     const start = index(lines, doc.JOURNAL)
     for i in doc.Span(start + 2, len(lines))
       if start >= 0 && stridx(lines[i - 1], link) >= 0
-        const [new, id] = doc.Anchor(lines, i)
+        const top = doc.SectionTop(lines, i)
+        const [new, id] = doc.Anchor(lines, top > 0 ? top : i)
         const row = line('.')
         const col = col('.')
         Put(buf, new)
-        cursor(row + (len(new) > len(lines) && i <= row ? 1 : 0), col)
+        cursor(row + (len(new) > len(lines) && (top > 0 ? top : i) <= row ? 1 : 0), col)
         return printf('[%s(%s)](%s.md#%s)', name, id[1 :], name, id)
       endif
     endfor
@@ -2351,6 +2354,7 @@ export def Follow()
     return
   endif
   const m = matchlist(to, '^\(.\{-}\)#\(r\?\d\+\)$')
+  const label = matchstr(strpart(getline('.'), max([get(hit, 's', 1) - 1, 0])), '\[\zs[^\]]*\ze\]')
   if !empty(m)
     if Valid() && win_getid() == S.right
       win_gotoid(S.left)
@@ -2368,7 +2372,11 @@ export def Follow()
         S.child = n
       endif
     endif
-    const at = doc.Target(Lines(), m[2])
+    # 目次の番号は、その話の一番上へ
+    var at = m[2] =~ '^\d' ? doc.TocPlace(Lines(), str2nr(m[2]), label, m[1] == '' ? row : 0) : 0
+    if at == 0
+      at = doc.Target(Lines(), m[2])
+    endif
     if at == 0
       Say(T('本文のその場所が見つかりません'))
       return

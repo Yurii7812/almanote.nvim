@@ -154,7 +154,7 @@ eq(api.nvim_get_current_line(), ('[%s](%s.md)'):format(a, a))
 local back = raw(a):match('%[2026%-12%-23%((%d+)%)%]%(2026%-12%-23%.md#r%d+%)')
 eq(raw(a), ('# %s\n\n[2026-12-23(%s)](2026-12-23.md#r%s)\n'):format(a, back, back))
 has('2026-12-23', '<a id="r' .. back .. '"></a>')
-assert(raw('2026-12-23'):gsub('<time [^>]*></time>', ''):find(('二つ目の話\n\n<a id="r%s"></a>\n[%s](%s.md)'):format(back, a, a), 1, true), raw('2026-12-23'))
+assert(raw('2026-12-23'):gsub('<time [^>]*></time>', ''):find(('<a id="r%s"></a>\n二つ目の話\n\n[%s](%s.md)'):format(back, a, a), 1, true), raw('2026-12-23')) -- 戻りの目印は、話の一番上
 -- 同じ秒にもう一つ作っても、上書きしない
 fn.search('一つ目の話')
 key('gn')
@@ -241,7 +241,7 @@ M._open_name('2026-12-22')
 fn.search('上の文')
 key('gn')
 local got = vim.list_slice(buflines(), fn.line('.') - 3, fn.line('.'))
-eq({ got[1], got[2], got[3] }, { '上の文', '', '<a id="r1"></a>' }) -- 戻りのリンクの目印は、入れた行の上
+eq({ got[2], got[3] }, { '上の文', '' })
 assert(got[4]:match('^%[無題'), got[4])
 vim.wait(1500)
 
@@ -250,6 +250,21 @@ eq(dates.label('2027-01-w1'), '第1〜2週（1/1〜9）')
 eq(dates.label('2027-01-w2'), '第3週（1/10〜16）')
 eq(dates.label('2027-01-w4'), '第5〜6週（1/24〜31）')
 eq(dates.label('2026-12-w5'), '第5週（12/27〜31）')
+
+-- 目次の番号へのリンクは、30行の目印ではなく、その話（---）の一番上へ
+day('2026-12-19', { doc.TOC, '', '- [1](#1) 前', '- [2](#2) 後', '', doc.JOURNAL, '', '----', '', '<a id="1"></a>', 'あ', '', '<a id="2"></a>', 'い', '', '----', '', 'う', '', '<a id="3"></a>', 'え' })
+do
+  local t = { doc.TOC, '', '- [1](#1) 前', '- [2](#2) 後', '', doc.JOURNAL, '', '----', '', '<a id="1"></a>', 'あ', '', '<a id="2"></a>', 'い', '', '----', '', 'う', '', '<a id="3"></a>', 'え' }
+  eq(doc.toc_place(t, 2, '後'), 18) -- 目印 2 は前の話の途中。着くのは後の話の上
+  eq(doc.toc_place(t, 1, '前'), 11)
+  eq(doc.toc_place(t, 2, '2026-12-19(2)'), nil) -- 前からのブロックへのリンクは、目印のまま
+  eq(doc.section_top(t, 21), 18)
+  eq(doc.section_top(t, 14), 11)
+  M._open_name('2026-12-19')
+  fn.search('後$')
+  M._follow()
+  eq(api.nvim_get_current_line(), 'う')
+end
 
 print('目次: ok')
 vim.cmd('qa!')

@@ -628,6 +628,32 @@ function M.entry(lines, i)
 end
 
 --- 話 i を title で目次に入れて、区切りを「----」にする。ブロックの目印は、もう付いていること
+function M.section_top(lines, row)
+  local top
+  for _, s in ipairs(M.sections(lines)) do
+    if s.first > row and top then break end
+    top = s.first
+    if s.last >= row then break end
+  end
+  return top
+end
+
+--- 目次の id へのリンクの着き先（その目次の話の一番上の行）。lnum は目次の行そのものから開く時。
+--- ほかからは表示名が同じ目次、無ければ（ブロックの番号の形でない表示名なら）その id の最初の目次。分からなければ nil
+function M.toc_place(lines, id, label, lnum)
+  local d, item = M.parse_lines(lines), nil
+  for _, it in ipairs(d.items) do
+    local _, len = M.item(lines[it.lnum])
+    if it.id == id and (it.lnum == lnum or M.title(lines[it.lnum]:sub(len + 1)) == label) then item = it break end
+  end
+  if not item and not (label or ''):match('^%d+%-%d+%-%d+%(%d+%)$') then
+    for _, it in ipairs(d.items) do if it.id == id then item = it break end end
+  end
+  if not item then return end
+  local secs = M.sections(lines)
+  for i = 1, #secs do if M.entry(lines, i) == item.lnum then return secs[i].first end end
+end
+
 function M.add_entry(lines, i, title, growing)
   local id = M.sections(lines)[i].id
   local was = M.done(lines, growing)

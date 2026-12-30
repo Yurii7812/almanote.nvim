@@ -1757,7 +1757,8 @@ local function anchor_line(name, lnum, raw)
     if l == raw and (not at or math.abs(i - lnum) < math.abs(at - lnum)) then at = i end
   end
   if not at then return end
-  local id = doc.anchor(buf, at)
+  -- 飛び先は、選んだ行のある話（---）の一番上
+  local id = doc.anchor(buf, doc.section_top(api.nvim_buf_get_lines(buf, 0, -1, false), at) or at)
   after_sync(buf)
   save(buf)
   return id
@@ -1826,7 +1827,7 @@ local function back_link(buf, link)
       if l == doc.JOURNAL then journal = i
       elseif journal and l:find(link, 1, true) then
         local col = api.nvim_win_get_cursor(0)[2]
-        local id = doc.anchor(buf, i)
+        local id = doc.anchor(buf, doc.section_top(lines, i) or i)
         after_sync(buf)
         local row = api.nvim_win_get_cursor(0)[1]
         api.nvim_win_set_cursor(0, { row, col })
@@ -2023,6 +2024,8 @@ function M._follow()
     return api.nvim_set_current_win(S.left) -- もう左に出ている
   end
   local file, id = hit.to:match('^(.-)#(r?%d+)$')
+  local label = api.nvim_get_current_line():sub(math.max(hit.s or 1, 1), (hit.e or 1) - 1):match('%[([^%]]*)%]')
+  local from = file == '' and row or nil
   if id then
     if valid() and api.nvim_get_current_win() == S.right then api.nvim_set_current_win(S.left) end
     if file ~= '' then
@@ -2033,7 +2036,9 @@ function M._follow()
       plain(0)
       if valid() then S.child = n end
     end
-    local at = doc.target(api.nvim_buf_get_lines(0, 0, -1, false), id)
+    local lines = api.nvim_buf_get_lines(0, 0, -1, false)
+    -- 目次の番号は、その話の一番上へ
+    local at = tonumber(id) and doc.toc_place(lines, tonumber(id), label, from) or doc.target(lines, id)
     if not at then return say(T('本文のその場所が見つかりません')) end
     if valid() then S.back = file == '' and row or nil end
     api.nvim_win_set_cursor(0, { at, 0 })

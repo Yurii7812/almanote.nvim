@@ -1293,3 +1293,49 @@ enddef
 export def Blank(lines: list<string>): bool
   return empty(Sections(lines))
 enddef
+
+# row 行のある話（---）の一番上の文の行。無ければ 0
+export def SectionTop(lines: list<string>, row: number): number
+  var top = 0
+  for s in Sections(lines)
+    if s.first > row && top > 0
+      break
+    endif
+    top = s.first
+    if s.last >= row
+      break
+    endif
+  endfor
+  return top
+enddef
+
+# 目次の id へのリンクの着き先（その目次の話の一番上の行）。lnum は目次の行そのものから開く時。分からなければ 0
+export def TocPlace(lines: list<string>, id: number, label: string, lnum: number): number
+  const d = Parse(lines)
+  var at = 0
+  for it in d.items
+    const x = Item(lines[it.lnum - 1])
+    if it.id == id && (it.lnum == lnum || Title(strpart(lines[it.lnum - 1], x[1])) ==# label)
+      at = it.lnum
+      break
+    endif
+  endfor
+  if at == 0 && label !~ '^\d\+-\d\+-\d\+(\d\+)$'
+    for it in d.items
+      if it.id == id
+        at = it.lnum
+        break
+      endif
+    endfor
+  endif
+  if at == 0
+    return 0
+  endif
+  const secs = Sections(lines)
+  for i in range(len(secs))
+    if Entry(lines, i) == at
+      return secs[i].first
+    endif
+  endfor
+  return 0
+enddef
