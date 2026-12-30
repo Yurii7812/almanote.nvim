@@ -12,8 +12,8 @@ def needs(line):  # 8字以上の文で、行の終わりに句読点が無い�
         return False
     return t[-1] not in MARKS or any(len(x) > 30 for x in re.split('[' + re.escape(MARKS) + ']', t))
 
-def full_width(s):
-    return re.sub(r'(?<=[ぁ-んァ-ヶ一-龠ー々」』）？])\?+', lambda m: '？' * len(m.group()), s)
+def full_width(s):  # 日本語の行で、文の終わりの ? を ？ にする。URL などの中の ? は、次が日本語や空白ではないので残る
+    return re.sub(r'(?<=[^\s?])\?+(?=$|\s|[ぁ-んァ-ヶ一-龠」』）])', lambda m: '？' * len(m.group()), s)
 
 # 改行・空行。スマホの句読点アプリ（punct-ja の breakLines）と同じ決まり
 def prose(l):
@@ -165,7 +165,8 @@ def main():
         session = ort.InferenceSession(os.path.join(d, 'model.onnx'), providers=['CPUExecutionProvider'])
         for i, l in enumerate(lines):
             if needs(l):
-                lines[i] = full_width(''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400)))
+                lines[i] = ''.join(restore(l[j:j + 400], tokenizer, session) for j in range(0, len(l), 400))
+    lines = [full_width(l) if prose(l) else l for l in lines]  # 初めから ? で終わっている行も
     if breaks:
         lines = [add_blanks('\n'.join(lines))]
     sys.stdout.buffer.write('\n'.join(lines).encode('utf-8'))

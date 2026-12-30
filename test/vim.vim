@@ -151,6 +151,10 @@ func s:Run()
   call s:Has(week, '- \[傘は持たないですよ\](' . s:day . '\.md#1)')
   call s:Has(week, '- \[雨の日\](' . s:day . '\.md#1)')
   call s:Key('gu')
+  " gn：名前をつけたファイルを作って、リンクを入れる。gs で探せる
+  call s:Key('j', 'G', 'gn', "DJ一覧\<CR>")
+  call s:Has(week, '\[DJ一覧\](DJ一覧\.md)')
+  call s:Has('DJ一覧', '# DJ一覧')
   " 設定。色の一覧は、Esc で元に戻る
   call s:Key('gH')
   call s:See('change  Esc close')

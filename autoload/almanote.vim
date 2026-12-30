@@ -370,7 +370,7 @@ def Names(l: string): list<list<any>>
   var out: list<list<any>> = []
   var at = 0
   while stridx(l, '.md)', at) >= 0
-    const [s, a, e] = matchstrpos(l, '\C\[\%(第\d週（[^）]*）\|\d\{1,2}月\|\d\{4}年\)\]([0-9w-]\+\.md)', at)
+    const [s, a, e] = matchstrpos(l, '\C\[\%(第[0-9〜]\+週（[^）]*）\|\d\{1,2}月\|\d\{4}年\)\]([0-9w-]\+\.md)', at)
     if a < 0
       break
     endif
@@ -957,6 +957,10 @@ export def Write(quiet = false)
     Say(T('almanote のファイルで使います'))
     return
   endif
+  if doc.Kind(name) == 'note'
+    Say(T('名前をつけたファイルでは、gm は使いません'))
+    return
+  endif
   if doc.Kind(name) != 'day'
     WriteSection(quiet)
     return
@@ -1171,10 +1175,10 @@ enddef
 def OpenName(name: string): number
   Edit(Path(name))
   var lines = Lines()
-  if doc.Kind(name) != 'day'
+  if doc.Kind(name) != 'day' && doc.Kind(name) != 'note'
     lines = Fill(name, lines)
   endif
-  if doc.Kind(name) != 'day' || filereadable(Path(name))
+  if doc.Kind(name) != 'note' && (doc.Kind(name) != 'day' || filereadable(Path(name)))
     lines = doc.EnsureHead(lines, name, doc.Created(Path(name), name))
   endif
   Put(bufnr(), lines)
@@ -1281,7 +1285,7 @@ def Neighbor(name: string, d: number): string
   for n0 in Names_()
     var n = n0
     while n != ''
-      if doc.Kind(n) == doc.Kind(name)
+      if doc.Kind(n) == doc.Kind(name) && doc.Kind(n) != 'note'
         seen[n] = true
       endif
       n = doc.Parent(n)
@@ -1955,6 +1959,33 @@ def MarkBlock(name: string, id: number)
     doc.Write(p, doc.Join(doc.Update(e, doc.EnsureMarks(doc.Texts(e), conf.conf.lines, id), doc.Now(), {})))
   endif
 enddef
+# カーソルの下（空の行ならそこ）に、リンクの行を入れる
+def PutLink(buf: number, link0: string)
+  var row = line('.')
+  var link = link0
+  const d = doc.Parse(Lines())
+  const line = getline('.')
+  const here = row
+  if doc.Kind(NameOf()) == 'day'
+    const x = doc.Item(line)
+    if !empty(x)
+      link = doc.Prefix(x[0], x[2]) .. link
+    elseif d.journal > 0 && row < d.journal
+      row = d.journal
+    endif
+  else
+    row = max([row, doc.Head(d.lines)[1]])
+    const b = doc.Bullet(line)
+    link = (empty(b) ? '' : b[1]) .. '- ' .. link
+  endif
+  # 空の行（空の箇条書き）にいたら、その行に入れる
+  const b = doc.Bullet(line)
+  const empty_ = row == here && !doc.Text(strpart(line, empty(b) ? 0 : b[0]))
+  Splice(buf, empty_ ? row : row + 1, empty_ ? 1 : 0, [link])
+  After(buf)
+  Goto(empty_ ? row : row + 1, match(link, '\[[^\[]*$') + 1)
+  SaveSoon()
+enddef
 # gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
 export def LinkBlock()
   const buf = bufnr()
@@ -1972,35 +2003,34 @@ export def LinkBlock()
     const id: number = has_key(it, 'block') ? it.block : it.id
     MarkBlock(it.name, id)
     var link = printf('[%s](%s.md#%d)', get(it, 'title', it.label), it.name, id)
-    var row = line('.')
-    const d = doc.Parse(Lines())
-    const line = getline('.')
-    const here = row
-    if doc.Kind(NameOf()) == 'day'
-      const x = doc.Item(line)
-      if !empty(x)
-        link = doc.Prefix(x[0], x[2]) .. link
-      elseif d.journal > 0 && row < d.journal
-        row = d.journal
-      endif
-    else
-      row = max([row, doc.Head(d.lines)[1]])
-      const b = doc.Bullet(line)
-      link = (empty(b) ? '' : b[1]) .. '- ' .. link
-    endif
-    # 空の行（空の箇条書き）にいたら、その行に入れる
-    const b = doc.Bullet(line)
-    const empty_ = row == here && !doc.Text(strpart(line, empty(b) ? 0 : b[0]))
-    Splice(buf, empty_ ? row : row + 1, empty_ ? 1 : 0, [link])
-    After(buf)
-    Goto(empty_ ? row : row + 1, match(link, '\[[^\[]*$') + 1)
-    SaveSoon()
+    PutLink(buf, link)
   }
   pick.Open({title: T('リンク'), enter: T('下に入れる'), tab: T('目次'), items: list, keep: 'gr', Render: Decorate, Choose: Put_,
     Other: () => ({title: T('目次を引用'), enter: T('下に入れる'), tab: T('ブロック'), items: pick.Toc(dir, Names_()), Render: Decorate, Choose: Put_})})
 enddef
 
 # ---------------------------------------------------------------- リンク
+# gn: 名前をつけたファイルを作って、カーソルの下にリンクを入れる。もうあれば、リンクだけ
+export def NewNote()
+  const buf = bufnr()
+  if NameOf() == ''
+    Say(T('almanote のファイルで使います'))
+    return
+  endif
+  const name = substitute(trim(input(T('ファイルの名前: '))), '\.md$', '', '')
+  if name == ''
+    return
+  endif
+  if doc.Kind(name) != 'note'
+    Say(T('この名前は使えません'))
+    return
+  endif
+  if !filereadable(Path(name))
+    doc.Write(Path(name), ['# ' .. name, ''])
+  endif
+  PutLink(buf, printf('[%s](%s.md)', name, name))
+enddef
+
 # gy（空から）・gY（今の名前を直す）: カーソルのリンクの表示名を変える。目次の行では、目次の文
 def Renaming(): dict<any>
   const line = getline('.')
@@ -2496,7 +2526,7 @@ def Attach(buf: number)
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
   ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')

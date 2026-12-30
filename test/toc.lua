@@ -121,5 +121,26 @@ local first = api.nvim_win_get_cursor(0)
 key('<S-Tab>')
 eq(api.nvim_win_get_cursor(0), first)
 assert(first[1] < last[1])
+-- gn: 名前をつけたファイルを作ってリンク。もうあればリンクだけ。gs で探せる
+vim.wait(1500)
+M._open_name('2026-12-21')
+fn.input = function() return 'DJ一覧' end
+key('gn')
+eq(api.nvim_get_current_line(), '[DJ一覧](DJ一覧.md)')
+eq(raw('DJ一覧'), '# DJ一覧\n')
+fn.writefile({ '# DJ一覧', '', '- 曲の場所' }, dir .. '/DJ一覧.md')
+key('gn')
+eq(raw('DJ一覧'), '# DJ一覧\n\n- 曲の場所')
+for _, bad in ipairs({ 'a/b', '2026-12-30', 'index', '.x', 'a]b' }) do assert(dates.kind(bad) ~= 'note', bad) end
+assert(vim.list_contains(vim.tbl_map(function(x) return x.name end, pick.lines(dir)), 'DJ一覧'))
+vim.wait(1500)
+M._open_name('DJ一覧')
+eq(raw('DJ一覧'), '# DJ一覧\n\n- 曲の場所')
+-- 端切れをくっつけた週は「第1〜2週」
+eq(dates.label('2027-01-w1'), '第1〜2週（1/1〜9）')
+eq(dates.label('2027-01-w2'), '第3週（1/10〜16）')
+eq(dates.label('2027-01-w4'), '第5〜6週（1/24〜31）')
+eq(dates.label('2026-12-w5'), '第5週（12/27〜31）')
+
 print('目次: ok')
 vim.cmd('qa!')

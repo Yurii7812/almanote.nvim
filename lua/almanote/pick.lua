@@ -398,7 +398,7 @@ function M.open(o)
   map('n', { 'j' }, function() move(-1) end)
   map('n', { 'q' }, close)
   -- ほかの almanote のキーは、ここでは効かせない
-  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gr', 'gy', 'gY', 'gm', 'gu', 'gH' }, function() end)
+  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gn', 'gr', 'gy', 'gY', 'gm', 'gu', 'gH' }, function() end)
 
   group = api.nvim_create_augroup('almanote.pick', { clear = true })
   local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end

@@ -323,7 +323,12 @@ function M.ensure_head(buf, name, created)
     if not has then table.insert(new, 2, 'created: ' .. created) end
   end
   local title, old = '# ' .. dates.title(name), lines[yaml + 1] or ''
-  vim.list_extend(new, head_lines(name, old:sub(1, #title) == title and old or nil))
+  local keep = old:sub(1, #title) == title and old or nil
+  if not keep and dates.kind(name) == 'week' then -- 週の数え方が変わっても、後ろに書き足した言葉は残す
+    local rest = old:match('^# %d%d%d%d年%d+月 第.-週（.-）(.*)$')
+    keep = rest and title .. rest
+  end
+  vim.list_extend(new, head_lines(name, keep))
   if vim.deep_equal(new, vim.list_slice(lines, 1, last)) then return end
   if last == 0 and (lines[1] or ''):match('%S') then new[#new + 1] = '' end
   put(buf, 1, last, new)

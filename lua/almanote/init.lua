@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -737,7 +737,7 @@ local function neighbor(name, dir)
   for f in vim.fs.dir(M.dir) do
     local n = f:match('^(.*)%.md$')
     while n and dates.kind(n) do
-      if dates.kind(n) == dates.kind(name) then seen[n] = true end
+      if dates.kind(n) == dates.kind(name) and dates.kind(n) ~= 'note' then seen[n] = true end
       n = dates.parent(n)
     end
   end
@@ -1188,6 +1188,7 @@ function M.write(quiet)
   local buf = api.nvim_get_current_buf()
   local name = name_of(buf)
   if not name then return say(T('almanote のファイルで使います')) end
+  if dates.kind(name) == 'note' then return say(T('名前をつけたファイルでは、gm は使いません')) end
   if dates.kind(name) ~= 'day' then return M._write_section(buf, quiet) end
   local bare = #doc.parse(buf).marks == 0
   if doc.blank(buf_lines(buf)) or not doc.ensure_marks(buf, math.huge) then return say(T('ジャーナルにまだ何も書いてありません')) end
@@ -1361,8 +1362,9 @@ end
 local function open(name)
   edit(path(name))
   local buf = api.nvim_get_current_buf()
-  if dates.kind(name) ~= 'day' then fill(buf, name) end
-  if dates.kind(name) ~= 'day' or fn.filereadable(path(name)) == 1 then doc.ensure_head(buf, name, doc.created(path(name), name)) end
+  local kind = dates.kind(name)
+  if kind ~= 'day' and kind ~= 'note' then fill(buf, name) end
+  if kind ~= 'note' and (kind ~= 'day' or fn.filereadable(path(name)) == 1) then doc.ensure_head(buf, name, doc.created(path(name), name)) end
   render(buf)
   return buf
 end
@@ -1743,6 +1745,30 @@ local function mark_block(name, id)
   save(buf)
 end
 
+--- カーソルの下（空の行ならそこ）に、リンクの行を入れる
+local function put_link(buf, link)
+  local row = api.nvim_win_get_cursor(0)[1]
+  local d = doc.parse(buf)
+  local line = d.lines[row]
+  local first = row
+  if dates.kind(name_of(buf)) == 'day' then
+    local id, _, ind = doc.item(line)
+    if id then link = doc.prefix(id, ind) .. link
+    elseif d.journal and row < d.journal then row = d.journal end
+  else
+    local _, top = doc.head(d.lines)
+    row = math.max(row, top)
+    local _, ind = doc.bullet(line)
+    link = (ind or '') .. '- ' .. link
+  end
+  -- 空の行（空の箇条書き）にいたら、その行に入れる
+  if row == first and not line:sub((doc.bullet(line) or 0) + 1):match('%S') then first = row - 1 else first = row end
+  api.nvim_buf_set_lines(buf, first, row, false, { link })
+  after_sync(buf)
+  api.nvim_win_set_cursor(0, { first + 1, #link - #link:match('%[[^%[]*$') + 1 })
+  save_soon(buf)
+end
+
 --- gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
 function M.link_block()
   local buf = api.nvim_get_current_buf()
@@ -1754,26 +1780,7 @@ function M.link_block()
       local id = it.block or it.id
       mark_block(it.name, id)
       local link = ('[%s](%s.md#%d)'):format(it.title or it.label, it.name, id)
-      local row = api.nvim_win_get_cursor(0)[1]
-      local d = doc.parse(buf)
-      local line = d.lines[row]
-      local first = row
-      if dates.kind(name_of(buf)) == 'day' then
-        local id, _, ind = doc.item(line)
-        if id then link = doc.prefix(id, ind) .. link
-        elseif d.journal and row < d.journal then row = d.journal end
-      else
-        local _, top = doc.head(d.lines)
-        row = math.max(row, top)
-        local _, ind = doc.bullet(line)
-        link = (ind or '') .. '- ' .. link
-      end
-      -- 空の行（空の箇条書き）にいたら、その行に入れる
-      if row == first and not line:sub((doc.bullet(line) or 0) + 1):match('%S') then first = row - 1 else first = row end
-      api.nvim_buf_set_lines(buf, first, row, false, { link })
-      after_sync(buf)
-      api.nvim_win_set_cursor(0, { first + 1, #link - #link:match('%[[^%[]*$') + 1 })
-      save_soon(buf)
+      put_link(buf, link)
   end
   pick.open({
     title = T('リンク'), enter = T('下に入れる'), tab = T('目次'), items = items, render = render, keep = 'gr', choose = choose,
@@ -1781,6 +1788,17 @@ function M.link_block()
       return { title = T('目次を引用'), enter = T('下に入れる'), tab = T('ブロック'), items = pick.toc(M.dir), render = render, choose = choose }
     end,
   })
+end
+
+--- gn: 名前をつけたファイルを作って、カーソルの下にリンクを入れる。もうあれば、リンクだけ
+function M.new_note()
+  local buf = api.nvim_get_current_buf()
+  if not name_of(buf) then return say(T('almanote のファイルで使います')) end
+  local name = vim.trim(fn.input(T('ファイルの名前: '))):gsub('%.md$', '')
+  if name == '' then return end
+  if dates.kind(name) ~= 'note' then return say(T('この名前は使えません')) end
+  if fn.filereadable(path(name)) == 0 then tree.write(path(name), '# ' .. name .. '\n\n') end
+  put_link(buf, ('[%s](%s.md)'):format(name, name))
 end
 
 ---------------------------------------------------------------------------
@@ -2128,6 +2146,7 @@ local function attach(buf)
   map('n', '<Tab>', function() if writing() then M._step(1) else M._link(1) end end, { desc = 'almanote: 次のリンク' })
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almanote: 画像・ファイル・文字を貼る' })
+  map('n', M.config.keys.new, M.new_note, { nowait = true, desc = 'almanote: 名前をつけたファイルを作ってリンク' })
   map('n', M.config.keys.block, M.link_block, { nowait = true, desc = 'almanote: ブロック・目次へのリンク' })
   map('n', M.config.keys.rename, function() M.rename() end, { desc = 'almanote: リンクの表示名を付け直す' })
   map('n', M.config.keys.rename_edit, function() M.rename(true) end, { desc = 'almanote: リンクの表示名を直す' })

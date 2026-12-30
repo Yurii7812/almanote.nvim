@@ -40,7 +40,7 @@ local names = {}
 for f in vim.fs.dir(V) do names[#names + 1] = f:match('^(.*)%.md$') end
 assert(#names >= 6)
 for _, n in ipairs(names) do
-  if dates.kind(n) then
+  if dates.kind(n) and dates.kind(n) ~= 'note' then
     if write then put(V .. '/' .. n .. '.md', again(V, n)) end
     local want, got = bytes(V .. '/' .. n .. '.md'), again(V, n)
     assert(want == got, n .. ' が変わる\n' .. vim.text.diff(want, got))

@@ -221,7 +221,7 @@ function M.new(opts)
     if not vim.uv.fs_stat(opts.dir) then return out end
     for f in vim.fs.dir(opts.dir) do
       local n = f:match('^(.*)%.md$')
-      if n and dates.kind(n) then out[#out + 1] = n end
+      if n and dates.kind(n) and dates.kind(n) ~= 'note' then out[#out + 1] = n end
     end
     table.sort(out, dates.newer)
     return out
@@ -254,7 +254,7 @@ function M.new(opts)
 
   function self.read_journal(a)
     local name = a.name or opts.today()
-    if type(name) ~= 'string' or not dates.kind(name) then
+    if type(name) ~= 'string' or not dates.kind(name) or dates.kind(name) == 'note' then
       return nil, 'name は 2026-12-23・2026-12-w4・2026-12・2026・index のどれかの形にしてください'
     end
     local lines = read(file(name))

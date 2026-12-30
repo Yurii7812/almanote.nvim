@@ -21,8 +21,11 @@ def Readable(l0: string): string
   return substitute(substitute(l, '!\[[^\]]*\](\([^)]*\))', '\1', 'g'), '\[\([^\]]*\)\]([^)]*)', '\1', 'g')
 enddef
 def Files(dir: string, names: list<string>): list<dict<any>>
-  # 新しい順。index は最後
-  const all = sort(filter(copy(names), (_, n) => n != 'index'), (a, b) => a ># b ? -1 : 1) + (index(names, 'index') >= 0 ? ['index'] : [])
+  # 新しい順。日付の後に名前をつけたファイル、index は最後
+  const Down = (a: string, b: string): number => a ># b ? -1 : 1
+  const all = sort(filter(copy(names), (_, n) => n != 'index' && doc.Kind(n) != 'note'), Down)
+    + sort(filter(copy(names), (_, n) => doc.Kind(n) == 'note'), Down)
+    + (index(names, 'index') >= 0 ? ['index'] : [])
   return mapnew(all, (_, n) => ({name: n, lines: doc.Texts(doc.Entries(doc.Raw(dir .. '/' .. n .. '.md')))}))
 enddef
 # 全部のファイルの、1行ずつ

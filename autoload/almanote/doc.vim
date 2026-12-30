@@ -50,6 +50,16 @@ def Weeks(y: number, m: number): list<number>
   endif
   return at
 enddef
+# 週の名前の「第n週」。カレンダーの段で数えて、端切れをくっつけた週は「第1〜2週」
+def Rows(y: number, m: number, n: number): string
+  const at = Weeks(y, m)
+  const head = (7 - Wday(y, m, 1)) % 7
+  const tail = (Wday(y, m, Days(y, m)) + 1) % 7
+  const h = head >= 1 && head <= 3 ? 1 : 0
+  const a = n == 1 ? 1 : n + h
+  const b = n + h + (n == len(at) && tail >= 1 && tail <= 3 ? 1 : 0)
+  return a == b ? string(a) : a .. '〜' .. b
+enddef
 # [年, 月, 始まり, 終わり]。無い週なら []
 def Week(name: string): list<number>
   const p = matchlist(name, '\C^\(\d\{4}\)-\(\d\d\)-w\(\d\)$')
@@ -77,7 +87,15 @@ export def Kind(name: string): string
   elseif match(name, '\C^\d\{4}$') >= 0
     return 'year'
   endif
-  return name ==# 'index' ? 'index' : ''
+  if name ==# 'index'
+    return 'index'
+  endif
+  return NoteName(name) ? 'note' : ''
+enddef
+
+# 名前をつけたファイル（gn）に使える名前か。数字4つで始まる名前は、日付のためにあける
+export def NoteName(name: string): bool
+  return name != '' && name !~ '[/\\()\[\]#<>:"|?*[:cntrl:]]' && name !~ '^[. ]' && name !~ ' $' && name !~ '^\d\{4}'
 enddef
 
 export def Parent(name: string): string
@@ -110,7 +128,7 @@ export def Label(name: string): string
     return str2nr(name[5 :]) .. '月'
   elseif kind == 'week'
     const w = Week(name)
-    return printf('第%s週（%d/%d〜%d）', name[-1 :], w[1], w[2], w[3])
+    return printf('第%s週（%d/%d〜%d）', Rows(w[0], w[1], str2nr(name[-1 :])), w[1], w[2], w[3])
   elseif kind == 'year'
     return name .. '年'
   endif
@@ -125,7 +143,7 @@ export def Title(name: string): string
     return name[0 : 3] .. '年' .. str2nr(name[5 : 6]) .. '月 ' .. Label(name)
   elseif kind == 'month'
     return name[0 : 3] .. '年' .. Label(name)
-  elseif kind == 'index'
+  elseif kind == 'index' || kind == 'note'
     return name
   endif
   return name .. '年'
@@ -353,7 +371,12 @@ export def EnsureHead(lines: list<string>, name: string, created: string): list<
   endif
   const title = '# ' .. Title(name)
   const old = L(lines, yaml + 1)
-  new += HeadLines(name, stridx(old, title) == 0 ? old : '')
+  var keep = stridx(old, title) == 0 ? old : ''
+  if keep == '' && Kind(name) == 'week' # 週の数え方が変わっても、後ろに書き足した言葉は残す
+    const rest = matchlist(old, '^# \d\{4}年\d\+月 第.\{-}週（.\{-}）\(.*\)$')
+    keep = empty(rest) ? '' : title .. rest[1]
+  endif
+  new += HeadLines(name, keep)
   if last > 0 && new == lines[0 : last - 1]
     return lines
   endif

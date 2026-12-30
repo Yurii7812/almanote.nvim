@@ -141,14 +141,16 @@ export def Label(name: string): string
   elseif kind == 'year'
     return name
   elseif kind == 'week'
-    const m = matchlist(ja, '^第\(\d\)週（\(\d\+\)/\(\d\+\)〜\(\d\+\)）$')
-    return conf.lang == 'en' ? printf('Week %s (%s/%s–%s)', m[1], m[2], m[3], m[4]) : printf('Неделя %s (%s–%s.%02d)', m[1], m[3], m[4], str2nr(m[2]))
+    const m = matchlist(ja, '^第\(.\{-}\)週（\(\d\+\)/\(\d\+\)〜\(\d\+\)）$')
+    const many = stridx(m[1], '〜') >= 0
+    const n = substitute(m[1], '〜', '–', '')
+    return conf.lang == 'en' ? printf('%s %s (%s/%s–%s)', many ? 'Weeks' : 'Week', n, m[2], m[3], m[4]) : printf('%s %s (%s–%s.%02d)', many ? 'Недели' : 'Неделя', n, m[3], m[4], str2nr(m[2]))
   endif
   return ja
 enddef
 export def Title(name: string): string
   const kind = doc.Kind(name)
-  if conf.lang == 'ja' || kind == 'index'
+  if conf.lang == 'ja' || kind == 'index' || kind == 'note'
     return doc.Title(name)
   elseif kind == 'day'
     return printf('%s (%s)', name, DAYS[conf.lang][index(['日', '月', '火', '水', '木', '金', '土'], matchstr(doc.Title(name), '（\zs.'))])

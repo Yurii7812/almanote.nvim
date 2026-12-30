@@ -181,6 +181,9 @@ M.TEXT = {
   ['そこへ飛ぶ'] = { 'go there', 'перейти' }, ['下に入れる'] = { 'insert below', 'вставить ниже' }, ['%s がありません'] = { '%s does not exist', '%s не существует' }, ['%s がまだありません'] = { '%s does not exist yet', '%s ещё не существует' },
   ['本文のその場所が見つかりません'] = { 'Cannot find that place in the text', 'Это место в тексте не найдено' }, ['Neovim 0.11 以上が必要です'] = { 'Neovim 0.11 or later is required', 'Нужен Neovim 0.11 или новее' },
   [' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+↑↓ 履歴  Ctrl+D/U 右を送る  Esc 閉じる '] = { ' ↑↓ select  Enter %s  Tab %s  Ctrl+↑↓ history  Ctrl+D/U scroll preview  Esc close ', ' ↑↓ выбор  Enter %s  Tab %s  Ctrl+↑↓ история  Ctrl+D/U прокрутка  Esc закрыть ' },
+  ['ファイルの名前: '] = { 'File name: ', 'Имя файла: ' },
+  ['この名前は使えません'] = { 'That name cannot be used', 'Это имя использовать нельзя' },
+  ['名前をつけたファイルでは、gm は使いません'] = { 'gm is not used in named files', 'gm не используется в именованных файлах' },
   ['新しい%d件まで '] = { 'newest %d ', 'последние %d ' },
   ['目次'] = { 'contents', 'оглавление' }, ['本文'] = { 'text', 'текст' }, ['ブロック'] = { 'blocks', 'блоки' },
   ['目次を引用'] = { 'Quote contents', 'Цитата из оглавления' }, ['目次を検索'] = { 'Search contents', 'Поиск по оглавлению' }, ['本文へ飛ぶ'] = { 'go to the text', 'к тексту' },
@@ -252,9 +255,11 @@ function M.label(name)
   if kind == 'month' then return MONTHS[M.code][tonumber(name:sub(6))] end
   if kind == 'year' then return name end
   if kind == 'week' then
-    local n, m, a, b = ja:match('^第(%d)週（(%d+)/(%d+)〜(%d+)）$')
-    if M.code == 'en' then return ('Week %s (%s/%s–%s)'):format(n, m, a, b) end
-    return ('Неделя %s (%s–%s.%02d)'):format(n, a, b, m)
+    local n, m, a, b = ja:match('^第(.-)週（(%d+)/(%d+)〜(%d+)）$')
+    local many = n:find('〜', 1, true)
+    n = n:gsub('〜', '–')
+    if M.code == 'en' then return ('%s %s (%s/%s–%s)'):format(many and 'Weeks' or 'Week', n, m, a, b) end
+    return ('%s %s (%s–%s.%02d)'):format(many and 'Недели' or 'Неделя', n, a, b, m)
   end
   return ja
 end
@@ -262,7 +267,7 @@ end
 --- ページの名前（dates.title の、今の言葉での形）
 function M.title(name)
   local kind = dates.kind(name)
-  if M.code == 'ja' or kind == 'index' then return dates.title(name) end
+  if M.code == 'ja' or kind == 'index' or kind == 'note' then return dates.title(name) end
   if kind == 'day' then
     local y, m, d = name:match('(%d+)%-(%d+)%-(%d+)')
     return ('%s (%s)'):format(name, DAYS[M.code][os.date('*t', os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12 })).wday])

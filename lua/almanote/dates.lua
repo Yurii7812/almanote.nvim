@@ -16,9 +16,10 @@ local function weeks(y, m)
   for d = 2, days do
     if os.date('*t', time(y, m, d)).wday == 1 then at[#at + 1] = d end
   end
-  if at[2] - at[1] <= M.SHORT then table.remove(at, 2) end -- 月初の端切れは、後ろの週に
-  if days - at[#at] + 1 <= M.SHORT then at[#at] = nil end -- 月末の端切れは、前の週に
-  return at, days
+  local head, tail = at[2] - at[1] <= M.SHORT, false
+  if head then table.remove(at, 2) end -- 月初の端切れは、後ろの週に
+  if days - at[#at] + 1 <= M.SHORT then at[#at], tail = nil, true end -- 月末の端切れは、前の週に
+  return at, days, head, tail
 end
 
 --- 週の名前（2026-12-w4 = 12月の4番目）から、年、月、始まりの日、終わりの日。無い週なら nil
@@ -30,18 +31,25 @@ local function week(name)
   if at[n] then return y, m, at[n], at[n + 1] and at[n + 1] - 1 or days end
 end
 
---- 'day' | 'week' | 'month' | 'year' | 'index' | nil
+--- 名前をつけたファイル（gn）に使える名前か。数字4つで始まる名前は、日付のためにあける
+function M.note_name(name)
+  return name ~= '' and not name:find('[/\\%(%)%[%]#<>:"|%?%*%c]') and not name:match('^[%. ]') and not name:match(' $') and not name:match('^%d%d%d%d')
+end
+
+--- 'day' | 'week' | 'month' | 'year' | 'index' | 'note' | nil
 function M.kind(name)
   if name:match('^%d%d%d%d%-%d%d%-%d%d$') then return 'day' end
   if week(name) then return 'week' end
   if name:match('^%d%d%d%d%-%d%d$') then return 'month' end
   if name:match('^%d%d%d%d$') then return 'year' end
   if name == M.INDEX then return 'index' end
+  if M.note_name(name) then return 'note' end
 end
 
---- 新しい順に並べる時の比べ方。index はいつも最後（年より上なので）
+--- 新しい順に並べる時の比べ方。日付の後に名前をつけたファイル、index はいつも最後（年より上なので）
 function M.newer(a, b)
-  if a == M.INDEX or b == M.INDEX then return a ~= M.INDEX end
+  local function rank(n) return n == M.INDEX and 2 or M.kind(n) == 'note' and 1 or 0 end
+  if rank(a) ~= rank(b) then return rank(a) < rank(b) end
   return a > b
 end
 
@@ -77,7 +85,7 @@ function M.title(name)
   end
   if kind == 'week' then return name:sub(1, 4) .. '年' .. tonumber(name:sub(6, 7)) .. '月 ' .. M.label(name) end
   if kind == 'month' then return name:sub(1, 4) .. '年' .. M.label(name) end
-  if kind == 'index' then return name end
+  if kind == 'index' or kind == 'note' then return name end
   return name .. '年'
 end
 
@@ -87,8 +95,13 @@ function M.label(name)
   if kind == 'day' then return name:sub(6) end
   if kind == 'month' then return tonumber(name:sub(6)) .. '月' end
   if kind == 'week' then
-    local _, m, from, to = week(name)
-    return ('第%s週（%d/%d〜%d）'):format(name:sub(-1), m, from, to)
+    local y, m, from, to = week(name)
+    -- カレンダーの段で数える。端切れをくっつけた週は「第1〜2週」
+    local at, _, head, tail = weeks(y, m)
+    local n = tonumber(name:sub(-1))
+    local a = n == 1 and 1 or n + (head and 1 or 0)
+    local b = n + (head and 1 or 0) + ((tail and n == #at) and 1 or 0)
+    return ('第%s週（%d/%d〜%d）'):format(a == b and a or a .. '〜' .. b, m, from, to)
   end
   if kind == 'year' then return name .. '年' end
   return name
