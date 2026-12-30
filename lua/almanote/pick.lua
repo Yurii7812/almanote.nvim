@@ -99,7 +99,7 @@ end
 function M.toc(dir)
   local out = {}
   for _, f in ipairs(files(dir)) do
-    if dates.kind(f.name) == 'day' then
+    if dates.kind(f.name) == 'day' or dates.kind(f.name) == 'note' then
       local d, secs, to = doc.parse_lines(f.lines), doc.sections(f.lines), {}
       for i = 1, #secs do
         local at = doc.entry(f.lines, i)

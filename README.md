@@ -38,7 +38,7 @@ irm https://raw.githubusercontent.com/Yurii7812/almanote.nvim/main/install.ps1 |
 
 ### USB でつないだスマホと合わせる
 
-`almanote-usb`（[画面版のリポジトリ](https://github.com/Yurii7812/almanote)の `lite/`）を入れたパソコンでは、`gT` に「スマホ（USB）」が出ます。状態の確認、合わせる、アプリを入れる、控えを開く、ができます。
+`almanote-usb`（[画面版のリポジトリ](https://github.com/Yurii7812/almanote)の `lite/`）を入れたパソコンでは、`gT` に「スマホ（USB）」が出ます。状態の確認、合わせる、自動で合わせるのオン・オフ、アプリを入れる、控えを開く、ができます。
 
 ### スマホと合わせる
 
@@ -131,9 +131,15 @@ Windows 版は、実機でまだ十分に試していません。
 
 `gy` / `gY` で名前を変えた所は、元の目次を直しても変わりません。目次の行で押すと、目次の文そのものを直します。
 
-### 名前をつけたファイル（`gn`）
+### 名前をつけたファイル（`gn`・`gN`）
 
-`gn` を押して名前を打つと、`名前.md` ができて、カーソルの下にリンクが入ります。同じ名前がもうあれば、リンクだけ入れます。増え続ける一覧などに使います。`gs` で中身を探せます。AI（MCP）からは見えません。
+`gn` を押すと、名前を聞かずに `無題-日付-時刻.md` ができて、カーソルの下にリンクが入ります。新しいファイルの上には、作った所へのリンクが付きます（日のジャーナルなら、そのブロックへ）。`gs` で中身を探せます。AI（MCP）からは見えません。
+
+| キー | 動き |
+|---|---|
+| `gn` | 名前なしのファイルを作ってリンク |
+| `gN` | 名前をつける・付け直す。そのファイルの中か、リンクのある行で。ファイル名・`# 見出し`・全部のリンクが直る |
+| `ga` / `gA` | ファイルの中でも使える。上に `# 目次`、本文は `# 本文` の下になる |
 
 ### 探す画面（`gs`・`gr`）
 
@@ -286,7 +292,7 @@ return {
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像の幅。0.5 で窓の半分
   write_at = 0.75, -- 書いている行の高さ。0.5 で画面の真ん中、1 で普通の Vim と同じ（一番下）
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', block = 'gr', new = 'gn', rename_file = 'gN', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 }
 ```
 

@@ -4,6 +4,10 @@ vim9script
 
 export const TOC = '# 目次'
 export const JOURNAL = '# ジャーナル'
+export const BODY = '# 本文' # 名前をつけたファイルで、目次の下の本文の見出し（日の「# ジャーナル」と同じ働き）
+export def IsBody(l: string): bool
+  return l ==# JOURNAL || l ==# BODY
+enddef
 export const INDENT = '  '
 export const DEPTH = 4
 const NB = '\C[^ \t\r]' # 空白でない字
@@ -234,7 +238,7 @@ export def Parse(lines: list<string>): dict<any>
   var journal = 0
   const n = len(lines)
   for i in Span(1, n)
-    if lines[i - 1] ==# JOURNAL
+    if IsBody(lines[i - 1])
       journal = i
       break
     elseif toc == 0 && lines[i - 1] ==# TOC
@@ -265,7 +269,7 @@ export def Topics(lines: list<string>): list<number>
   var fresh = true
   for i in Span(1, len(lines))
     const l = lines[i - 1]
-    if l ==# JOURNAL
+    if IsBody(l)
       on = true
     elseif on && match(l, '^\s*---\+\s*$') >= 0
       fresh = true
@@ -284,7 +288,7 @@ export def Ends(lines: list<string>): list<number>
   var last = 0
   for i in Span(1, len(lines))
     const l = lines[i - 1]
-    if l ==# JOURNAL
+    if IsBody(l)
       on = true
     elseif on && match(l, '^\s*---\+\s*$') >= 0
       if last > 0
@@ -320,6 +324,93 @@ enddef
 def IsParent(line: string): bool
   const n = matchstr(line, '\C^\[.\{-}\](\zs[A-Za-z0-9-]\+\ze\.md)$')
   return n != '' && Kind(n) != ''
+enddef
+
+# 名前をつけたファイルに「# 目次」と「# 本文」が無ければ、名前と、作った所へのリンクの下に作る。
+# 返すのは [新しい行, 下へずれた最初の行（元の番号。何も変えなければ 0）]
+export def EnsureBody(lines: list<string>): list<any>
+  const d = Parse(lines)
+  if d.journal > 0
+    return [lines, 0]
+  endif
+  const n = len(lines)
+  const IsGap = (i: number): bool => i <= n && !Text(lines[i - 1])
+  if d.toc > 0
+    var at = d.toc + 1
+    while IsGap(at) || (at <= n && !empty(Item(lines[at - 1])))
+      at += 1
+    endwhile
+    var new = slice(lines, 0, at - 1)
+    if Text(new[-1])
+      add(new, '')
+    endif
+    return [new + [BODY, ''] + slice(lines, at - 1), at]
+  endif
+  var head = L(lines, 1) =~# '^# ' ? 1 : 0
+  var at = head + 1
+  while IsGap(at)
+    at += 1
+  endwhile
+  if head == 1 && L(lines, at) =~# '^\[[^\]]*\]([^)]*\.md[#r0-9]*)$'
+    head = at
+    at += 1
+    while IsGap(at)
+      at += 1
+    endwhile
+  endif
+  return [slice(lines, 0, head) + (head > 0 ? [''] : []) + [TOC, '', BODY, ''] + slice(lines, at - 1), at]
+enddef
+# 日のファイルで、row 行のあるブロックの番号（目印がまだ無ければ、付けた時の番号）。本文より上なら 0
+export def BlockAt(lines: list<string>, row: number, size: number): number
+  const d = Parse(lines)
+  if d.journal == 0 || row < d.journal
+    return 0
+  endif
+  const marked = EnsureMarks(lines, size)
+  const full = empty(marked) ? lines : marked
+  var at: dict<number> = {}
+  for m in Parse(full).marks
+    at[m.lnum] = m.id
+  endfor
+  var k = 1
+  var hit = 0
+  var i = 0
+  for l in full
+    i += 1
+    if k <= len(lines) && lines[k - 1] ==# l
+      k += 1
+    endif
+    if has_key(at, i)
+      const from = IsMark(l) ? k : k - 1
+      if hit == 0 || from <= row
+        hit = at[i]
+      endif
+    endif
+  endfor
+  return hit
+enddef
+# 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも
+export def Renamed(lines: list<string>, old: string, new: string, own: bool): list<string>
+  const Sub = (l: string, a: string, b: string): string => join(split(l, '\C\V' .. escape(a, '\'), true), b)
+  var out: list<string> = []
+  var head = !own
+  for l0 in lines
+    var l = l0
+    for tail in [')', '#']
+      l = Sub(l, '[' .. old .. '](' .. old .. '.md' .. tail, '[' .. new .. '](' .. new .. '.md' .. tail)
+      l = Sub(l, '](' .. old .. '.md' .. tail, '](' .. new .. '.md' .. tail)
+    endfor
+    if !head && l ==# '# ' .. old
+      l = '# ' .. new
+      head = true
+    endif
+    add(out, l)
+  endfor
+  return out
+enddef
+# gn で作る、まだ名前をつけていないファイルの名前か
+export def Untitled(name: string): bool
+  return name =~# '^無題-\d\{8}-\d\{6}\%(-\d\+\)\=$'
 enddef
 
 # 一番上の決まった行の [YAML の終わり, 全体の終わり]
@@ -809,7 +900,7 @@ def TocMap(lines: list<string>, F: func(string): string): list<string>
   var out: list<string> = []
   var on = false
   for l in lines
-    if l ==# JOURNAL
+    if IsBody(l)
       on = false
     endif
     add(out, on ? F(l) : l)
@@ -1019,7 +1110,13 @@ export def FirstWords(lines: list<string>, s: dict<any>, n: number): string
 enddef
 # ジャーナルの一番上に、区切りを足す
 export def TopRule(lines: list<string>, rule: string): list<string>
-  const j = index(lines, JOURNAL)
+  var j = -1
+  for k in range(len(lines))
+    if IsBody(lines[k])
+      j = k
+      break
+    endif
+  endfor
   if j < 0
     return lines
   endif

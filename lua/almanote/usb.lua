@@ -3,7 +3,7 @@ local T = require('almanote.lang').t
 local M = {}
 local api, fn = vim.api, vim.fn
 
-M.ITEMS = { { '合わせる' }, { 'アプリを入れる・新しくする', 'install' }, { '控えを開く', 'backup' } }
+M.ITEMS = { { '合わせる' }, { '自動で合わせる（オン・オフ）', 'auto' }, { 'アプリを入れる・新しくする', 'install' }, { '控えを開く', 'backup' } }
 
 --- 道具の場所。無ければ nil
 function M.command()

@@ -131,7 +131,7 @@ export def Head(line: string): string
   if conf.lang == 'ja'
     return line[2 :]
   endif
-  return (conf.lang == 'en' ? {'# 目次': 'Contents', '# ジャーナル': 'Journal'} : {'# 目次': 'Содержание', '# ジャーナル': 'Журнал'})[line]
+  return (conf.lang == 'en' ? {'# 目次': 'Contents', '# ジャーナル': 'Journal', '# 本文': 'Text'} : {'# 目次': 'Содержание', '# ジャーナル': 'Журнал', '# 本文': 'Текст'})[line]
 enddef
 export def Label(name: string): string
   const kind = doc.Kind(name)

@@ -20,7 +20,7 @@ syntax match almaAnchor /<a id="r\?\d\+"><\/a>/ conceal
 syntax match almaImage /^\s*!\[[^\]]*\]([^)]\+)\s*$/ conceal
 if get(g:, 'almanote_lang', 'ja') !=# 'ja'
   " 決まった言葉は隠して、今の言葉を横に出す
-  syntax match almaHead /\%(^# \)\@<=\%(目次\|ジャーナル\)$/ conceal contained containedin=almaH1
+  syntax match almaHead /\%(^# \)\@<=\%(目次\|ジャーナル\|本文\)$/ conceal contained containedin=almaH1
   syntax match almaName /\[\%(第\d週（[^）]*）\|\d\{1,2}月\|\d\{4}年\)\]([0-9w-]\+\.md)/ conceal
   if exists('b:almanote_title')
     execute 'syntax match almaTitle /\%(^# \)\@<=' . escape(b:almanote_title, '/\.*[]^$~') . '/ conceal contained containedin=almaH1'

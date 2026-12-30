@@ -5,6 +5,8 @@ local api = vim.api
 
 M.TOC = '# 目次'
 M.JOURNAL = '# ジャーナル'
+M.BODY = '# 本文' -- 名前をつけたファイルで、目次の下の本文の見出し（日の「# ジャーナル」と同じ働き）
+function M.is_body(l) return l == M.JOURNAL or l == M.BODY end
 
 local ITEM = '^(%s*)%- %[(%d+)%]%(#%d+%) ?' -- 目次の行の、隠しておくリンクの部分
 M.INDENT = '  ' -- 一段分の字下げ
@@ -82,7 +84,7 @@ end
 local function toc_map(lines, f)
   local out, on = {}, false
   for i, l in ipairs(lines) do
-    if l == M.JOURNAL then on = false end
+    if M.is_body(l) then on = false end
     out[i] = on and f(l) or l
     if l == M.TOC then on = true end
   end
@@ -114,7 +116,7 @@ function M.parse(buf) return M.parse_lines(lines_of(buf)) end
 function M.parse_lines(lines)
   local d = { lines = lines, items = {}, marks = {} }
   for i, l in ipairs(d.lines) do
-    if l == M.JOURNAL then d.journal = i break end
+    if M.is_body(l) then d.journal = i break end
     if l == M.TOC and not d.toc then d.toc = i end
   end
   for i = (d.toc or #d.lines) + 1, (d.journal or #d.lines + 1) - 1 do
@@ -132,7 +134,7 @@ end
 function M.topics(lines)
   local out, on, new = {}, false, true
   for i, l in ipairs(lines) do
-    if l == M.JOURNAL then on = true
+    if M.is_body(l) then on = true
     elseif on and l:match('^%s*%-%-%-+%s*$') then new = true
     elseif on and new and l:match('%S') and not M.is_mark(l) then out[#out + 1], new = i, false end
   end
@@ -143,7 +145,7 @@ end
 function M.ends(lines)
   local out, on, last = {}, false, nil
   for i, l in ipairs(lines) do
-    if l == M.JOURNAL then on = true
+    if M.is_body(l) then on = true
     elseif on and l:match('^%s*%-%-%-+%s*$') then out[#out + 1], last = last, nil
     elseif on and l:match('%S') and not M.is_mark(l) then last = i end
   end
@@ -273,6 +275,64 @@ function M.blocks(lines, size, upto)
     end
   end
   return out, new
+end
+
+--- 名前をつけたファイルに「# 目次」と「# 本文」が無ければ、名前と、作った所へのリンクの下に作る。
+--- 返すのは新しい行と、下へずれた最初の行（元の番号。何も変えなければ nil）
+function M.ensure_body(lines)
+  local d = M.parse_lines(lines)
+  if d.journal then return lines end
+  local function blank(i) return lines[i] and not lines[i]:match('%S') end
+  if d.toc then
+    local at = d.toc + 1
+    while blank(at) or (lines[at] and M.item(lines[at])) do at = at + 1 end
+    local new = vim.list_slice(lines, 1, at - 1)
+    if new[#new]:match('%S') then new[#new + 1] = '' end
+    vim.list_extend(new, { M.BODY, '' })
+    return vim.list_extend(new, lines, at), at
+  end
+  local head = (lines[1] or ''):match('^# ') and 1 or 0
+  local at = head + 1
+  while blank(at) do at = at + 1 end
+  if head == 1 and (lines[at] or ''):match('^%[[^%]]*%]%([^)]*%.md[#r%d]*%)$') then
+    head, at = at, at + 1
+    while blank(at) do at = at + 1 end
+  end
+  local new = vim.list_slice(lines, 1, head)
+  if head > 0 then new[#new + 1] = '' end
+  vim.list_extend(new, { M.TOC, '', M.BODY, '' })
+  return vim.list_extend(new, lines, at), at
+end
+
+--- 日のファイルで、row 行のあるブロックの番号（目印がまだ無ければ、付けた時の番号）。本文より上なら nil
+function M.block_at(lines, row, size)
+  local d = M.parse_lines(lines)
+  if not d.journal or row < d.journal then return end
+  local hit
+  for _, b in ipairs((M.blocks(lines, size))) do
+    if not hit or b.lnum <= row then hit = b.id end
+  end
+  return hit
+end
+
+--- 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも
+function M.renamed(lines, old, new, own)
+  local function sub(l, a, b) return table.concat(vim.split(l, a, { plain = true }), b) end
+  local out, head = {}, not own
+  for i, l in ipairs(lines) do
+    for _, tail in ipairs({ ')', '#' }) do
+      l = sub(l, '[' .. old .. '](' .. old .. '.md' .. tail, '[' .. new .. '](' .. new .. '.md' .. tail)
+      l = sub(l, '](' .. old .. '.md' .. tail, '](' .. new .. '.md' .. tail)
+    end
+    if not head and l == '# ' .. old then l, head = '# ' .. new, true end
+    out[i] = l
+  end
+  return out
+end
+
+--- gn で作る、まだ名前をつけていないファイルの名前か
+function M.untitled(name)
+  return name:match('^無題%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$') ~= nil or name:match('^無題%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d%-%d+$') ~= nil
 end
 
 --- 一番上の決まった行（YAML・名前・親へのリンク）の、YAML の終わりと、全体の終わりの行
@@ -504,7 +564,7 @@ end
 --- ジャーナルの一番上に、区切りを足す
 function M.top_rule(lines, rule)
   local out, at = vim.deepcopy(lines), nil
-  for i, l in ipairs(out) do if l == M.JOURNAL then at = i + 1 break end end
+  for i, l in ipairs(out) do if M.is_body(l) then at = i + 1 break end end
   if not at then return out end
   local gap = at
   while out[at] and not text(out[at]) do at = at + 1 end

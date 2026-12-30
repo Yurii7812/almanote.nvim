@@ -121,35 +121,101 @@ local first = api.nvim_win_get_cursor(0)
 key('<S-Tab>')
 eq(api.nvim_win_get_cursor(0), first)
 assert(first[1] < last[1])
--- gn: 名前をつけたファイルを作ってリンク。もうあればリンクだけ。gs で探せる
+-- gn / gN / 名前をつけたファイルの目次
 vim.wait(1500)
-M._open_name('2026-12-21')
-fn.input = function() return 'DJ一覧' end
+local function buflines() return api.nvim_buf_get_lines(0, 0, -1, false) end
+local function untitled()
+  local out = {}
+  for f in vim.fs.dir(dir) do if f:match('^無題%-.*%.md$') then out[#out + 1] = (f:gsub('%.md$', '')) end end
+  table.sort(out)
+  return out
+end
+day('2026-12-23', { doc.JOURNAL, '', '一つ目の話', '', '---', '', '二つ目の話' })
+M._open_name('2026-12-23')
+fn.search('二つ目の話')
+fn.input = function() error('gn は名前を聞かない') end
 key('gn')
+local a = untitled()[1]
+assert(doc.untitled(a), a)
+eq(api.nvim_get_current_line(), ('[%s](%s.md)'):format(a, a))
+local back = raw(a):match('%[2026%-12%-23%((%d+)%)%]%(2026%-12%-23%.md#%d+%)')
+eq(raw(a), ('# %s\n\n[2026-12-23(%s)](2026-12-23.md#%s)\n'):format(a, back, back))
+has('2026-12-23', '<a id="' .. back .. '"></a>')
+assert(raw('2026-12-23'):gsub('<time [^>]*></time>', ''):find(('二つ目の話\n\n[%s](%s.md)'):format(a, a), 1, true))
+-- 同じ秒にもう一つ作っても、上書きしない
+fn.search('一つ目の話')
+key('gn')
+eq(#untitled(), 2)
+
+-- 名前をつけたファイルの中の ga / gA
+M._open_name(a)
+api.nvim_buf_set_lines(0, -1, -1, false, { '一つ目の考え', '', '---', '', '二つ目の考え' })
+fn.search('二つ目の考え')
+key('gA')
+eq(vim.list_slice(buflines(), 1, 8), { '# ' .. a, '', ('[2026-12-23(%s)](2026-12-23.md#%s)'):format(back, back), '', doc.TOC, '- [1](#1) 二つ目の考え', '', doc.BODY })
+eq(api.nvim_get_current_line(), '二つ目の考え')
+assert(vim.list_contains(buflines(), doc.BODY))
+fn.search('一つ目の考え', 'w')
+fn.input = function() return '最初' end
+key('ga')
+eq(vim.list_slice(buflines(), 6, 7), { '- [1](#1) 最初', '- [1](#1) 二つ目の考え' })
+api.nvim_exec_autocmds('BufLeave', { buffer = 0 })
+has(a, '# 目次\n- [最初](#1)\n- [二つ目の考え](#1)\n\n# 本文\n')
+for _, t in ipairs({ '一つ目の考え', '二つ目の考え' }) do has(a, t) end
+assert(vim.list_contains(vim.tbl_map(function(x) return x.title end, pick.toc(dir)), '最初'))
+-- [ は本文の話の頭へ
+api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(0), 0 })
+key('[')
+eq(api.nvim_get_current_line(), '一つ目の考え')
+
+-- gN: リンクの上で名前をつける。無題なら欄は空
+M._open_name('2026-12-23')
+fn.search(a .. '.md', 'w')
+fn.input = function(o) prompted = o.default return 'DJ一覧' end
+key('gN')
+eq(prompted, '')
 eq(api.nvim_get_current_line(), '[DJ一覧](DJ一覧.md)')
-eq(raw('DJ一覧'), '# DJ一覧\n')
-fn.writefile({ '# DJ一覧', '', '- 曲の場所' }, dir .. '/DJ一覧.md')
-key('gn')
-eq(raw('DJ一覧'), '# DJ一覧\n\n- 曲の場所')
+eq(fn.filereadable(dir .. '/' .. a .. '.md'), 0)
+has('DJ一覧', '# DJ一覧\n')
+has('DJ一覧', '二つ目の考え')
 for _, bad in ipairs({ 'a/b', '2026-12-30', 'index', '.x', 'a]b' }) do assert(dates.kind(bad) ~= 'note', bad) end
 assert(vim.list_contains(vim.tbl_map(function(x) return x.name end, pick.lines(dir)), 'DJ一覧'))
-vim.wait(1500)
+-- ファイルの中で付け直す。欄には今の名前。開いているファイルも移る
 M._open_name('DJ一覧')
-eq(raw('DJ一覧'), '# DJ一覧\n\n- 曲の場所')
--- 端切れをくっつけた週は「第1〜2週」
-eq(dates.label('2027-01-w1'), '第1〜2週（1/1〜9）')
-eq(dates.label('2027-01-w2'), '第3週（1/10〜16）')
-eq(dates.label('2027-01-w4'), '第5〜6週（1/24〜31）')
-eq(dates.label('2026-12-w5'), '第5週（12/27〜31）')
+fn.input = function(o) prompted = o.default return '曲の一覧' end
+key('gN')
+eq(prompted, 'DJ一覧')
+eq(fn.fnamemodify(api.nvim_buf_get_name(0), ':t'), '曲の一覧.md')
+eq(buflines()[1], '# 曲の一覧')
+has('2026-12-23', '[曲の一覧](曲の一覧.md)')
+-- もうある名前には、しない
+local other = untitled()[1]
+local before = raw(other)
+fn.input = function() return other end
+key('gN')
+eq(raw(other), before)
+has('曲の一覧', '# 曲の一覧')
+-- 表示名を自分で付けたリンクは、行き先だけ直る
+fn.writefile({ '# 参照', '', '- [わたしの曲](曲の一覧.md)' }, dir .. '/参照.md')
+fn.input = function() return '曲' end
+key('gN')
+has('参照', '- [わたしの曲](曲.md)')
 
 -- リンクの上に文があれば空行。区切りや箇条書きの後は詰める
 day('2026-12-22', { doc.JOURNAL, '', '上の文' })
 M._open_name('2026-12-22')
 fn.search('上の文')
-fn.input = function() return 'DJ一覧' end
 key('gn')
-eq(vim.list_slice(api.nvim_buf_get_lines(0, 0, -1, false), fn.line('.') - 2, fn.line('.')), { '上の文', '', '[DJ一覧](DJ一覧.md)' })
+local got = vim.list_slice(buflines(), fn.line('.') - 2, fn.line('.'))
+eq({ got[1], got[2] }, { '上の文', '' })
+assert(got[3]:match('^%[無題'), got[3])
 vim.wait(1500)
+
+-- 端切れをくっつけた週は「第1〜2週」
+eq(dates.label('2027-01-w1'), '第1〜2週（1/1〜9）')
+eq(dates.label('2027-01-w2'), '第3週（1/10〜16）')
+eq(dates.label('2027-01-w4'), '第5〜6週（1/24〜31）')
+eq(dates.label('2026-12-w5'), '第5週（12/27〜31）')
 
 print('目次: ok')
 vim.cmd('qa!')

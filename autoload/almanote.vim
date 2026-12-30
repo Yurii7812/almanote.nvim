@@ -212,7 +212,7 @@ enddef
 # 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy / gY で変えた所は、前の文と違うのでそのまま）
 def Follow_(buf: number)
   const name = NameOf(buf)
-  if doc.Kind(name) != 'day' || mode() =~# '^i'
+  if (doc.Kind(name) != 'day' && doc.Kind(name) != 'note') || mode() =~# '^i'
     return
   endif
   var new = TocTexts(Lines(buf))
@@ -308,6 +308,11 @@ enddef
 
 # ---------------------------------------------------------------- 見た目（色と隠す所は syntax/almanote.vim）
 const PROPS = {alma_time: 'AlmanoteDim', alma_image: 'AlmanoteDim', alma_head: 'AlmanoteH1', alma_name: 'AlmanoteLink', alma_on: 'AlmanoteRule', alma_off: 'AlmanoteDim', alma_out: 'AlmanoteDim', alma_wait: 'AlmanoteDim', alma_done: 'AlmanoteDone'}
+# 話ごとの目次を使うファイル（日と、名前をつけたファイル）
+def Marked(buf: number): bool
+  const kind = doc.Kind(NameOf(buf))
+  return kind == 'day' || kind == 'note'
+enddef
 # まだ書き足している日か
 def Growing(buf: number): bool
   return NameOf(buf) ==# (writing == '' ? doc.Today() : writing)
@@ -317,7 +322,7 @@ def Render(buf: number)
     return
   endif
   Decorate(buf, NameOf(buf))
-  if doc.Kind(NameOf(buf)) == 'day' # 目次に入れた話の、上の区切り
+  if Marked(buf) # 目次に入れた話の、上の区切り
     prop_remove({type: 'alma_done', bufnr: buf, all: true})
     const lines = Lines(buf)
     const done = doc.Done(lines, Growing(buf))
@@ -354,7 +359,7 @@ def Decorate(buf: number, name: string)
         prop_add(i, 1, {type: 'alma_image', bufnr: buf, text: T('画像 ') .. fnamemodify(src, ':t')})
       endif
     elseif !ja
-      if l ==# doc.TOC || l ==# doc.JOURNAL
+      if l ==# doc.TOC || doc.IsBody(l)
         prop_add(i, 3, {type: 'alma_head', bufnr: buf, text: conf.Head(l)})
       elseif i < 9 && stridx(l, title) == 0
         prop_add(i, 3, {type: 'alma_head', bufnr: buf, text: conf.Title(name)})
@@ -475,7 +480,7 @@ def Tidy(buf: number)
   endif
   const lines = Lines(buf)
   var new = lines
-  if st[buf].blank && !doc.Blank(lines) && doc.Sections(lines)[0].rule == 0
+  if st[buf].blank && doc.Kind(NameOf(buf)) != 'note' && !doc.Blank(lines) && doc.Sections(lines)[0].rule == 0
     new = doc.TopRule(lines, '---')
   endif
   if mode() !=# 'i'
@@ -916,7 +921,7 @@ enddef
 # 隠れた目印のすぐ下の行頭で Backspace: 目印を残して上の行につなぐ
 export def BackMark()
   const row = line('.')
-  if row < 3 || getline(row - 2) ==# doc.JOURNAL || doc.IsMark(getline(row - 2))
+  if row < 3 || doc.IsBody(getline(row - 2)) || doc.IsMark(getline(row - 2))
     return
   endif
   const [a, b, c] = getline(row - 2, row)
@@ -1524,13 +1529,25 @@ enddef
 # もう入れてある話で ga を押すと、その目次を直す
 export def TocEntry(auto: bool)
   const buf = bufnr()
-  var lines = Lines()
+  const note = doc.Kind(NameOf()) == 'note'
+  # 名前をつけたファイルでは、見出し（目次・本文）を足した後の形で考えて、入れる時に足す
+  const View = (): list<any> => {
+    const l = Lines()
+    if note
+      const [new, first] = doc.EnsureBody(l)
+      if first > 0
+        return [new, line('.') >= first ? line('.') + len(new) - len(l) : 0]
+      endif
+    endif
+    return [l, line('.')]
+  }
+  var [lines, row] = View()
   const journal = doc.Parse(lines).journal
-  if InToc() || journal == 0 || line('.') <= journal
-    Say(T('ジャーナルの中で使います'))
+  if InToc() || journal == 0 || row <= journal
+    Say(T(note ? '本文の中で使います' : 'ジャーナルの中で使います'))
     return
   endif
-  var i = doc.SectionOf(lines, line('.'))
+  var i = doc.SectionOf(lines, row)
   if i < 0
     Say(T('ここにはまだ何も書いてありません'))
     return
@@ -1560,13 +1577,16 @@ export def TocEntry(auto: bool)
     endif
     # 書いている間に、外から中身が変わっていたら、場所を探し直す
     const head = lines[doc.Sections(lines)[i].first - 1]
-    lines = Lines()
-    i = doc.SectionOf(lines, line('.'))
+    [lines, row] = View()
+    i = doc.SectionOf(lines, row)
     if i < 0 || lines[doc.Sections(lines)[i].first - 1] !=# head
       Say(T('中身が変わりました。もう一度押してください'))
       return
     endif
     at = doc.Entry(lines, i)
+  endif
+  if note
+    Put(buf, lines)
   endif
   if at > 0
     setline(at, strpart(lines[at - 1], 0, doc.Item(lines[at - 1])[1]) .. title)
@@ -2014,25 +2034,166 @@ export def LinkBlock()
 enddef
 
 # ---------------------------------------------------------------- リンク
-# gn: 名前をつけたファイルを作って、カーソルの下にリンクを入れる。もうあれば、リンクだけ
+# gn で作るファイルの一番上に書く、作った所へのリンク。日ならカーソルのブロックへ（目印が無ければ付ける）
+def BackLink(buf: number): string
+  const name = NameOf(buf)
+  if doc.Kind(name) == 'day'
+    const row = line('.')
+    const it = doc.Item(getline('.'))
+    const id: number = empty(it) ? doc.BlockAt(Lines(buf), row, conf.conf.lines) : it[0]
+    if id == 0
+      return printf('[%s](%s.md)', name, name)
+    endif
+    const old = Lines(buf)
+    const new = doc.EnsureMarks(old, conf.conf.lines, id)
+    if !empty(new) && new != old
+      # 上に目印が入った分、カーソルは同じ文の上に
+      const col = col('.')
+      var down = 0
+      var k = 0
+      for l in new
+        if k < row && k < len(old) && l ==# old[k]
+          k += 1
+        elseif k < row
+          down += 1
+        endif
+      endfor
+      Put(buf, new)
+      cursor(row + down, col)
+    endif
+    return printf('[%s(%d)](%s.md#%d)', name, id, name, id)
+  endif
+  return printf('[%s](%s.md)', doc.Label(name), name)
+enddef
+# gn: 名前を聞かずにファイルを作って、カーソルの下にリンクを入れる
 export def NewNote()
   const buf = bufnr()
   if NameOf() == ''
     Say(T('almanote のファイルで使います'))
     return
   endif
-  const name = substitute(trim(input(T('ファイルの名前: '))), '\.md$', '', '')
-  if name == ''
+  const stem = '無題-' .. strftime('%Y%m%d-%H%M%S')
+  var name = stem
+  var n = 1
+  while getftype(Path(name)) != ''
+    n += 1
+    name = stem .. '-' .. n
+  endwhile
+  doc.Write(Path(name), ['# ' .. name, '', BackLink(buf), ''])
+  PutLink(buf, printf('[%s](%s.md)', name, name))
+  Save(buf)
+enddef
+# gN の相手。カーソルの下か、その行の、名前をつけたファイルへのリンク。無ければ今のファイル
+def NoteTarget(): string
+  const line = getline('.')
+  const col = col('.') - 1
+  var first = ''
+  var at = 0
+  while true
+    const [s, a, e] = matchstrpos(line, '\[[^\]]*\]([^)]*)', at)
+    if a < 0
+      break
+    endif
+    at = e
+    const n = matchstr(s, '\C](\zs[^#)]*\ze\.md\%(#r\=\d\+\)\=)$')
+    if n != '' && doc.Kind(n) == 'note'
+      if col >= a && col < e
+        return n
+      endif
+      first = first == '' ? n : first
+    endif
+  endwhile
+  return first != '' ? first : doc.Kind(NameOf()) == 'note' ? NameOf() : ''
+enddef
+# gN: ファイルの名前を決める（付け直す）。ファイル・「# 名前」・全部のリンクを直す
+export def RenameFile()
+  if NameOf() == ''
+    Say(T('almanote のファイルで使います'))
     return
   endif
-  if doc.Kind(name) != 'note'
+  const old = NoteTarget()
+  if old == ''
+    Say(T('名前をつけたファイルか、そのリンクの上で使います'))
+    return
+  endif
+  var got = ''
+  try
+    got = input(T('ファイルの名前: '), doc.Untitled(old) ? '' : old)
+  catch /^Vim:Interrupt$/
+  endtry
+  if conf.conf.ime
+    ImeOff()
+  endif
+  redraw
+  const new = trim(substitute(trim(got), '\.md$', '', ''))
+  if new == '' || new ==# old
+    return
+  endif
+  if doc.Kind(new) != 'note'
     Say(T('この名前は使えません'))
     return
   endif
-  if !filereadable(Path(name))
-    doc.Write(Path(name), ['# ' .. name, ''])
+  SaveAll()
+  const from = Path(old)
+  const to = Path(new)
+  if !filereadable(from)
+    Say(printf(T('%s がありません'), old .. '.md'))
+    return
   endif
-  PutLink(buf, printf('[%s](%s.md)', name, name))
+  if getftype(to) != '' || bufnr('^' .. escape(to, '.*[]^$~\') .. '$') > 0
+    Say(T('同じ名前のファイルがもうあります'))
+    return
+  endif
+  for b in keys(st)
+    const nr = str2nr(b)
+    if bufloaded(nr) && NameOf(nr) != '' && getbufvar(nr, '&modified')
+      Say(T('保存できていないので、名前を変えません'))
+      return
+    endif
+  endfor
+  if rename(from, to) != 0
+    Warn(T('保存できませんでした: ') .. from)
+    return
+  endif
+  for n in Names_()
+    const p = Path(n)
+    const lines = doc.RawFile(p)
+    const out = doc.Renamed(lines, old, new, n ==# new)
+    if out != lines
+      doc.Write(p, out)
+    endif
+  endfor
+  for t in trail
+    if t.name ==# old
+      t.name = new
+    endif
+  endfor
+  if has_key(linked, old)
+    remove(linked, old)
+  endif
+  const here = win_getid()
+  for b in getbufinfo()
+    if NameOf(b.bufnr) !=# old
+      continue
+    endif
+    for w in win_findbuf(b.bufnr)
+      win_gotoid(w)
+      const view = winsaveview()
+      Edit(to)
+      winrestview(view)
+      Plain()
+      Render(bufnr())
+    endfor
+    execute 'silent! bwipeout!' b.bufnr
+    Gone(b.bufnr)
+  endfor
+  win_gotoid(here)
+  for b in keys(st)
+    const nr = str2nr(b)
+    if bufloaded(nr) && NameOf(nr) != ''
+      Sync(nr)
+    endif
+  endfor
 enddef
 
 # gy（空から）・gY（今の名前を直す）: カーソルのリンクの表示名を変える。目次の行では、目次の文
@@ -2409,6 +2570,13 @@ export def Key(k: string): string
   elseif k == 'cr'
     return InToc() ? Do('Enter()') : ''
   elseif k == 'bs'
+    if doc.Kind(NameOf()) == 'note' && col == 0 && row > 1
+      if doc.IsMark(getline(row - 1))
+        return Do('BackMark()')
+      elseif getline(row - 1) ==# doc.BODY
+        return 'none'
+      endif
+    endif
     if day && !InToc()
       if col == 0 && row > 1 && doc.IsMark(getline(row - 1))
         return Do('BackMark()')
@@ -2440,7 +2608,7 @@ export def Changed()
   if !has_key(st, buf)
     return
   endif
-  if doc.Kind(NameOf(buf)) == 'day'
+  if Marked(buf)
     Tidy(buf)
   endif
   Track(buf)
@@ -2478,7 +2646,7 @@ export def Event(name: string)
     if name == 'InsertLeave'
       ImeOff()
       const buf = bufnr()
-      if !busy && doc.Kind(NameOf(buf)) == 'day'
+      if !busy && Marked(buf)
         timer_start(0, (_) => {
           if has_key(st, buf) && buf == bufnr() && mode() ==# 'n'
             Changed()
@@ -2520,15 +2688,16 @@ def Attach(buf: number)
   endif
   b:almanote = true
   const day = doc.Kind(name) == 'day'
-  if day
+  const name_kind = doc.Kind(name)
+  if day || name_kind == 'note'
     Remember(buf)
   endif
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gT', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gN', 'RenameFile()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
-  ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
+  ] + (day || name_kind == 'note' ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')
       execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#%s<CR>', m, key, call)
     endfor

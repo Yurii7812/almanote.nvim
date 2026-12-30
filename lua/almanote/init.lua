@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', quick = 'gt', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', rename_file = 'gN', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', quick = 'gt', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -62,6 +62,7 @@ local function track(buf)
 end
 
 local tocs = {} -- buf → 番号ごとの目次の文（引用を合わせた時のもの）
+local trail = {} -- 移動する前の場所
 local function toc_texts(lines)
   local out = {}
   for _, it in ipairs(doc.parse_lines(lines).items) do
@@ -141,7 +142,7 @@ end
 --- 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy / gY で変えた所は、前の文と違うのでそのまま）
 local function follow(buf)
   local name = name_of(buf)
-  if not tocs[buf] or dates.kind(name) ~= 'day' or fn.mode() == 'i' then return end
+  if not tocs[buf] or (dates.kind(name) ~= 'day' and dates.kind(name) ~= 'note') or fn.mode() == 'i' then return end
   local old, new, changes = tocs[buf], toc_texts(buf_lines(buf)), {}
   for id, o in pairs(old) do
     local n = new[id] or {}
@@ -297,7 +298,7 @@ local function render(buf)
   local yaml = doc.head(lines)
   local name = lang.code ~= 'ja' and name_of(buf)
   local green = {} -- 目次に入れた話の、上の区切り
-  if name_of(buf) and dates.kind(name_of(buf)) == 'day' then
+  if name_of(buf) and (dates.kind(name_of(buf)) == 'day' or dates.kind(name_of(buf)) == 'note') then
     local done, secs = doc.done(lines, growing(buf))
     for i, x in ipairs(secs) do if done[i] then green[x.rule] = true end end
   end
@@ -309,7 +310,7 @@ local function render(buf)
   for i, l in ipairs(lines) do
     local row = i - 1
     if lang.code ~= 'ja' then
-      if l == doc.TOC or l == doc.JOURNAL then show(row, 2, #l, lang.head(l):sub(3), 'H1')
+      if l == doc.TOC or doc.is_body(l) then show(row, 2, #l, lang.head(l):sub(3), 'H1')
       elseif name and i == yaml + 1 then
         local t = '# ' .. dates.title(name)
         if l:sub(1, #t) == t then show(row, 2, #t, lang.title(name), 'H1') end
@@ -446,7 +447,7 @@ local function remember(buf) shapes[buf], blank[buf] = doc.shape(buf_lines(buf))
 local function tidy(buf)
   local lines = buf_lines(buf)
   local new = lines
-  if blank[buf] and not doc.blank(lines) and doc.sections(lines)[1].rule == 0 then new = doc.top_rule(lines, '---') end
+  if blank[buf] and dates.kind(name_of(buf) or '') ~= 'note' and not doc.blank(lines) and doc.sections(lines)[1].rule == 0 then new = doc.top_rule(lines, '---') end
   if fn.mode() ~= 'i' and shapes[buf] then new = doc.revert(new, shapes[buf]) end
   if new ~= lines then
     pcall(vim.cmd, 'undojoin')
@@ -851,7 +852,7 @@ end
 function M._bs_mark()
   local row = api.nvim_win_get_cursor(0)[1]
   local l = api.nvim_buf_get_lines(0, row - 3, row, false)
-  if #l < 3 or l[1] == doc.JOURNAL or doc.is_mark(l[1]) then return end
+  if #l < 3 or doc.is_body(l[1]) or doc.is_mark(l[1]) then return end
   api.nvim_buf_set_lines(0, row - 3, row, false, { l[1] .. l[3], l[2] })
   api.nvim_win_set_cursor(0, { row - 2, #l[1] })
 end
@@ -1267,9 +1268,18 @@ end
 --- もう入れてある話で ga を押すと、その目次を直す
 function M.entry(auto)
   local buf = api.nvim_get_current_buf()
-  local d = doc.parse(buf)
-  local row = api.nvim_win_get_cursor(0)[1]
-  if in_toc() or not d.journal or row <= d.journal then return say(T('ジャーナルの中で使います')) end
+  local note = dates.kind(name_of(buf) or '') == 'note'
+  -- 名前をつけたファイルでは、見出し（目次・本文）を足した後の形で考えて、入れる時に足す
+  local function view()
+    local lines, row = buf_lines(buf), api.nvim_win_get_cursor(0)[1]
+    if note then
+      local new, first = doc.ensure_body(lines)
+      if first then lines, row = new, row >= first and row + #new - #lines or 0 end
+    end
+    return doc.parse_lines(lines), row
+  end
+  local d, row = view()
+  if in_toc() or not d.journal or row <= d.journal then return say(T(note and '本文の中で使います' or 'ジャーナルの中で使います')) end
   local i = doc.section_of(d.lines, row)
   if not i then return say(T('ここにはまだ何も書いてありません')) end
   local at = doc.entry(d.lines, i)
@@ -1286,11 +1296,12 @@ function M.entry(auto)
     if title == '' then return end
     -- 書いている間に、外から中身が変わっていたら、場所を探し直す
     local head = d.lines[doc.sections(d.lines)[i].first]
-    d = doc.parse(buf)
-    i = doc.section_of(d.lines, api.nvim_win_get_cursor(0)[1])
+    d, row = view()
+    i = doc.section_of(d.lines, row)
     if not i or d.lines[doc.sections(d.lines)[i].first] ~= head then return say(T('中身が変わりました。もう一度押してください')) end
     at = doc.entry(d.lines, i)
   end
+  if note then put(buf, d.lines) end
   if at then
     local _, len = doc.item(d.lines[at])
     api.nvim_buf_set_lines(buf, at - 1, at, false, { d.lines[at]:sub(1, len) .. title })
@@ -1320,6 +1331,8 @@ local function edit(p)
   M._attach(buf)
   if name_of(buf) and not base[buf] then if fn.filereadable(p) == 1 then load(buf) render(buf) else base[buf] = {} end end
 end
+
+M._edit = edit
 
 --- 週・月・年・indexのファイルに、下にあるものへのリンクを揃える
 local function fill(buf, name)
@@ -1371,8 +1384,7 @@ end
 
 M._open_name = open
 
---- 移動する前の場所を積んでおいて、Backspace で一つずつ戻る
-local trail = {}
+--- 移動する前の場所を trail に積んでおいて、Backspace で一つずつ戻る
 
 local function leave()
   local name = name_of(0)
@@ -1795,15 +1807,98 @@ function M.link_block()
   })
 end
 
---- gn: 名前をつけたファイルを作って、カーソルの下にリンクを入れる。もうあれば、リンクだけ
+--- gn で作るファイルの一番上に書く、作った所へのリンク。日ならカーソルのブロックへ（目印が無ければ付ける）
+local function back_link(buf)
+  local name = name_of(buf)
+  if dates.kind(name) == 'day' then
+    local row = api.nvim_win_get_cursor(0)[1]
+    local id = doc.item(api.nvim_get_current_line()) or doc.block_at(buf_lines(buf), row, M.config.lines)
+    if id then
+      doc.ensure_marks(buf, M.config.lines, id)
+      return ('[%s(%d)](%s.md#%d)'):format(name, id, name, id)
+    end
+    return ('[%s](%s.md)'):format(name, name)
+  end
+  return ('[%s](%s.md)'):format(dates.label(name), name)
+end
+
+--- gn: 名前を聞かずにファイルを作って、カーソルの下にリンクを入れる
 function M.new_note()
   local buf = api.nvim_get_current_buf()
   if not name_of(buf) then return say(T('almanote のファイルで使います')) end
-  local name = vim.trim(fn.input(T('ファイルの名前: '))):gsub('%.md$', '')
-  if name == '' then return end
-  if dates.kind(name) ~= 'note' then return say(T('この名前は使えません')) end
-  if fn.filereadable(path(name)) == 0 then tree.write(path(name), '# ' .. name .. '\n\n') end
+  local stem = '無題-' .. os.date('%Y%m%d-%H%M%S')
+  local name, n = stem, 1
+  while vim.uv.fs_stat(path(name)) do
+    n = n + 1
+    name = stem .. '-' .. n
+  end
+  tree.write(path(name), '# ' .. name .. '\n\n' .. back_link(buf) .. '\n\n')
   put_link(buf, ('[%s](%s.md)'):format(name, name))
+  save(buf)
+end
+
+--- gN の相手。カーソルの下か、その行の、名前をつけたファイルへのリンク。無ければ今のファイル
+local function note_target(buf)
+  local line, col = api.nvim_get_current_line(), api.nvim_win_get_cursor(0)[2]
+  local first
+  for s, to, e in line:gmatch('()%[[^%]]*%]%(([^)]*)%)()') do
+    local n = to:match('^([^#]*)%.md$') or to:match('^([^#]*)%.md#r?%d+$')
+    if n and dates.kind(n) == 'note' then
+      if col >= s - 1 and col < e - 1 then return n end
+      first = first or n
+    end
+  end
+  local name = name_of(buf)
+  return first or (dates.kind(name) == 'note' and name or nil)
+end
+
+--- gN: ファイルの名前を決める（付け直す）。ファイル・「# 名前」・全部のリンクを直す
+function M.rename_file()
+  local buf = api.nvim_get_current_buf()
+  if not name_of(buf) then return say(T('almanote のファイルで使います')) end
+  local old = note_target(buf)
+  if not old then return say(T('名前をつけたファイルか、そのリンクの上で使います')) end
+  local ok, got = pcall(fn.input, { prompt = T('ファイルの名前: '), default = doc.untitled(old) and '' or old, cancelreturn = '' })
+  if M.config.ime then M._ime_off() end
+  local new = ok and vim.trim((vim.trim(got):gsub('%.md$', ''))) or ''
+  if new == '' or new == old then return end
+  if dates.kind(new) ~= 'note' then return say(T('この名前は使えません')) end
+  save_all()
+  local from, to = path(old), path(new)
+  if fn.filereadable(from) == 0 then return say(T('%s がありません'):format(old .. '.md')) end
+  if vim.uv.fs_lstat(to) or fn.bufnr('^' .. fn.fnameescape(to) .. '$') > 0 then return say(T('同じ名前のファイルがもうあります')) end
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_is_loaded(b) and name_of(b) and vim.bo[b].modified then return say(T('保存できていないので、名前を変えません')) end
+  end
+  assert(vim.uv.fs_rename(from, to))
+  for f in vim.fs.dir(M.dir) do
+    local n = f:match('^(.*)%.md$')
+    local lines = n and dates.kind(n) and tree.raw(M.dir .. '/' .. f)
+    if lines then
+      local out = doc.renamed(lines, old, new, n == new)
+      if not vim.deep_equal(lines, out) then tree.write(M.dir .. '/' .. f, table.concat(out, '\n') .. '\n') end
+    end
+  end
+  for _, t in ipairs(trail) do if t.name == old then t.name = new end end
+  linked[old] = nil
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_is_valid(b) and name_of(b) == old then
+      base[b] = nil
+      for _, w in ipairs(fn.win_findbuf(b)) do
+        api.nvim_win_call(w, function()
+          local view = fn.winsaveview()
+          M._edit(to)
+          fn.winrestview(view)
+          render(0)
+          plain(0)
+        end)
+      end
+      api.nvim_buf_delete(b, { force = true })
+    end
+  end
+  for _, b in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_is_loaded(b) and name_of(b) then sync(b) end
+  end
 end
 
 ---------------------------------------------------------------------------
@@ -2143,6 +2238,7 @@ local function attach(buf)
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almanote: 画像・ファイル・文字を貼る' })
   map('n', M.config.keys.new, M.new_note, { nowait = true, desc = 'almanote: 名前をつけたファイルを作ってリンク' })
+  map('n', M.config.keys.rename_file, M.rename_file, { nowait = true, desc = 'almanote: ファイルの名前を決める' })
   map('n', M.config.keys.block, M.link_block, { nowait = true, desc = 'almanote: ブロック・目次へのリンク' })
   map('n', M.config.keys.rename, function() M.rename() end, { desc = 'almanote: リンクの表示名を付け直す' })
   map('n', M.config.keys.rename_edit, function() M.rename(true) end, { desc = 'almanote: リンクの表示名を直す' })
@@ -2171,7 +2267,8 @@ local function attach(buf)
   end
   expr('n', '>>', function() return bullet() and act('_indent', '1') end)
   expr('n', '<lt><lt>', function() return bullet() and act('_indent', '-1') end)
-  if day then
+  local note = dates.kind(name_of(buf)) == 'note'
+  if day or note then
     map('n', M.config.keys.entry, function() M.entry() end, { desc = 'almanote: 目次に入れる' })
     map('n', M.config.keys.entry_auto, function() M.entry(true) end, { desc = 'almanote: 初めの40文字を目次に入れる' })
     remember(buf)
@@ -2179,6 +2276,8 @@ local function attach(buf)
     map({ 'n', 'x' }, M.config.keys.topic_prev, function() M._topic(-1) end, { nowait = true, desc = 'almanote: 前の区切りへ' })
     map({ 'n', 'x' }, M.config.keys.topic_next, function() M._topic(1) end, { nowait = true, desc = 'almanote: 次の区切りへ' })
     map({ 'n', 'i' }, M.config.keys.rule, M._rule, { desc = 'almanote: 区切り' })
+  end
+  if day then
     expr('i', '<Tab>', function() return in_toc() and act('_step', '1') end)
     expr('i', '<S-Tab>', function() return in_toc() and act('_step', '-1') end)
     expr('i', '<CR>', function() return in_toc() and act('_enter') end)
@@ -2203,6 +2302,11 @@ local function attach(buf)
     vim.bo[buf].comments = 'b:-'
     vim.bo[buf].formatoptions = 'roqj'
     expr('i', '<BS>', function()
+      if note then
+        local row, col = unpack(api.nvim_win_get_cursor(0))
+        if col == 0 and row > 1 and doc.is_mark(fn.getline(row - 1)) then return act('_bs_mark') end
+        if col == 0 and row > 1 and fn.getline(row - 1) == doc.BODY then return '' end
+      end
       local len, ind = bullet()
       if not len or api.nvim_win_get_cursor(0)[2] > len then return end
       local row = api.nvim_win_get_cursor(0)[1]
@@ -2225,7 +2329,7 @@ local function attach(buf)
     watch()
   end })
   au({ 'TextChanged', 'TextChangedI', 'TextChangedP' }, function()
-    if day then
+    if day or note then
       tidy(buf)
       track(buf)
     end
@@ -2235,7 +2339,7 @@ local function attach(buf)
   end)
   au({ 'CursorMoved', 'CursorMovedI' }, function() moved(buf) end)
   au('InsertEnter', function() vim.schedule(function() if api.nvim_get_current_buf() == buf then moved(buf) end end) end)
-  if day then au('InsertLeave', function() if not busy then vim.schedule(function() if api.nvim_buf_is_loaded(buf) and fn.mode() == 'n' then tidy(buf) render(buf) if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end save_soon(buf) end end) end end) end
+  if day or note then au('InsertLeave', function() if not busy then vim.schedule(function() if api.nvim_buf_is_loaded(buf) and fn.mode() == 'n' then tidy(buf) render(buf) if valid() and S.kind == 'toc' and S.buf == buf then fold_journal() labels() end save_soon(buf) end end) end end) end
   au({ 'InsertLeave', 'BufLeave' }, function() if not busy then save(buf) end end)
   au('BufWinEnter', function() if not valid() then plain(0) render(buf) end end)
   render(buf)

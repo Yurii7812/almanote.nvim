@@ -79,7 +79,7 @@ enddef
 # 全部の日の、目次の行。行き先は本文（その話、分からなければブロックの頭）
 export def Toc(dir: string, names: list<string>): list<dict<any>>
   var out: list<dict<any>> = []
-  for f in Files(dir, filter(copy(names), (_, n) => doc.Kind(n) == 'day'))
+  for f in Files(dir, filter(copy(names), (_, n) => doc.Kind(n) == 'day' || doc.Kind(n) == 'note'))
     var d = doc.Parse(f.lines)
     var to: dict<number> = {}
     var i = 0

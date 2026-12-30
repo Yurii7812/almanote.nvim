@@ -166,6 +166,10 @@ M.TEXT = {
   ['文字がありません。ga で書いてください'] = { 'There is no text. Press ga to write a title', 'Текста нет. Напишите заголовок через ga' },
   ['中身が変わりました。もう一度押してください'] = { 'The text has changed. Please press it again', 'Текст изменился. Нажмите ещё раз' },
   ['目次: '] = { 'Contents: ', 'Оглавление: ' },
+  ['本文の中で使います'] = { 'Use this in the text', 'Используйте это в тексте' },
+  ['名前をつけたファイルか、そのリンクの上で使います'] = { 'Use this in a named file or on a link to one', 'Используйте это в именованном файле или на ссылке на него' },
+  ['同じ名前のファイルがもうあります'] = { 'A file with that name already exists', 'Файл с таким именем уже есть' },
+  ['保存できていないので、名前を変えません'] = { 'Not renamed: there are unsaved changes', 'Не переименовано: есть несохранённые изменения' },
   ['全部入っています'] = { 'Everything is in the contents', 'Всё уже в оглавлении' },
   ['この先は全部入っています'] = { 'Everything after this is in the contents', 'Всё дальше уже в оглавлении' },
   ['この前は全部入っています'] = { 'Everything before this is in the contents', 'Всё выше уже в оглавлении' },
@@ -184,6 +188,7 @@ M.TEXT = {
   ['スマホ（USB）'] = { 'Phone (USB)', 'Телефон (USB)' },
   ['Enter で、USB でつないだスマホ（almanote lite）と合わせる'] = { 'Enter to sync with a phone (almanote lite) connected by USB', 'Enter — синхронизация с телефоном (almanote lite) по USB' },
   ['合わせる'] = { 'Sync', 'Синхронизировать' },
+  ['自動で合わせる（オン・オフ）'] = { 'Sync automatically (on / off)', 'Синхронизировать автоматически (вкл. / выкл.)' },
   ['アプリを入れる・新しくする'] = { 'Install or update the app', 'Установить или обновить приложение' },
   ['控えを開く'] = { 'Open backups', 'Открыть резервные копии' },
   ['確かめています…'] = { 'Checking…', 'Проверка…' },
@@ -246,7 +251,7 @@ function M.t(s)
   return e and e[AT[M.code]] or s
 end
 
-local HEAD = { ['# 目次'] = { '# Contents', '# Содержание' }, ['# ジャーナル'] = { '# Journal', '# Журнал' } }
+local HEAD = { ['# 目次'] = { '# Contents', '# Содержание' }, ['# ジャーナル'] = { '# Journal', '# Журнал' }, ['# 本文'] = { '# Text', '# Текст' } }
 local DAYS = { en = { 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat' }, ru = { 'вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб' } }
 local MONTHS = {
   en = { 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December' },

@@ -160,4 +160,17 @@ for _ = 1, N do
   case('from_disk', l, doc.from_disk(l))
 end
 
+-- 名前をつけたファイル（本文の見出し・作った所へのリンク・名前の変更）
+local NOTE = { '', '', '文', '- 項目', '---', '----', '# 目次', '# 本文', '# ジャーナル', '- [1](#1) 話', '# a b', '# 古い', '[2026-12-30(2)](2026-12-30.md#2)', '[古い](古い.md)', '- [別名](古い.md#3) [古い](古い.md#r1)', '](古い.mdx)', '<a id="1"></a>', '<a id="2"></a>' }
+for _ = 1, N * 2 do
+  local l = {}
+  for _ = 1, r(1, 14) do l[#l + 1] = one(NOTE) end
+  local new, first = doc.ensure_body(l)
+  case('ensure_body', l, { new, first or 0 })
+  local row, size = r(#l), one({ 1, 2, 3, 30 })
+  if vim.list_contains(l, doc.JOURNAL) then case('block_at', { l, row, size }, doc.block_at(l, row, size) or 0) end
+  local own = r(2) == 1
+  case('renamed', { l, '古い', 'a & \\~ 新', own }, doc.renamed(l, '古い', 'a & \\~ 新', own))
+end
+
 out:close()

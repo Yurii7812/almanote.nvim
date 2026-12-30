@@ -3,7 +3,7 @@ vim9script
 import autoload './conf.vim'
 
 const T = conf.T
-const ITEMS = [['合わせる', ''], ['アプリを入れる・新しくする', 'install'], ['控えを開く', 'backup']]
+const ITEMS = [['合わせる', ''], ['自動で合わせる（オン・オフ）', 'auto'], ['アプリを入れる・新しくする', 'install'], ['控えを開く', 'backup']]
 
 export def Command(): string
   if executable('almanote-usb')

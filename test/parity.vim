@@ -15,6 +15,12 @@ def Run(f: string, a: any): any
   elseif f == 'clean'
     const l = doc.Clean(a)
     return empty(l) ? [''] : l
+  elseif f == 'ensure_body'
+    return doc.EnsureBody(a)
+  elseif f == 'block_at'
+    return doc.BlockAt(a[0], a[1], a[2])
+  elseif f == 'renamed'
+    return doc.Renamed(a[0], a[1], a[2], a[3])
   elseif f == 'topics'
     return doc.Topics(a)
   elseif f == 'add_section'
