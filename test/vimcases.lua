@@ -170,6 +170,11 @@ for _ = 1, N * 2 do
   local row, size = r(#l), one({ 1, 2, 3, 30 })
   if vim.list_contains(l, doc.JOURNAL) then case('block_at', { l, row, size }, doc.block_at(l, row, size) or 0) end
   local own = r(2) == 1
+  local note = { '# n', '', one({ '[a](d.md)', '[a](d.md#1)', '[a](d.md#2)', '[a](e.md)', '文' }) }
+  local f = {}
+  for _ = 1, r(1, 10) do f[#f + 1] = one({ '文', '', '<a id="1"></a>', '<a id="2"></a>', '<a id="3"></a>', '[n](n.md)', '- [x](n.md#1)', '- [1](#1) [n](n.md)' }) end
+  local at = r(#f)
+  case('made_here', { f, 'd', at, 'n', note }, doc.made_here(f, 'd', at, 'n', note))
   case('renamed', { l, '古い', 'a & \\~ 新', own }, doc.renamed(l, '古い', 'a & \\~ 新', own))
 end
 

@@ -315,6 +315,32 @@ function M.block_at(lines, row, size)
   return hit
 end
 
+--- ファイル from の row 行にある note へのリンクが、gn で note を作った場所のものか。body は note の中身。
+--- note の「# 名前」の下のリンク [..](P.md) か (P.md#B) を見る。from が P で、B があれば、
+--- ブロック B の目印より後で最初の note へのリンクで、ブロック B の中（後から目印が増えた分は、次のブロックまで）
+function M.made_here(lines, from, row, note, body)
+  local i = M.head(body) + 1
+  if (body[i] or ''):match('^# ') then i = i + 1 end
+  while body[i] and not body[i]:match('%S') do i = i + 1 end
+  local to = (body[i] or ''):match('^%[[^%]]*%]%(([^)]*)%)$')
+  if not to then return false end
+  local p, b = to:match('^(.-)%.md#(%d+)$')
+  p = p or to:match('^(.-)%.md$')
+  if p ~= from then return false end
+  if not b then return true end
+  local after, marks = nil, 0
+  for k, l in ipairs(lines) do
+    local id = M.mark_id(l)
+    if after and id then
+      marks = marks + 1
+      if marks > 1 then return false end
+    end
+    if id == tonumber(b) then after = k end
+    if after and l:find('](' .. note .. '.md', 1, true) and not M.item(l) then return k == row end
+  end
+  return false
+end
+
 --- 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも
 function M.renamed(lines, old, new, own)
   local function sub(l, a, b) return table.concat(vim.split(l, a, { plain = true }), b) end

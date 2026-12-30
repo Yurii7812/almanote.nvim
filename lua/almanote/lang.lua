@@ -167,7 +167,6 @@ M.TEXT = {
   ['中身が変わりました。もう一度押してください'] = { 'The text has changed. Please press it again', 'Текст изменился. Нажмите ещё раз' },
   ['目次: '] = { 'Contents: ', 'Оглавление: ' },
   ['本文の中で使います'] = { 'Use this in the text', 'Используйте это в тексте' },
-  ['名前をつけたファイルか、そのリンクの上で使います'] = { 'Use this in a named file or on a link to one', 'Используйте это в именованном файле или на ссылке на него' },
   ['同じ名前のファイルがもうあります'] = { 'A file with that name already exists', 'Файл с таким именем уже есть' },
   ['保存できていないので、名前を変えません'] = { 'Not renamed: there are unsaved changes', 'Не переименовано: есть несохранённые изменения' },
   ['全部入っています'] = { 'Everything is in the contents', 'Всё уже в оглавлении' },

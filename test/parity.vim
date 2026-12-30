@@ -19,6 +19,8 @@ def Run(f: string, a: any): any
     return doc.EnsureBody(a)
   elseif f == 'block_at'
     return doc.BlockAt(a[0], a[1], a[2])
+  elseif f == 'made_here'
+    return doc.MadeHere(a[0], a[1], a[2], a[3], a[4])
   elseif f == 'renamed'
     return doc.Renamed(a[0], a[1], a[2], a[3])
   elseif f == 'topics'

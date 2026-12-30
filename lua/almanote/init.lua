@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', rename_file = 'gN', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', quick = 'gt', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', block = 'gr', rename = 'gy', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', quick = 'gt', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -139,7 +139,7 @@ local function sync(buf)
   after_sync(buf)
 end
 
---- 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy / gY で変えた所は、前の文と違うのでそのまま）
+--- 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy で変えた所は、前の文と違うのでそのまま）
 local function follow(buf)
   local name = name_of(buf)
   if not tocs[buf] or (dates.kind(name) ~= 'day' and dates.kind(name) ~= 'note') or fn.mode() == 'i' then return end
@@ -1811,8 +1811,9 @@ end
 local function back_link(buf)
   local name = name_of(buf)
   if dates.kind(name) == 'day' then
-    local row = api.nvim_win_get_cursor(0)[1]
-    local id = doc.item(api.nvim_get_current_line()) or doc.block_at(buf_lines(buf), row, M.config.lines)
+    local row, lines = api.nvim_win_get_cursor(0)[1], buf_lines(buf)
+    while doc.is_mark(lines[row] or '') do row = row + 1 end
+    local id = doc.item(api.nvim_get_current_line()) or doc.block_at(lines, row, M.config.lines)
     if id then
       doc.ensure_marks(buf, M.config.lines, id)
       return ('[%s(%d)](%s.md#%d)'):format(name, id, name, id)
@@ -1837,27 +1838,8 @@ function M.new_note()
   save(buf)
 end
 
---- gN の相手。カーソルの下か、その行の、名前をつけたファイルへのリンク。無ければ今のファイル
-local function note_target(buf)
-  local line, col = api.nvim_get_current_line(), api.nvim_win_get_cursor(0)[2]
-  local first
-  for s, to, e in line:gmatch('()%[[^%]]*%]%(([^)]*)%)()') do
-    local n = to:match('^([^#]*)%.md$') or to:match('^([^#]*)%.md#r?%d+$')
-    if n and dates.kind(n) == 'note' then
-      if col >= s - 1 and col < e - 1 then return n end
-      first = first or n
-    end
-  end
-  local name = name_of(buf)
-  return first or (dates.kind(name) == 'note' and name or nil)
-end
-
---- gN: ファイルの名前を決める（付け直す）。ファイル・「# 名前」・全部のリンクを直す
-function M.rename_file()
-  local buf = api.nvim_get_current_buf()
-  if not name_of(buf) then return say(T('almanote のファイルで使います')) end
-  local old = note_target(buf)
-  if not old then return say(T('名前をつけたファイルか、そのリンクの上で使います')) end
+--- ファイル old の名前を決め直す。ファイル・「# 名前」・全部のリンクを直す
+local function rename_note(old)
   local ok, got = pcall(fn.input, { prompt = T('ファイルの名前: '), default = doc.untitled(old) and '' or old, cancelreturn = '' })
   if M.config.ime then M._ime_off() end
   local new = ok and vim.trim((vim.trim(got):gsub('%.md$', ''))) or ''
@@ -1904,9 +1886,15 @@ end
 ---------------------------------------------------------------------------
 -- リンク
 ---------------------------------------------------------------------------
---- gy（空から）・gY（今の名前を直す）: カーソルのリンクの表示名を変える。目次の行では、目次の文
-function M.rename(edit)
+--- gy: 名前を直す。gn で作った場所のリンクと、そのファイルの「# 名前」ではファイルの名前。
+--- ほかのリンクは表示名だけ、目次の行は目次の文だけ
+function M.rename()
   local buf = api.nvim_get_current_buf()
+  local name = name_of(buf)
+  if name and dates.kind(name) == 'note' then
+    local row = api.nvim_win_get_cursor(0)[1]
+    if row == doc.head(buf_lines(buf)) + 1 and api.nvim_get_current_line():match('^# ') then return rename_note(name) end
+  end
   local function find()
     local row, col = unpack(api.nvim_win_get_cursor(0))
     local line = api.nvim_get_current_line()
@@ -1921,19 +1909,23 @@ function M.rename(edit)
     hit = hit or (not id and #all == 1 and all[1]) or nil
     if hit then
       local text, to = line:sub(hit.s, hit.e - 1):match('^%[([^%]]*)%](%b())$')
-      return { row = row, line = line, name = text, make = function(n) return line:sub(1, hit.s - 1) .. '[' .. n .. ']' .. to .. line:sub(hit.e) end }
+      return { row = row, line = line, name = text, to = not id and to:match('^%(([^#]*)%.md[#r%d]*%)$') or nil, make = function(n) return line:sub(1, hit.s - 1) .. '[' .. n .. ']' .. to .. line:sub(hit.e) end }
     elseif id and line:sub(len + 1):match('%S') then
       return { row = row, line = line, name = line:sub(len + 1), make = function(n) return line:sub(1, len) .. n end }
     end
   end
   local at = find()
   if not at then return say(T('リンクの上で使います')) end
-  local ok, got = pcall(fn.input, { prompt = T('表示名: '), default = edit and at.name or '', cancelreturn = '' })
+  if name and at.to and at.to ~= name and dates.kind(at.to) == 'note' then
+    local body = tree.read(path(at.to))
+    if body and doc.made_here(buf_lines(buf), name, at.row, at.to, body) then return rename_note(at.to) end
+  end
+  local ok, got = pcall(fn.input, { prompt = T('表示名: '), default = doc.untitled(at.name) and '' or at.name, cancelreturn = '' })
   if M.config.ime then M._ime_off() end
-  local name = ok and doc.title((got:gsub('[\r\n%z]+', ' '))) or ''
-  if name == '' then return end
+  local label = ok and doc.title((got:gsub('[\r\n%z]+', ' '))) or ''
+  if label == '' then return end
   if api.nvim_buf_get_lines(buf, at.row - 1, at.row, false)[1] ~= at.line then return say(T('中身が変わりました。もう一度押してください')) end
-  api.nvim_buf_set_lines(buf, at.row - 1, at.row, false, { at.make(name) })
+  api.nvim_buf_set_lines(buf, at.row - 1, at.row, false, { at.make(label) })
   after_sync(buf)
   save_soon(buf)
 end
@@ -2238,10 +2230,8 @@ local function attach(buf)
   map('n', '<S-Tab>', function() if writing() then M._step(-1) else M._link(-1) end end, { desc = 'almanote: 前のリンク' })
   map({ 'n', 'i' }, '<C-v>', M._paste, { desc = 'almanote: 画像・ファイル・文字を貼る' })
   map('n', M.config.keys.new, M.new_note, { nowait = true, desc = 'almanote: 名前をつけたファイルを作ってリンク' })
-  map('n', M.config.keys.rename_file, M.rename_file, { nowait = true, desc = 'almanote: ファイルの名前を決める' })
   map('n', M.config.keys.block, M.link_block, { nowait = true, desc = 'almanote: ブロック・目次へのリンク' })
-  map('n', M.config.keys.rename, function() M.rename() end, { desc = 'almanote: リンクの表示名を付け直す' })
-  map('n', M.config.keys.rename_edit, function() M.rename(true) end, { desc = 'almanote: リンクの表示名を直す' })
+  map('n', M.config.keys.rename, M.rename, { desc = 'almanote: 名前を直す' })
   map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'almanote: 一番下で書く・区切り' })
   map('n', M.config.keys.media, M.open_media, { desc = 'almanote: いつものアプリで開く' })
   map('n', M.config.keys.quick, M.quick, { desc = 'almanote: よく切り替えるもの' })

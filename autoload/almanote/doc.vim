@@ -389,6 +389,47 @@ export def BlockAt(lines: list<string>, row: number, size: number): number
   endfor
   return hit
 enddef
+# ファイル from の row 行にある note へのリンクが、gn で note を作った場所のものか。body は note の中身。
+# note の「# 名前」の下のリンク [..](P.md) か (P.md#B) を見る。from が P で、B があれば、
+# ブロック B の目印より後で最初の note へのリンクで、ブロック B の中（後から目印が増えた分は、次のブロックまで）
+export def MadeHere(lines: list<string>, from: string, row: number, note: string, body: list<string>): bool
+  var i = Head(body)[0] + 1
+  if L(body, i) =~# '^# '
+    i += 1
+  endif
+  while i <= len(body) && !Text(body[i - 1])
+    i += 1
+  endwhile
+  const to = matchstr(L(body, i), '^\[[^\]]*\](\zs[^)]*\ze)$')
+  const m = matchlist(to, '^\(.\{-}\)\.md\%(#\(\d\+\)\)\=$')
+  if empty(m) || m[1] !=# from
+    return false
+  endif
+  if m[2] == ''
+    return true
+  endif
+  const b = str2nr(m[2])
+  var after = false
+  var marks = 0
+  var k = 0
+  for l in lines
+    k += 1
+    const id = MarkId(l)
+    if after && id >= 0
+      marks += 1
+      if marks > 1
+        return false
+      endif
+    endif
+    if id == b
+      after = true
+    endif
+    if after && stridx(l, '](' .. note .. '.md') >= 0 && empty(Item(l))
+      return k == row
+    endif
+  endfor
+  return false
+enddef
 # 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも
 export def Renamed(lines: list<string>, old: string, new: string, own: bool): list<string>
   const Sub = (l: string, a: string, b: string): string => join(split(l, '\C\V' .. escape(a, '\'), true), b)

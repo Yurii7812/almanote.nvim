@@ -209,7 +209,7 @@ def TocTexts(lines: list<string>): dict<list<string>>
   endfor
   return out
 enddef
-# 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy / gY で変えた所は、前の文と違うのでそのまま）
+# 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy で変えた所は、前の文と違うのでそのまま）
 def Follow_(buf: number)
   const name = NameOf(buf)
   if (doc.Kind(name) != 'day' && doc.Kind(name) != 'note') || mode() =~# '^i'
@@ -2039,8 +2039,12 @@ def BackLink(buf: number): string
   const name = NameOf(buf)
   if doc.Kind(name) == 'day'
     const row = line('.')
+    var at = row
+    while at <= line('$') && doc.IsMark(getline(at))
+      at += 1
+    endwhile
     const it = doc.Item(getline('.'))
-    const id: number = empty(it) ? doc.BlockAt(Lines(buf), row, conf.conf.lines) : it[0]
+    const id: number = empty(it) ? doc.BlockAt(Lines(buf), at, conf.conf.lines) : it[0]
     if id == 0
       return printf('[%s](%s.md)', name, name)
     endif
@@ -2083,39 +2087,8 @@ export def NewNote()
   PutLink(buf, printf('[%s](%s.md)', name, name))
   Save(buf)
 enddef
-# gN の相手。カーソルの下か、その行の、名前をつけたファイルへのリンク。無ければ今のファイル
-def NoteTarget(): string
-  const line = getline('.')
-  const col = col('.') - 1
-  var first = ''
-  var at = 0
-  while true
-    const [s, a, e] = matchstrpos(line, '\[[^\]]*\]([^)]*)', at)
-    if a < 0
-      break
-    endif
-    at = e
-    const n = matchstr(s, '\C](\zs[^#)]*\ze\.md\%(#r\=\d\+\)\=)$')
-    if n != '' && doc.Kind(n) == 'note'
-      if col >= a && col < e
-        return n
-      endif
-      first = first == '' ? n : first
-    endif
-  endwhile
-  return first != '' ? first : doc.Kind(NameOf()) == 'note' ? NameOf() : ''
-enddef
-# gN: ファイルの名前を決める（付け直す）。ファイル・「# 名前」・全部のリンクを直す
-export def RenameFile()
-  if NameOf() == ''
-    Say(T('almanote のファイルで使います'))
-    return
-  endif
-  const old = NoteTarget()
-  if old == ''
-    Say(T('名前をつけたファイルか、そのリンクの上で使います'))
-    return
-  endif
+# ファイル old の名前を決め直す。ファイル・「# 名前」・全部のリンクを直す
+def RenameNote(old: string)
   var got = ''
   try
     got = input(T('ファイルの名前: '), doc.Untitled(old) ? '' : old)
@@ -2196,7 +2169,7 @@ export def RenameFile()
   endfor
 enddef
 
-# gy（空から）・gY（今の名前を直す）: カーソルのリンクの表示名を変える。目次の行では、目次の文
+# カーソルのリンクか目次の文。to は、名前をつけたファイルへのリンクならその名前
 def Renaming(): dict<any>
   const line = getline('.')
   const col = col('.') - 1
@@ -2224,20 +2197,34 @@ def Renaming(): dict<any>
   if !empty(hit)
     const [s, a, e] = hit
     const m = matchlist(s, '^\[\([^\]]*\)\]\(([^)]*)\)$')
-    return {row: line('.'), line: line, name: m[1], head: strpart(line, 0, a) .. '[', tail: ']' .. m[2] .. strpart(line, e)}
+    const to = empty(it) || a >= it[1] ? matchstr(m[2], '\C^(\zs[^#)]*\ze\.md[#r0-9]*)$') : ''
+    return {row: line('.'), line: line, name: m[1], to: empty(it) ? to : '', head: strpart(line, 0, a) .. '[', tail: ']' .. m[2] .. strpart(line, e)}
   elseif !empty(it) && doc.Text(strpart(line, it[1]))
-    return {row: line('.'), line: line, name: strpart(line, it[1]), head: strpart(line, 0, it[1]), tail: ''}
+    return {row: line('.'), line: line, name: strpart(line, it[1]), to: '', head: strpart(line, 0, it[1]), tail: ''}
   endif
   return {}
 enddef
-export def Rename(edit: bool)
+# gy: 名前を直す。gn で作った場所のリンクと、そのファイルの「# 名前」ではファイルの名前。
+# ほかのリンクは表示名だけ、目次の行は目次の文だけ
+export def Rename()
   const buf = bufnr()
+  const here = NameOf()
+  if doc.Kind(here) == 'note' && line('.') == doc.Head(Lines())[0] + 1 && getline('.') =~# '^# '
+    RenameNote(here)
+    return
+  endif
   const x = Renaming()
   if empty(x)
     Say(T('リンクの上で使います'))
     return
   endif
-  const got = input(T('表示名: '), edit ? x.name : '')
+  if here != '' && x.to != '' && x.to !=# here && doc.Kind(x.to) == 'note' && filereadable(Path(x.to))
+    if doc.MadeHere(Lines(), here, x.row, x.to, doc.Raw(Path(x.to)))
+      RenameNote(x.to)
+      return
+    endif
+  endif
+  const got = input(T('表示名: '), doc.Untitled(x.name) ? '' : x.name)
   if conf.conf.ime
     ImeOff()
   endif
@@ -2695,7 +2682,7 @@ def Attach(buf: number)
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gT', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gN', 'RenameFile()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename()'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
   ] + (day || name_kind == 'note' ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')
