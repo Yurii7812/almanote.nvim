@@ -76,6 +76,15 @@ press('<CR>')
 local lines = table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n')
 assert(lines:find('[靴の話](2026-12-20.md#1)', 1, true), lines)
 
+-- Tab の選び方は、Esc で閉じても覚えている
+key('gr')
+assert(float_text():find('靴の話', 1, true) and not float_text():find('2026-12-20(1)', 1, true), float_text())
+press('<Tab>')
+press('<Esc>')
+key('gr')
+assert(float_text():find('2026-12-20(1)', 1, true), float_text())
+press('<Esc>')
+
 -- gy は空の欄から。引用先だけが変わる
 fn.search('靴の話')
 fn.input = function(o) prompted = o.default return '新しい靴' end

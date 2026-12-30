@@ -138,7 +138,8 @@ func s:Run()
   call s:Has(week, '- \[雨の日\](' . s:day . '\.md#1)')
   call s:Has(s:day, '- \[傘は持たないです[^\]]*\](#1)')
   " 目次の文を直すと、名前を変えていない引用も直る。gy で変えた所はそのまま
-  call s:Key('gr', "\<Tab>", '傘', "\<CR>", "\<Esc>")
+  " 前に Tab で選んだ方（目次）で開く
+  call s:Key('gr', '傘', "\<CR>", "\<Esc>")
   call s:Has(week, '- \[傘は持たないです\](' . s:day . '\.md#1)')
   call s:Key('gj', "\<Esc>", 'gg', "/傘は持たないです\r", 'gY', "よ\<CR>")
   call s:Has(s:day, '- \[傘は持たないですよ\](#1)')

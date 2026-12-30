@@ -154,8 +154,10 @@ end
 --- fzf と同じ並び。下に入力、その上に件数、一覧は下から上へ、右に中身
 --- 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
 local last = {}
+--- gs・gr ごとに、最後に Tab で選んだ方（閉じ方によらず覚える）
+local tabbed = {}
 
---- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, again（前の続きから）, choose, tab（Tab で切り替わる先の名前）, other（切り替え先の o を返す） }
+--- o = { items, title, enter（Enter の説明）, all（言葉が無い時も全部出す）, render（右を md の見た目にする）, again（前の続きから）, keep（Tab の選び方を覚える名前）, choose, tab（Tab で切り替わる先の名前）, other（切り替え先の o を返す） }
 function M.open(o)
   local first, second, switched = o, nil, false
   local function swap()
@@ -163,7 +165,7 @@ function M.open(o)
     switched = not switched
     o = switched and second or first
   end
-  if first.other and first.again and last.switched then swap() end
+  if first.other and tabbed[first.keep] then swap() end
   local origin = api.nvim_get_current_win()
   local wins, bufs = {}, {}
   local hits, words, at, shown, group = {}, {}, 1, nil, nil
@@ -319,7 +321,7 @@ function M.open(o)
   local function choose()
     local h = hits[at]
     if not h then return end
-    if first.again then last = { q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1], at = at, switched = switched } end
+    if first.again then last = { q = api.nvim_buf_get_lines(bufs.input, 0, 1, false)[1], at = at } end
     close()
     o.choose(h.item, words)
   end
@@ -349,6 +351,7 @@ function M.open(o)
   map(both, { '<Esc>', '<C-x>', '<C-c>', '<C-q>' }, close)
   map(both, { '<Tab>' }, function()
     swap()
+    tabbed[first.keep] = switched
     before, shown = nil, nil
     api.nvim_win_set_config(wins.frame, layout().frame)
     update()

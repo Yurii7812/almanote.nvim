@@ -113,7 +113,8 @@ enddef
 
 # ---- 探す画面。左に一覧（下から上へ）、右に中身、一番下に入力
 var P: dict<any> = {}
-var again = {q: '', at: 0, switched: false} # 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
+var again = {q: '', at: 0} # 前の gs の言葉と、選んでいた所。飛んだ後にもう一度開くと、続きから見られる
+var tabbed: dict<bool> = {} # gs・gr ごとに、最後に Tab で選んだ方（閉じ方によらず覚える）
 def Set(buf: number, lines: list<string>)
   const old = len(getbufline(buf, 1, '$'))
   setbufline(buf, 1, lines ?? [''])
@@ -139,7 +140,7 @@ export def Status(which: string): string
   const s = which == 'list' ? P.info : which == 'view' ? P.shown : printf(T(' ↑↓ 選ぶ  Enter %s  Tab %s  Ctrl+D/U 右を送る  Esc 閉じる '), P.o.enter, P.o.tab)
   return '%#AlmanoteBar# ' .. substitute(s, '%', '%%', 'g')
 enddef
-# o = { tab（Tab で切り替わる先の名前）, Other（切り替え先の o を返す）, title, enter, items, all（言葉が無い時も全部出す）, again（前の続きから）, Render（右の見た目）, Choose }
+# o = { tab（Tab で切り替わる先の名前）, Other（切り替え先の o を返す）, title, enter, items, all（言葉が無い時も全部出す）, again（前の続きから）, keep（Tab の選び方を覚える名前）, Render（右の見た目）, Choose }
 export def Open(o: dict<any>)
   P = {o: o, first: o, second: {}, switched: false, origin: win_getid(), hits: [], words: [], at: 0, info: '', shown: '', file: [], tabline: &showtabline, before: get(o, 'again', false) ? again.q : '', closing: false}
   &showtabline = 0
@@ -171,7 +172,7 @@ export def Open(o: dict<any>)
     autocmd VimResized * call almanote#pick#Update()
   augroup END
   setbufline(P.ibuf, 1, P.before)
-  if get(o, 'again', false) && again.switched
+  if get(tabbed, get(o, 'keep', ''), false)
     Flip()
   endif
   Update()
@@ -187,6 +188,7 @@ def Flip()
 enddef
 export def Swap()
   Flip()
+  tabbed[get(P.first, 'keep', '')] = P.switched
   P.before = ''
   P.file = []
   Update()
@@ -330,7 +332,7 @@ export def Choose()
   const it = P.hits[P.at].item
   const words = P.words
   if get(P.first, 'again', false)
-    again = {q: getbufline(P.ibuf, 1)[0], at: P.at, switched: P.switched}
+    again = {q: getbufline(P.ibuf, 1)[0], at: P.at}
   endif
   Close()
   # 閉じて、書くモードが終わってから

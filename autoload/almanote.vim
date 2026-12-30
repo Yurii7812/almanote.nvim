@@ -1935,7 +1935,7 @@ export def Search()
     Goto(at, hit < 0 ? from : hit)
     normal! zz
   }
-  pick.Open({title: T('検索'), enter: T('そこへ飛ぶ'), tab: T('目次'), items: pick.Lines(dir, Names_()), all: false, again: true, Render: Decorate, Choose: Jump,
+  pick.Open({title: T('検索'), enter: T('そこへ飛ぶ'), tab: T('目次'), items: pick.Lines(dir, Names_()), all: false, again: true, keep: 'gs', Render: Decorate, Choose: Jump,
     Other: () => ({title: T('目次を検索'), enter: T('本文へ飛ぶ'), tab: T('本文'), items: pick.Toc(dir, Names_()), all: true, Render: Decorate, Choose: Jump})})
 enddef
 # 日のファイルに、区切りの目印 id を付ける（もうあれば何もしない）
@@ -1996,7 +1996,7 @@ export def LinkBlock()
     Goto(empty_ ? row : row + 1, match(link, '\[[^\[]*$') + 1)
     SaveSoon()
   }
-  pick.Open({title: T('リンク'), enter: T('下に入れる'), tab: T('目次'), items: list, all: true, Render: Decorate, Choose: Put_,
+  pick.Open({title: T('リンク'), enter: T('下に入れる'), tab: T('目次'), items: list, all: true, keep: 'gr', Render: Decorate, Choose: Put_,
     Other: () => ({title: T('目次を引用'), enter: T('下に入れる'), tab: T('ブロック'), items: pick.Toc(dir, Names_()), all: true, Render: Decorate, Choose: Put_})})
 enddef
 
