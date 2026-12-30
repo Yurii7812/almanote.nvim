@@ -1763,9 +1763,14 @@ local function put_link(buf, link)
   end
   -- 空の行（空の箇条書き）にいたら、その行に入れる
   if row == first and not line:sub((doc.bullet(line) or 0) + 1):match('%S') then first = row - 1 else first = row end
-  api.nvim_buf_set_lines(buf, first, row, false, { link })
+  -- 上に文があれば、空行を入れる。区切り・見出し・目印・箇条書きの後と、箇条書きのリンクには足さない
+  local above = buf_lines(buf)[first] or ''
+  local _, top = doc.head(d.lines)
+  local gap = first > top and above:match('%S') and not above:match('^#') and not above:match('^%s*%-%-%-+%s*$')
+    and not above:match('^%s*[-*+] ') and not doc.is_mark(above) and not link:match('^%s*[-*+] ')
+  api.nvim_buf_set_lines(buf, first, row, false, gap and { '', link } or { link })
   after_sync(buf)
-  api.nvim_win_set_cursor(0, { first + 1, #link - #link:match('%[[^%[]*$') + 1 })
+  api.nvim_win_set_cursor(0, { first + (gap and 2 or 1), #link - #link:match('%[[^%[]*$') + 1 })
   save_soon(buf)
 end
 

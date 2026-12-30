@@ -142,5 +142,14 @@ eq(dates.label('2027-01-w2'), '第3週（1/10〜16）')
 eq(dates.label('2027-01-w4'), '第5〜6週（1/24〜31）')
 eq(dates.label('2026-12-w5'), '第5週（12/27〜31）')
 
+-- リンクの上に文があれば空行。区切りや箇条書きの後は詰める
+day('2026-12-22', { doc.JOURNAL, '', '上の文' })
+M._open_name('2026-12-22')
+fn.search('上の文')
+fn.input = function() return 'DJ一覧' end
+key('gn')
+eq(vim.list_slice(api.nvim_buf_get_lines(0, 0, -1, false), fn.line('.') - 2, fn.line('.')), { '上の文', '', '[DJ一覧](DJ一覧.md)' })
+vim.wait(1500)
+
 print('目次: ok')
 vim.cmd('qa!')

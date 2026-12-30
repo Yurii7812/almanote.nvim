@@ -1981,9 +1981,13 @@ def PutLink(buf: number, link0: string)
   # 空の行（空の箇条書き）にいたら、その行に入れる
   const b = doc.Bullet(line)
   const empty_ = row == here && !doc.Text(strpart(line, empty(b) ? 0 : b[0]))
-  Splice(buf, empty_ ? row : row + 1, empty_ ? 1 : 0, [link])
+  const at = empty_ ? row : row + 1
+  # 上に文があれば、空行を入れる。区切り・見出し・目印・箇条書きの後と、箇条書きのリンクには足さない
+  const above = at >= 2 ? getline(at - 1) : ''
+  const gap = at - 1 > doc.Head(d.lines)[1] && doc.Text(above) && above !~ '^#\|^\s*---\+\s*$\|^\s*[-*+] \|^<a id="r\?\d\+"></a>$' && link !~ '^\s*[-*+] '
+  Splice(buf, at, empty_ ? 1 : 0, gap ? ['', link] : [link])
   After(buf)
-  Goto(empty_ ? row : row + 1, match(link, '\[[^\[]*$') + 1)
+  Goto(at + (gap ? 1 : 0), match(link, '\[[^\[]*$') + 1)
   SaveSoon()
 enddef
 # gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
