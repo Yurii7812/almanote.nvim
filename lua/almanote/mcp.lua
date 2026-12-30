@@ -198,7 +198,8 @@ function M.new(opts)
     per = conf.lines or per
   end
   refresh()
-  local function allowed(tool) return not ALLOW[tool] or settings.get(conf, 'mcp.' .. ALLOW[tool]) ~= false end
+  local function off() return conf.ai == false end -- AI（MCP）を使わない
+  local function allowed(tool) if off() then return false end return not ALLOW[tool] or settings.get(conf, 'mcp.' .. ALLOW[tool]) ~= false end
   local function blind() return settings.get(conf, 'mcp.read') == false end -- 書き込めるが、読めない
   local seen, seen_at -- 最後に AI に見せたマニュアル
   function self.read_manual()
@@ -617,6 +618,9 @@ function M.new(opts)
     refresh()
     local function ok(r) return { jsonrpc = '2.0', id = m.id, result = r } end
     if m.method == 'initialize' then
+      if off() then
+        return ok({ protocolVersion = m.params and m.params.protocolVersion or '2025-06-18', capabilities = { tools = vim.empty_dict() }, serverInfo = { name = 'almanote', version = '1' }, instructions = '本人が、AI からの利用をオフにしています。' })
+      end
       return ok({
         protocolVersion = m.params and m.params.protocolVersion or '2025-06-18',
         capabilities = { tools = vim.empty_dict() },
@@ -645,6 +649,7 @@ function M.new(opts)
         return { jsonrpc = '2.0', id = m.id, error = { code = -32602, message = 'unknown tool' } }
       end
       local function no(text) return ok({ content = { { type = 'text', text = text } }, isError = true }) end
+      if off() then return no('本人が、AI からの利用をオフにしています') end
       if ALLOW[tool] == 'read' and blind() then return no('本人が、あなたには読めないように設定しています。書き込むことだけができます') end
       if not allowed(tool) then return no('本人が、設定（gT）でこれを止めています。使いたい時は、本人に gT で「' .. ({ read = '読む・探す', add = '入れる', fix = '直す・取り消す', attach = '添付' })[ALLOW[tool]] .. '」をオンにしてもらってください') end
       if tool == 'add_journal' and (seen ~= manual.read(conf.lang) or os.time() - seen_at > 1800) then

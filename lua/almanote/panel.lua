@@ -65,7 +65,14 @@ function M.open(o)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = 'wipe'
   -- スマホ（USB）は、道具（almanote-usb）がある時だけ出す
-  local items, win = vim.tbl_filter(function(it) return it.act ~= 'usb' or require('almanote.usb').command() ~= nil end, settings.ITEMS), nil
+  -- AI（MCP）を使わない時は、その下の AI の項目も出さない
+  local function shown_items()
+    return vim.tbl_filter(function(it)
+      if it.act == 'usb' then return require('almanote.usb').command() ~= nil end
+      return o.conf.ai ~= false or not (it.act == 'connect' or it.act == 'manual' or it.key == 'web' or (it.key or ''):match('^mcp%.'))
+    end, settings.ITEMS)
+  end
+  local items, win = shown_items(), nil
   local note
 
   local function draw()
@@ -160,6 +167,7 @@ function M.open(o)
     local ok, why = pcall(settings.save, o.conf, key, v)
     if not ok then note = T('設定を保存できませんでした: ') .. tostring(why) end
     o.changed(it.key)
+    if it.key == 'ai' then items = shown_items() end
     if it.key == 'lang' then
       local t, f = head()
       api.nvim_win_set_config(win, { title = { { ' ' .. t .. ' ', 'AlmanotePrompt' } }, footer = { { ' ' .. f .. ' ', 'AlmanoteDim' } }, footer_pos = 'right' })

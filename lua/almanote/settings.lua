@@ -17,6 +17,7 @@ M.DEFAULT = {
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
   arrows = true, -- Ctrl＋矢印で、上下の階層・前後の日付へ動く（gt で切り替え）
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
+  ai = true, -- AI（MCP）を使うか。false なら、外の AI からは何も読めず・書けず、入口も開かない
   web = false, -- 開いている間、外の AI（スマホなど）からの入口も開いておくか
   mcp = { read = true, add = true, fix = true, attach = true }, -- AI に許すこと
 }
@@ -41,6 +42,7 @@ M.ITEMS = {
   { act = 'usb', label = 'スマホ（USB）', help = 'Enter で、USB でつないだスマホ（almanote lite）と合わせる' },
   { act = 'vault', label = 'vault', help = 'Enter で、書いたものを置くフォルダを変える' },
   { section = 'AI（MCP）' },
+  { key = 'ai', label = 'AI（MCP）を使う', help = 'オフにすると、AI からは何もできません。入口も開かず、下の AI の設定も隠れます' },
   { act = 'connect', label = 'AI とつなぐ', help = 'Enter で、スマホやブラウザの AI（Claude など）とつなぐ。初めてなら、用意から案内します' },
   { key = 'web', label = '開いている間つないでおく', help = 'almanote を開くだけで、外の AI から使えるようにする' },
   { act = 'manual', label = '書き方のマニュアル', help = 'Enter で開いて書き換える。AI は入れる前に必ずこれを読みます' },

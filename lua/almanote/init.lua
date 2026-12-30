@@ -2084,7 +2084,7 @@ M.bar = bar
 local function apply(key)
   if key == 'lang' then lang.set(M.config.lang) bar() tell()
   elseif key == 'colors' then set_colors() bar()
-  elseif key == 'web' then M.web()
+  elseif key == 'web' or key == 'ai' then M.web()
   elseif key == 'left' then set_width()
   elseif key == 'image_width' then media.width = M.config.image_width
   elseif key == 'thumb' then media.thumb = M.config.thumb end
@@ -2112,7 +2112,7 @@ end
 --- 設定に合わせて、外の AI からの入口を開く・閉じる
 function M.web()
   local link = require('almanote.link')
-  if not M.config.web then return link.stop() end
+  if not M.config.web or M.config.ai == false then return link.stop() end
   link.on('app', function(ev)
     if ev.event == 'closed' and not require('almanote.connect').running() then
       say(T('AI との接続が切れました。g T の「AI とつなぐ」から、つなぎ直せます。'))

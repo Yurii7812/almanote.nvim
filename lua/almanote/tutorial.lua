@@ -147,7 +147,7 @@ end
 
 --- 終わりまで来たら、続けて AI とつなぐか聞く
 function M.after()
-  if require('almanote.link').running() then return end
+  if require('almanote.link').running() or require('almanote').config.ai == false then return end
   vim.cmd('stopinsert')
   local function wait() -- 書くモードを抜け切ってから聞く。急ぐと、後で書くモードに入れなくなる
     if fn.mode() ~= 'n' then return vim.defer_fn(wait, 20) end

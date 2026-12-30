@@ -84,6 +84,19 @@ assert(settings.load().colors == C.NAMES[1] and bg() == C.PALETTE[C.NAMES[1]].bg
 settings.save(M.config, 'colors', 'almanote') -- 前の名前で覚えていた分
 assert(settings.load().colors == 'nvim')
 assert(vim.v.errmsg == '', vim.v.errmsg)
+-- AI（MCP）を使わない：AI の項目が隠れ、AI からは何もできない
+settings.save(M.config, 'ai', false)
+M.settings()
+local off = table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+require('almanote.lang').set('ja')
+assert(not off:find('MCP で', 1, true))
+key('<Esc>')
+local mcp = require('almanote.mcp').new({ dir = root .. '/v', state = root .. '/s.json', today = function() return '2026-12-22' end, conf = function() return M.config end })
+assert(#mcp.rpc({ id = 1, method = 'tools/list' }).result.tools == 0)
+assert(mcp.rpc({ id = 2, method = 'tools/call', params = { name = 'read_journal' } }).result.isError)
+assert(mcp.rpc({ id = 3, method = 'initialize' }).result.instructions:find('オフ', 1, true))
+settings.save(M.config, 'ai', true)
+
 -- スマホ（USB）：開くと状態を聞き、Enter で合わせる
 require('almanote.lang').set('ja')
 require('almanote.usb').open(root .. '/v', function() end)
