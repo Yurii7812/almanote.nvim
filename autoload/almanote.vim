@@ -385,7 +385,7 @@ def Plain(win = win_getid())
   win_execute(win, 'setlocal wrap nolinebreak breakindent breakindentopt=list:-1 formatlistpat=^\\s*-\\s conceallevel=2 concealcursor=nc nofoldenable nospell nolist nonumber norelativenumber signcolumn=no scrolloff=0 statusline=%!almanote#Bar()')
 enddef
 def Dedicated(): string
-  return join([' gj ' .. T('今日'), 'gm ' .. trim(T('書く ')), 'gu ' .. T('上'), 'gh/gl ' .. T('前後'), 'gi index', 'gs ' .. T('検索'), 'gr ' .. T('リンク'), 'gH ' .. T('設定')], '  ') .. ' '
+  return join([' gj ' .. T('今日'), 'gm ' .. trim(T('書く ')), 'gu ' .. T('上'), 'gh/gl ' .. T('前後'), 'gi index', 'gs ' .. T('検索'), 'gr ' .. T('リンク'), 'gT ' .. T('設定')], '  ') .. ' '
 enddef
 export def Bar(): string
   const win = g:statusline_winid
@@ -2287,10 +2287,6 @@ def RepaintAll()
     ShowChunk(S.id)
   endif
 enddef
-export def ToggleTime()
-  conf.Save('show_time', !conf.conf.show_time)
-  RepaintAll()
-enddef
 def Changed_(key: string)
   if key == 'colors'
     conf.Colors()
@@ -2528,10 +2524,10 @@ def Attach(buf: number)
     Remember(buf)
   endif
   for [modes, key, call] in [
-    ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gH', 'Settings()'],
+    ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gT', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
     ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename(v:false)'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
-    ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'ToggleTime()'], ['n', 'gT', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
+    ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
   ] + (day ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')
       execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#%s<CR>', m, key, call)
@@ -2572,12 +2568,12 @@ def Attach(buf: number)
   augroup END
   Render(buf)
 enddef
-# Ctrl＋矢印。gT でオフなら、いつもの Vim の動き
+# Ctrl＋矢印。gt でオフなら、いつもの Vim の動き
 export def Arrow(to: string, key: string): string
   return conf.conf.arrows ? "\<Cmd>call almanote#Go('" .. to .. "')\<CR>" : key
 enddef
 export def Quick()
-  pick.Quick()
+  pick.Quick(Changed_)
 enddef
 export def SyncLater()
   timer_start(0, (_) => Watch(0))

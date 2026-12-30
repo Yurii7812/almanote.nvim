@@ -1,4 +1,4 @@
--- gH: 設定の画面と、書き方のマニュアル
+-- gT: 設定の画面と、書き方のマニュアル
 local settings = require('almanote.settings')
 local lang = require('almanote.lang')
 local media = require('almanote.media')
@@ -49,7 +49,7 @@ end
 local function shown(it, conf, dir)
   if it.act == 'vault' then return fn.fnamemodify(dir, ':~') end
   if it.act == 'connect' then local l = require('almanote.link') return l.state.url and T('つながっています') or T('開く') end
-  if it.act == 'manual' or it.act == 'tutorial' then return T('開く') end
+  if it.act == 'manual' or it.act == 'tutorial' or it.act == 'usb' then return T('開く') end
   local v = settings.get(conf, it.key)
   if it.key == 'wrap' then return T(not v and 'オフ' or conf.breaks and '句読点・改行' or '句読点') end
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
@@ -64,7 +64,8 @@ end
 function M.open(o)
   local buf = api.nvim_create_buf(false, true)
   vim.bo[buf].bufhidden = 'wipe'
-  local items, win = settings.ITEMS, nil
+  -- スマホ（USB）は、道具（almanote-usb）がある時だけ出す
+  local items, win = vim.tbl_filter(function(it) return it.act ~= 'usb' or require('almanote.usb').command() ~= nil end, settings.ITEMS), nil
   local note
 
   local function draw()
@@ -126,7 +127,7 @@ function M.open(o)
       if d ~= 0 then return end
       close()
       return M.manual(o)
-    elseif it.act == 'tutorial' or it.act == 'connect' then
+    elseif it.act == 'tutorial' or it.act == 'connect' or it.act == 'usb' then
       if d ~= 0 then return end
       close()
       return o[it.act]()
@@ -180,11 +181,11 @@ function M.open(o)
   map({ 'h', '<Left>' }, function() change(-1) end)
   map({ '<CR>', '<Space>' }, function() change(0) end)
   map({ '0' }, function() if items[at].key == 'font' then change(-1, true) end end)
-  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gH' }, close)
+  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, close)
   map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gg', 'G' }, function() end)
 end
 
---- gT: よく切り替えるものだけの、小さい窓
+--- gt: よく切り替えるものだけの、小さい窓
 function M.quick(o)
   local buf, items, k = api.nvim_create_buf(false, true), settings.QUICK, 1
   vim.bo[buf].bufhidden = 'wipe'
@@ -198,7 +199,7 @@ function M.quick(o)
     if win then api.nvim_win_set_cursor(win, { k, 0 }) end
   end
   draw()
-  win = float(buf, 'gT', T('Space オン・オフ  ←→ 種類  Esc 閉じる'), math.max(w + 10, width(T('Space オン・オフ  ←→ 種類  Esc 閉じる')) + 4), #items)
+  win = float(buf, 'gt', T('Space オン・オフ  ←→ 種類  Esc 閉じる'), math.max(w + 10, width(T('Space オン・オフ  ←→ 種類  Esc 閉じる')) + 4), #items)
   api.nvim_win_set_config(win, { height = #items })
   vim.wo[win][0].cursorline = true
   local function map(keys, cb) for _, x in ipairs(keys) do vim.keymap.set('n', x, cb, { buffer = buf, silent = true, nowait = true }) end end
@@ -211,13 +212,14 @@ function M.quick(o)
       if key == 'wrap' then key, v = settings.punct(o.conf, side) end
       local ok, why = pcall(settings.save, o.conf, key, v)
       if not ok then vim.notify('almanote: ' .. T('設定を保存できませんでした: ') .. tostring(why), vim.log.levels.WARN) end
+      if ok and o.changed then o.changed(key) end
       draw()
     end
   end
   map({ '<CR>', '<Space>' }, change(false))
   map({ 'h', 'l', '<Left>', '<Right>' }, change(true))
-  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
-  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
+  map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gt' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
+  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gT', 'gg', 'G' }, function() end)
 end
 
 --- 一覧から選ぶ。動かすと、その場で試せる。右に寄せて、書いたものが見えるようにする
@@ -255,7 +257,7 @@ function M.choose(o, it)
     back()
   end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>' }, back)
-  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gH', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gT', 'gg', 'G' }, function() end)
 end
 
 --- マニュアルを書き換える。保存は自動
@@ -292,7 +294,7 @@ function M.manual(o)
     if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
     M.open(o)
   end, { buffer = buf, silent = true })
-  for _, k in ipairs({ 'gj', 'gi', 'gs', 'gH' }) do vim.keymap.set('n', k, function() end, { buffer = buf }) end
+  for _, k in ipairs({ 'gj', 'gi', 'gs', 'gT' }) do vim.keymap.set('n', k, function() end, { buffer = buf }) end
   paint()
 end
 

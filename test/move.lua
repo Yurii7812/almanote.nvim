@@ -1,5 +1,5 @@
 -- nvim --headless -u NONE -l test/move.lua
--- Ctrl＋矢印で、階層と日付を動く。書く画面は開いたまま。gT で切り替える
+-- Ctrl＋矢印で、階層と日付を動く。書く画面は開いたまま。gt で切り替える
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 vim.env.ALMANOTE_NO_IME = '1'
 vim.o.lines, vim.o.columns = 18, 100
@@ -75,14 +75,14 @@ key('<C-Left>') eq(names()[2], '2026-12-w4')
 M.finish()
 eq(#names(), 1)
 
--- gT：切り替えて閉じると、元の窓と場所のまま。オフなら、いつもの Ctrl＋矢印
+-- gt：切り替えて閉じると、元の窓と場所のまま。オフなら、いつもの Ctrl＋矢印
 M._open_name('2026-12-23')
 api.nvim_win_set_cursor(0, { fn.search('^row 5$', 'nw'), 0 })
 local pos, win = api.nvim_win_get_cursor(0), api.nvim_get_current_win()
-key('gT')
+key('gt')
 eq(#api.nvim_list_wins(), 2)
 local text = api.nvim_buf_get_lines(0, 0, -1, false)
-eq(#text, 2)
+eq(#text, 3)
 assert(text[1]:find('Ctrl+arrows', 1, true) and text[1]:find('on$'), text[1])
 key('<CR>')
 assert(api.nvim_buf_get_lines(0, 0, -1, false)[1]:find('off'))

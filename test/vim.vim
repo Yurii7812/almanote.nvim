@@ -29,6 +29,13 @@ endfunc
 func s:Gone(pat)
   call s:Wait({-> s:Screen() !~# a:pat}, '残っている: ' . a:pat)
 endfunc
+" スマホ（USB）の道具は偽物を置く
+let s:bin = tempname()
+call mkdir(s:bin, 'p')
+call writefile(['#!/bin/sh', 'echo "fake ${1:-sync}"'], s:bin . '/almanote-usb')
+call setfperm(s:bin . '/almanote-usb', 'rwxr-xr-x')
+let $PATH = s:bin . ':' . $PATH
+
 func s:Key(...)
   for k in a:000
     call term_sendkeys(s:buf, k)
@@ -156,12 +163,21 @@ func s:Run()
   call s:Has(week, '\[DJ一覧\](DJ一覧\.md)')
   call s:Has('DJ一覧', '# DJ一覧')
   " 設定。色の一覧は、Esc で元に戻る
-  call s:Key('gH')
+  call s:Key('gT')
   call s:See('change  Esc close')
   call s:Key('j', "\<CR>")
   call s:See('nvim')
   call s:Key('j', "\<Esc>", "\<Esc>")
   call s:Gone('Esc close')
+  " スマホ（USB）：設定の一番下の場所の項目。開くと状態を聞き、Enter で合わせる
+  call s:Key('gT')
+  for i in range(20) | call s:Key('j') | endfor
+  call s:Key("\<CR>")
+  call s:See('fake status')
+  call s:Key("\<CR>")
+  call s:See('fake sync')
+  call s:Key("\<Esc>")
+  call s:Gone('fake sync')
   if filereadable(s:home . '/c/almanote/settings.json') && join(readfile(s:home . '/c/almanote/settings.json')) =~# 'colors' | throw '色が残っている' | endif
   call s:Key('gj', '最後', "\<Esc>", ":qa\r")
   call s:Has(s:day, "外から足した文。最後$")
@@ -240,8 +256,8 @@ func s:Run()
   call s:See('-- INSERT --')
   call s:Key("\<Esc>")
   if s:File(ago) !=# "# ジャーナル\n\n前の日の文" && s:File(ago) =~# '<a id' | throw '見ただけで印が付いた' . s:File(ago) | endif
-  " gT：小さい窓で切り替える
-  call s:Key('gT')
+  " gt：小さい窓で切り替える
+  call s:Key('gt')
   call s:See('Move with Ctrl+arrows \+on')
   call s:Key("\<CR>")
   call s:See('Move with Ctrl+arrows \+off')

@@ -20,7 +20,7 @@ local labels -- 書く画面の、ブロックの見出し
 
 M.config = vim.tbl_extend('force', vim.deepcopy(require('almanote.settings').DEFAULT), {
   dir = '~/almanote',
-  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', time = 'gt', settings = 'gH', quick = 'gT', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
+  keys = { today = 'gj', write = 'gm', up = 'gu', top = 'gi', prev = 'gh', next = 'gl', search = 'gs', new = 'gn', block = 'gr', rename = 'gy', rename_edit = 'gY', entry = 'ga', entry_auto = 'gA', media = 'gM', settings = 'gT', quick = 'gt', rule = '<C-l>', bottom = '<C-j>', topic_prev = '[', topic_next = ']', finish = '<C-q>', size = '<C-g>' },
 })
 
 -- 書く画面（2画面）の状態。kind = 'toc'（ジャーナル｜目次）か 'up'（下のファイル｜週・月・年・index）
@@ -1974,16 +1974,6 @@ function M.open_media()
   if err then say(err) end
 end
 
---- gt: 行の先頭の時刻を出す／隠す
-function M.toggle_time()
-  require('almanote.settings').save(M.config, 'show_time', not M.config.show_time)
-  for _, w in ipairs(api.nvim_list_wins()) do
-    local b = api.nvim_win_get_buf(w)
-    if name_of(b) then render(b) end
-  end
-  if valid() and S.kind == 'toc' and S.id then show_chunk(S.id) end
-end
-
 --- 全部の窓を描き直す
 local function repaint()
   for _, w in ipairs(api.nvim_list_wins()) do
@@ -2038,22 +2028,23 @@ function M.web()
   if not M.config.web then return link.stop() end
   link.on('app', function(ev)
     if ev.event == 'closed' and not require('almanote.connect').running() then
-      say(T('AI との接続が切れました。g H の「AI とつなぐ」から、つなぎ直せます。'))
+      say(T('AI との接続が切れました。g T の「AI とつなぐ」から、つなぎ直せます。'))
     end
   end)
   if require('almanote.tunnel').have(M.config) then link.start() end
 end
 
---- gT: よく切り替えるもの
-function M.quick() require('almanote.panel').quick({ conf = M.config, dir = M.dir }) end
+--- gt: よく切り替えるもの
+function M.quick() require('almanote.panel').quick({ conf = M.config, dir = M.dir, changed = apply }) end
 
---- gH: 設定の画面
+--- gT: 設定の画面
 function M.settings()
   save_all()
   require('almanote.panel').open({
     conf = M.config, dir = M.dir, changed = apply, ime = M._ime_off,
     tutorial = function() require('almanote.tutorial').start() end,
     connect = M.connect,
+    usb = function() require('almanote.usb').open(M.dir, save_all) end,
     vault = function()
       if require('almanote.tutorial').running() then return say(T('練習を終えてから変えてください')) end
       if M.fixed_dir then return say(T('vault は設定（config.lua の dir か ALMANOTE_DIR）で決めてあります。そちらを変えてください')) end
@@ -2157,7 +2148,6 @@ local function attach(buf)
   map('n', M.config.keys.rename_edit, function() M.rename(true) end, { desc = 'almanote: リンクの表示名を直す' })
   map({ 'n', 'i' }, M.config.keys.bottom, M._bottom, { desc = 'almanote: 一番下で書く・区切り' })
   map('n', M.config.keys.media, M.open_media, { desc = 'almanote: いつものアプリで開く' })
-  map('n', M.config.keys.time, M.toggle_time, { desc = 'almanote: 時刻を出す・隠す' })
   map('n', M.config.keys.quick, M.quick, { desc = 'almanote: よく切り替えるもの' })
   for k, to in pairs({ Up = 'up', Down = 'down', Left = 'prev', Right = 'next' }) do
     expr({ 'n', 'i' }, '<C-' .. k .. '>', function() return M.config.arrows and act('_go', "'" .. to .. "'") end)

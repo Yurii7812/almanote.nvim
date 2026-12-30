@@ -1,8 +1,13 @@
 -- nvim --headless -u NONE -l test/panel.lua
--- 設定（gH）を開き、全部の項目を左右に動かして、元に戻るか
+-- 設定（gT）を開き、全部の項目を左右に動かして、元に戻るか
 vim.opt.runtimepath:prepend(vim.fn.getcwd())
 vim.env.ALMANOTE_NO_IME = '1'
 local root = vim.fn.tempname()
+-- スマホ（USB）の道具は偽物を置く
+vim.fn.mkdir(root .. '/bin', 'p')
+vim.fn.writefile({ '#!/bin/sh', 'echo "fake ${1:-sync} $ALMANOTE_DIR"' }, root .. '/bin/almanote-usb')
+vim.fn.setfperm(root .. '/bin/almanote-usb', 'rwxr-xr-x')
+vim.env.PATH = root .. '/bin:' .. vim.env.PATH
 vim.env.XDG_CONFIG_HOME = root .. '/config'
 vim.o.lines, vim.o.columns = 40, 110
 local api, settings, M = vim.api, require('almanote.settings'), require('almanote')
@@ -79,6 +84,15 @@ assert(settings.load().colors == C.NAMES[1] and bg() == C.PALETTE[C.NAMES[1]].bg
 settings.save(M.config, 'colors', 'almanote') -- 前の名前で覚えていた分
 assert(settings.load().colors == 'nvim')
 assert(vim.v.errmsg == '', vim.v.errmsg)
+-- スマホ（USB）：開くと状態を聞き、Enter で合わせる
+require('almanote.lang').set('ja')
+require('almanote.usb').open(root .. '/v', function() end)
+local function shows(x) return vim.wait(3000, function() return table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n'):find(x, 1, true) ~= nil end) end
+assert(shows('fake status ' .. root .. '/v'), 'status')
+key('<CR>')
+assert(shows('fake sync ' .. root .. '/v'), 'sync')
+key('<Esc>')
 vim.fn.delete(root, 'rf')
+
 print('設定: ok')
 os.exit(0)

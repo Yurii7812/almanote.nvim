@@ -82,13 +82,13 @@ PAGES.intro = {
   draw = function(add)
     add(T('スマホやブラウザの AI（Claude など）に話すと、その言葉が今日のジャーナルに入るようになります。'))
     add('')
-    add(T('・AI にできるのは、読む・入れる・自分が入れた言葉を直す・画像を付けるだけです。設定（g H）で1つずつ止められます。'))
+    add(T('・AI にできるのは、読む・入れる・自分が入れた言葉を直す・画像を付けるだけです。設定（g T）で1つずつ止められます。'))
     add(T('・almanote を開いている間だけつながります。'))
     add(T('・入口には、無料の ngrok を使います。メールか Google などのアカウントで登録します。'))
     add('')
     add(T('5分くらいで終わります。'))
   end,
-  foot = function() return T('Enter 始める   Esc あとで（設定 g H からできます）') end,
+  foot = function() return T('Enter 始める   Esc あとで（設定 g T からできます）') end,
   enter = function()
     if tunnel.have(on.conf) then return go('open') end
     go(tunnel.ngrok_exe() and 'token' or 'install')
@@ -320,7 +320,7 @@ end
 
 --- 練習の終わりに、続けてつなぐか聞く
 function M.offer()
-  return require('almanote.menu').choose({ T('スマホやブラウザの AI とつなぎますか？（5分くらい）'), '', T('AI に話した言葉が、そのまま今日のジャーナルに入るようになります。'), T('つながなくても、almanote は全部使えます。あとからでも、設定（g H）でできます。') },
+  return require('almanote.menu').choose({ T('スマホやブラウザの AI とつなぎますか？（5分くらい）'), '', T('AI に話した言葉が、そのまま今日のジャーナルに入るようになります。'), T('つながなくても、almanote は全部使えます。あとからでも、設定（g T）でできます。') },
     { T('つなぐ'), T('あとで') }, 1, T('↑↓ で選んで Enter')) == 1
 end
 

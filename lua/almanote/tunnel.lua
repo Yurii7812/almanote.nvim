@@ -190,7 +190,7 @@ end
 function M.setup(conf)
   if ngrok(conf) then return true end
   if vim.fn.has('win32') == 1 then
-    say(T('先に、almanote を開いて g H の「AI とつなぐ」で用意してください。'))
+    say(T('先に、almanote を開いて g T の「AI とつなぐ」で用意してください。'))
     return false
   end
   local ts, _, d = ready()

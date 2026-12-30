@@ -1,4 +1,4 @@
--- 設定。初めの値 ＜ ~/.config/almanote/config.lua（手で書く） ＜ settings.json（gH で変えたもの）
+-- 設定。初めの値 ＜ ~/.config/almanote/config.lua（手で書く） ＜ settings.json（gT で変えたもの）
 local M = {}
 local fn, uv = vim.fn, vim.uv
 
@@ -8,20 +8,20 @@ M.DEFAULT = {
   font = 0, -- 文字の大きさ。0 なら端末のまま（変えられるのは Konsole・kitty・Alacritty）
   lines = 30, -- 何行ごとに区切るか
   write_at = 0.75, -- 書いている行を、画面の上からどのくらいの所に置くか（1 なら Vim の普通の動き）
-  show_time = false, -- 行の先頭に、書いた時刻を出すか（gt で切り替え）
+  show_time = false, -- 行の先頭に、書いた時刻を出すか（gt の小さい窓で切り替え）
   left = 0.6, -- 書く画面（gm）の左の幅。0.5 で半分ずつ
   wrap = true, -- 長い文（音声入力など）を貼った時、句読点と改行・空行を入れるか（句読点は道具がある時）
   breaks = true, -- wrap の時、改行・空行も入れるか。false なら句読点だけ
   links = true, -- URL を貼った時、ページのタイトルとサムネイルを取ってくるか
   thumb = 12, -- サムネイルの高さ（行）
   image_width = 0.5, -- 画像を、窓の幅のどのくらいで出すか
-  arrows = true, -- Ctrl＋矢印で、上下の階層・前後の日付へ動く（gT で切り替え）
+  arrows = true, -- Ctrl＋矢印で、上下の階層・前後の日付へ動く（gt で切り替え）
   ime = true, -- ノーマルモードに戻ったら日本語入力を切る
   web = false, -- 開いている間、外の AI（スマホなど）からの入口も開いておくか
   mcp = { read = true, add = true, fix = true, attach = true }, -- AI に許すこと
 }
 
---- gH で変えられるもの。range は { 小さい方, 大きい方, 一押しの幅 }
+--- gT で変えられるもの。range は { 小さい方, 大きい方, 一押しの幅 }
 M.ITEMS = {
   { section = '表示' },
   { key = 'lang', label = '言語', choices = { 'ja', 'en', 'ru' }, help = '画面の言葉。ノートの中身は書き換わりません' },
@@ -29,7 +29,7 @@ M.ITEMS = {
   { key = 'font', label = '文字の大きさ', range = { 8, 40, 1 }, from = 12, help = '←→ で変え、0 で端末のままに戻す。almanote を閉じると、端末の大きさも元に戻ります' },
   { key = 'left', label = '書く画面の左の幅', range = { 0.3, 0.8, 0.05 }, percent = true, help = 'gm の左の窓の幅' },
   { key = 'write_at', label = '書いている行の高さ', range = { 0.3, 1, 0.05 }, percent = true, help = '画面の上からどのくらいの所で書くか。100% で一番下' },
-  { key = 'show_time', label = '書いた時刻', help = '行の先頭に時刻を出す。gt でも切り替わります' },
+  { key = 'show_time', label = '書いた時刻', help = '行の先頭に時刻を出す。gt の小さい窓でも切り替えられます' },
   { key = 'image_width', label = '画像の幅', range = { 0.2, 1, 0.1 }, percent = true, help = '窓の幅のどのくらいで画像を出すか' },
   { key = 'thumb', label = 'サムネイルの高さ', range = { 4, 30, 2 }, help = 'ページの URL を貼った時のサムネイルの行数' },
   { section = '書く' },
@@ -38,6 +38,7 @@ M.ITEMS = {
   { key = 'wrap', label = '句読点と改行', help = 'Space でオン・オフ、←→ で「句読点」と「句読点・改行」。ジャーナルに長い文を貼ると（音声入力など）、、。？を足して、読みやすい所に空行を入れる。u で元に戻る。初めてオンにすると句読点の道具を入れる（約200MB）' },
   { key = 'links', label = 'URL のタイトルを取ってくる', help = 'URL を貼ると、そのページへアクセスして、タイトルとサムネイルを付ける' },
   { section = '場所' },
+  { act = 'usb', label = 'スマホ（USB）', help = 'Enter で、USB でつないだスマホ（almanote lite）と合わせる' },
   { act = 'vault', label = 'vault', help = 'Enter で、書いたものを置くフォルダを変える' },
   { section = 'AI（MCP）' },
   { act = 'connect', label = 'AI とつなぐ', help = 'Enter で、スマホやブラウザの AI（Claude など）とつなぐ。初めてなら、用意から案内します' },
@@ -51,10 +52,11 @@ M.ITEMS = {
   { act = 'tutorial', label = '練習', help = 'Enter で、練習用のノートを使って一通りやってみる（5分くらい）' },
 }
 
---- gT で切り替えるもの（書いている間に、よく切り替えるもの）
+--- gt で切り替えるもの（書いている間に、よく切り替えるもの）
 M.QUICK = {
   { key = 'arrows', label = 'Ctrl＋矢印で移動' },
   { key = 'wrap', label = '句読点と改行' },
+  { key = 'show_time', label = '書いた時刻' },
 }
 
 local function file() return fn.stdpath('config') .. '/settings.json' end
@@ -93,7 +95,7 @@ local function saved()
   return ok and type(t) == 'table' and t or shut
 end
 
---- 今の設定と、config.lua を読めなかった時の理由。キーなど gH に無いものも入る
+--- 今の設定と、config.lua を読めなかった時の理由。キーなど gT に無いものも入る
 function M.load()
   local conf, err = {}, nil
   local p = fn.stdpath('config') .. '/config.lua'
@@ -117,7 +119,7 @@ function M.load()
   return conf, err
 end
 
---- gH で変えた値を覚える
+--- gT で変えた値を覚える
 function M.save(conf, key, v)
   put(conf, key, v)
   local s = saved()
@@ -126,7 +128,7 @@ function M.save(conf, key, v)
   require('almanote.tree').write(file(), vim.json.encode(s) .. '\n')
 end
 
---- gH か config.lua で、もう決めてあるか
+--- gT か config.lua で、もう決めてあるか
 function M.chosen(key)
   if M.get(saved(), key) ~= nil then return true end
   local ok, r = pcall(dofile, fn.stdpath('config') .. '/config.lua')

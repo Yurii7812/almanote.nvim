@@ -40,7 +40,7 @@ M.STEPS = {
   { text = '今度は g u で、一つ上の「週」へ上がります。', more = '日 → 週 → 月 → 年 と、上へ行くほど短くなります。', need = 'n', done = function() return dates.kind(name()) == 'week' end },
   { text = 'ここでも g m です。左にその日を見ながら、右にその日の結論を1行書いてください。', more = '月も年も、同じやり方です。', need = 'n', free = true, done = function(s) return s.kind == 'up' and listed(s) end },
   { text = 'Ctrl+Q で終えて、g j で今日に戻ります。', more = 'g j は、どこにいても今日のページの一番下へ行きます。', need = 'n', free = true, done = function(s) return not s.kind and name() == dates.today() end },
-  { text = 'これで一通りです。Enter で練習を終えます。', more = 'アプリを閉じるには、Esc のあと :q と打って Enter。設定（g H）から、いつでもまた練習できます。', last = true, done = function() end },
+  { text = 'これで一通りです。Enter で練習を終えます。', more = 'アプリを閉じるには、Esc のあと :q と打って Enter。設定（g T）から、いつでもまた練習できます。', last = true, done = function() end },
 }
 
 --- 幅 w に収まるように折り返す。空白のある言葉では、単語の途中で切らない
@@ -178,7 +178,7 @@ end
 
 --- 初めての起動で、練習するか聞く
 function M.offer()
-  local n = require('almanote.menu').choose({ T('使い方を練習しますか？（5分くらい）'), '', T('練習用のノートを使うので、自分のノートは汚れません。'), T('あとからでも、設定（g H）か almanote --tutorial でできます。') },
+  local n = require('almanote.menu').choose({ T('使い方を練習しますか？（5分くらい）'), '', T('練習用のノートを使うので、自分のノートは汚れません。'), T('あとからでも、設定（g T）か almanote --tutorial でできます。') },
     { T('練習する'), T('すぐに書き始める') }, 1, T('↑↓ で選んで Enter'))
   return n == 1
 end

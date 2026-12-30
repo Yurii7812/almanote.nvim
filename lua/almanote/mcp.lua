@@ -170,7 +170,7 @@ local TOOLS = {
 -- 前の名前（almalog）の時の道具の名前。つなぎ直していない AI アプリからも使えるように
 local OLD = { list_almalog = 'list_journal', read_almalog = 'read_journal', search_almalog = 'search_journal' }
 
--- 設定（gH）で止められるもの
+-- 設定（gT）で止められるもの
 local ALLOW = { list_journal = 'read', read_journal = 'read', search_journal = 'read', add_journal = 'add', fix_journal = 'fix', undo_journal = 'fix', attach_journal = 'attach' }
 
 local LINK = '%[%[(%d%d%d%d%-%d%d%-%d%d)%((%d+)%)%]%]' -- [[2026-12-22(1)]]
@@ -191,7 +191,7 @@ function M.new(opts)
   local function file(name) return opts.dir .. '/' .. name .. '.md' end
   local per = opts.lines or 30
   local conf = {}
-  --- 設定は、使うたびに読む（gH で変えたらすぐ効くように）
+  --- 設定は、使うたびに読む（gT で変えたらすぐ効くように）
   local function refresh()
     if not opts.conf then return end
     conf = opts.conf()
@@ -441,7 +441,7 @@ function M.new(opts)
   --- 送るページから届いたもの
   function self.receive(tmp, name)
     refresh()
-    if not allowed('attach_journal') then return nil, 'gH の設定で、添付が止められています' end
+    if not allowed('attach_journal') then return nil, 'gT の設定で、添付が止められています' end
     local line, why = require('almanote.attach').put(opts.dir, tmp, name)
     if not line then return nil, why end
     return attach(line)
@@ -646,7 +646,7 @@ function M.new(opts)
       end
       local function no(text) return ok({ content = { { type = 'text', text = text } }, isError = true }) end
       if ALLOW[tool] == 'read' and blind() then return no('本人が、あなたには読めないように設定しています。書き込むことだけができます') end
-      if not allowed(tool) then return no('本人が、設定（gH）でこれを止めています。使いたい時は、本人に gH で「' .. ({ read = '読む・探す', add = '入れる', fix = '直す・取り消す', attach = '添付' })[ALLOW[tool]] .. '」をオンにしてもらってください') end
+      if not allowed(tool) then return no('本人が、設定（gT）でこれを止めています。使いたい時は、本人に gT で「' .. ({ read = '読む・探す', add = '入れる', fix = '直す・取り消す', attach = '添付' })[ALLOW[tool]] .. '」をオンにしてもらってください') end
       if tool == 'add_journal' and (seen ~= manual.read(conf.lang) or os.time() - seen_at > 1800) then
         return no('まだ入れていません。下の「書き方のマニュアル」に合わせて改行・空行・区切りを整え（言葉は変えない）、もう一度 add_journal を呼んでください。\n\n' .. self.read_manual())
       end

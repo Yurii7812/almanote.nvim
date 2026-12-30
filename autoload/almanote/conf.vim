@@ -15,11 +15,13 @@ export const ITEMS = [
   {key: 'wrap', label: '句読点と改行'},
   {key: 'links', label: 'URL のタイトルを取ってくる'},
   {key: 'vault', label: 'vault'},
+  {key: 'usb', label: 'スマホ（USB）'},
 ]
-# gT で切り替えるもの
+# gt で切り替えるもの
 export const QUICK = [
   {key: 'arrows', label: 'Ctrl＋矢印で移動'},
   {key: 'wrap', label: '句読点と改行'},
+  {key: 'show_time', label: '書いた時刻'},
 ]
 export const LANGS = {ja: '日本語', en: 'English', ru: 'Русский'}
 export var conf: dict<any> = copy(DEFAULT)

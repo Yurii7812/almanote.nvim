@@ -1,7 +1,8 @@
 vim9script
-# 探す画面（gs・gr）と、設定（gH）
+# 探す画面（gs・gr）と、設定（gT）
 import autoload './doc.vim'
 import autoload './conf.vim'
+import autoload './usb.vim'
 
 const T = conf.T
 const MAX = 500
@@ -386,6 +387,9 @@ def Shown(it: dict<any>, dir: string): string
   if it.key == 'vault'
     return fnamemodify(dir, ':~')
   endif
+  if it.key == 'usb'
+    return T('開く')
+  endif
   const v = conf.conf[it.key]
   if it.key == 'wrap'
     return T(!v ? 'オフ' : conf.conf.breaks ? '句読点・改行' : '句読点')
@@ -421,7 +425,8 @@ def Box(title: string): dict<any>
   return {title: ' ' .. title .. ' ', border: [], borderchars: ['─', '│', '─', '│', '╭', '╮', '╯', '╰'], highlight: 'Normal', borderhighlight: ['AlmanoteBorder'], padding: [0, 1, 0, 1], cursorline: true, mapping: false, drag: false, zindex: 200, maxheight: &lines - 4}
 enddef
 export def Settings(dir: string, Changed: func(string), Vault: func())
-  const items = conf.ITEMS
+  # スマホ（USB）は、道具（almanote-usb）がある時だけ出す
+  const items = filter(copy(conf.ITEMS), (_, it) => it.key != 'usb' || usb.Command() != '')
   const Draw = (): list<string> => {
     const w = max(mapnew(items, (_, it) => strdisplaywidth(T(it.label)))) + 3
     return mapnew(items, (_, it) => T(it.label) .. repeat(' ', w - strdisplaywidth(T(it.label))) .. Shown(it, dir)) + ['', T('↑↓ 選ぶ  ←→ 変える  Enter 開く・変える  Esc 閉じる')]
@@ -449,6 +454,12 @@ export def Settings(dir: string, Changed: func(string), Vault: func())
       popup_close(id)
       timer_start(0, (_) => Vault())
       return true
+    elseif it.key == 'usb'
+      if index(["\<CR>", ' '], key) >= 0
+        popup_close(id)
+        timer_start(0, (_) => usb.Open(dir))
+        return true
+      endif
     elseif index(["\<CR>", ' '], key) >= 0 && it.key == 'colors'
       popup_close(id)
       ColorList(dir, Changed, Vault)
@@ -469,8 +480,8 @@ export def Settings(dir: string, Changed: func(string), Vault: func())
   const id = popup_create(Draw(), extend(Box(T('設定')), {filter: Filter, filtermode: 'a', minwidth: 50, callback: (_, _) => 0}))
   win_execute(id, 'call cursor(' .. (at + 1) .. ', 1)')
 enddef
-# gT: よく切り替えるものだけの、小さい窓
-export def Quick()
+# gt: よく切り替えるものだけの、小さい窓
+export def Quick(Changed: func(string))
   var k = 0
   const items = conf.QUICK
   const Draw = (): list<string> => {
@@ -492,6 +503,7 @@ export def Quick()
           [name, v] = Punct(key != "\<CR>" && key != ' ')
         endif
         conf.Save(name, v)
+        Changed(name)
       catch
         echomsg 'almanote: ' .. T('設定を保存できませんでした: ') .. v:exception
       endtry
@@ -500,7 +512,7 @@ export def Quick()
     win_execute(id, 'call cursor(' .. (k + 1) .. ', 1)')
     return true
   }
-  popup_create(Draw(), extend(Box('gT'), {filter: Filter, filtermode: 'a'}))
+  popup_create(Draw(), extend(Box('gt'), {filter: Filter, filtermode: 'a'}))
 enddef
 # 色の一覧。動かすと、その場で試せる
 def ColorList(dir: string, Changed: func(string), Vault: func())
