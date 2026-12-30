@@ -324,11 +324,19 @@ function M.made_here(lines, from, row, note, body)
   while body[i] and not body[i]:match('%S') do i = i + 1 end
   local to = (body[i] or ''):match('^%[[^%]]*%]%(([^)]*)%)$')
   if not to then return false end
-  local p, b = to:match('^(.-)%.md#(%d+)$')
+  local p, b = to:match('^(.-)%.md#(r?%d+)$')
   p = p or to:match('^(.-)%.md$')
   if p ~= from then return false end
   if not b then return true end
   local after, marks = nil, 0
+  -- 行の目印（r1 など）なら、その下の最初の note へのリンク
+  if b:sub(1, 1) == 'r' then
+    for k, l in ipairs(lines) do
+      if l == '<a id="' .. b .. '"></a>' then after = k
+      elseif after and l:find('](' .. note .. '.md', 1, true) and not M.item(l) then return k == row end
+    end
+    return false
+  end
   for k, l in ipairs(lines) do
     local id = M.mark_id(l)
     if after and id then

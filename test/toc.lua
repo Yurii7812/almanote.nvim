@@ -66,7 +66,7 @@ local function float_text()
   end
   return table.concat(out, '\n')
 end
-assert(float_text():find('2026-12-20(1)', 1, true), float_text())
+assert(float_text():find('2026%-12%-20  靴を買う'), float_text())
 local function send(k) api.nvim_feedkeys(vim.keycode(k), 'mt', false) api.nvim_feedkeys('', 'x', false) end
 -- 探す画面のキーは、入力の窓で
 local function press(lhs) fn.maparg(lhs, 'n', false, true).callback() end
@@ -76,13 +76,26 @@ press('<CR>')
 local lines = table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n')
 assert(lines:find('[靴の話](2026-12-20.md#1)', 1, true), lines)
 
+-- gr の行：選んだ行に目印が付き、そこへのリンクが入る
+do
+  vim.cmd('silent write')
+  M._open_name('2026-12-21')
+  key('gr') press('<Tab>') press('<CR>')
+  local t = table.concat(api.nvim_buf_get_lines(0, 0, -1, false), '\n')
+  local d, r = t:match('%[(2026%-12%-%d%d)%(%d+%)%]%(2026%-12%-%d%d%.md#(r%d+)%)')
+  assert(d and r, t)
+  has(d, '<a id="' .. r .. '"></a>')
+  vim.cmd('silent undo | silent write')
+  key('gr') press('<Tab>') press('<Esc>')
+end
+
 -- Tab の選び方は、Esc で閉じても覚えている
 key('gr')
-assert(float_text():find('靴の話', 1, true) and not float_text():find('2026-12-20(1)', 1, true), float_text())
+assert(float_text():find('靴の話', 1, true) and not float_text():find('2026%-12%-20  靴を買う'), float_text())
 press('<Tab>')
 press('<Esc>')
 key('gr')
-assert(float_text():find('2026-12-20(1)', 1, true), float_text())
+assert(float_text():find('2026%-12%-20  靴を買う'), float_text())
 press('<Esc>')
 
 -- gs は何も打たなくても一覧が出る。選んだ言葉は履歴に残り、Ctrl+↑↓ で呼び出す
@@ -138,10 +151,10 @@ key('gn')
 local a = untitled()[1]
 assert(doc.untitled(a), a)
 eq(api.nvim_get_current_line(), ('[%s](%s.md)'):format(a, a))
-local back = raw(a):match('%[2026%-12%-23%((%d+)%)%]%(2026%-12%-23%.md#%d+%)')
-eq(raw(a), ('# %s\n\n[2026-12-23(%s)](2026-12-23.md#%s)\n'):format(a, back, back))
-has('2026-12-23', '<a id="' .. back .. '"></a>')
-assert(raw('2026-12-23'):gsub('<time [^>]*></time>', ''):find(('二つ目の話\n\n[%s](%s.md)'):format(a, a), 1, true))
+local back = raw(a):match('%[2026%-12%-23%((%d+)%)%]%(2026%-12%-23%.md#r%d+%)')
+eq(raw(a), ('# %s\n\n[2026-12-23(%s)](2026-12-23.md#r%s)\n'):format(a, back, back))
+has('2026-12-23', '<a id="r' .. back .. '"></a>')
+assert(raw('2026-12-23'):gsub('<time [^>]*></time>', ''):find(('二つ目の話\n\n<a id="r%s"></a>\n[%s](%s.md)'):format(back, a, a), 1, true), raw('2026-12-23'))
 -- 同じ秒にもう一つ作っても、上書きしない
 fn.search('一つ目の話')
 key('gn')
@@ -152,7 +165,7 @@ M._open_name(a)
 api.nvim_buf_set_lines(0, -1, -1, false, { '一つ目の考え', '', '---', '', '二つ目の考え' })
 fn.search('二つ目の考え')
 key('gA')
-eq(vim.list_slice(buflines(), 1, 8), { '# ' .. a, '', ('[2026-12-23(%s)](2026-12-23.md#%s)'):format(back, back), '', doc.TOC, '- [1](#1) 二つ目の考え', '', doc.BODY })
+eq(vim.list_slice(buflines(), 1, 8), { '# ' .. a, '', ('[2026-12-23(%s)](2026-12-23.md#r%s)'):format(back, back), '', doc.TOC, '- [1](#1) 二つ目の考え', '', doc.BODY })
 eq(api.nvim_get_current_line(), '二つ目の考え')
 assert(vim.list_contains(buflines(), doc.BODY))
 fn.search('一つ目の考え', 'w')
@@ -227,9 +240,9 @@ day('2026-12-22', { doc.JOURNAL, '', '上の文' })
 M._open_name('2026-12-22')
 fn.search('上の文')
 key('gn')
-local got = vim.list_slice(buflines(), fn.line('.') - 2, fn.line('.'))
-eq({ got[1], got[2] }, { '上の文', '' })
-assert(got[3]:match('^%[無題'), got[3])
+local got = vim.list_slice(buflines(), fn.line('.') - 3, fn.line('.'))
+eq({ got[1], got[2], got[3] }, { '上の文', '', '<a id="r1"></a>' }) -- 戻りのリンクの目印は、入れた行の上
+assert(got[4]:match('^%[無題'), got[4])
 vim.wait(1500)
 
 -- 端切れをくっつけた週は「第1〜2週」

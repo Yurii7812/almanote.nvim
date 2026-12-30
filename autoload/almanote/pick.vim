@@ -45,6 +45,24 @@ export def Lines(dir: string, names: list<string>): list<dict<any>>
   endfor
   return out
 enddef
+# gr: 日のジャーナルの行。1行ずつ選ぶ
+export def Journal(dir: string, names: list<string>): list<dict<any>>
+  var out: list<dict<any>> = []
+  for f in Files(dir, filter(copy(names), (_, n) => doc.Kind(n) == 'day'))
+    const start = index(f.lines, doc.JOURNAL)
+    if start < 0
+      continue
+    endif
+    for i in reverse(doc.Span(start + 2, len(f.lines)))
+      const l = f.lines[i - 1]
+      const text = Readable(l)
+      if doc.Text(text) && !doc.IsMark(l) && l !~ '^\s*---\+\s*$'
+        add(out, {name: f.name, label: f.name, file: f.lines, lnum: i, line: i, raw: l, rows: [[i, text]], low: tolower(text), id: 0, first: i, last: i})
+      endif
+    endfor
+  endfor
+  return out
+enddef
 # 全部の日の、ジャーナルの区切りずつ
 export def Blocks(dir: string, names: list<string>, size: number): list<dict<any>>
   var out: list<dict<any>> = []

@@ -401,12 +401,26 @@ export def MadeHere(lines: list<string>, from: string, row: number, note: string
     i += 1
   endwhile
   const to = matchstr(L(body, i), '^\[[^\]]*\](\zs[^)]*\ze)$')
-  const m = matchlist(to, '^\(.\{-}\)\.md\%(#\(\d\+\)\)\=$')
+  const m = matchlist(to, '^\(.\{-}\)\.md\%(#\(r\=\d\+\)\)\=$')
   if empty(m) || m[1] !=# from
     return false
   endif
   if m[2] == ''
     return true
+  endif
+  # 行の目印（r1 など）なら、その下の最初の note へのリンク
+  if m[2][0] == 'r'
+    var seen = false
+    var n = 0
+    for l in lines
+      n += 1
+      if l ==# '<a id="' .. m[2] .. '"></a>'
+        seen = true
+      elseif seen && stridx(l, '](' .. note .. '.md') >= 0 && empty(Item(l))
+        return n == row
+      endif
+    endfor
+    return false
   endif
   const b = str2nr(m[2])
   var after = false

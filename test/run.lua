@@ -536,10 +536,10 @@ eq(settings.load().lines, 30)
 vim.fn.writefile({ "return { lines = 20, left = 'x', keys = { up = 'K' }, mcp = { fix = false } }" }, cfg .. '/config.lua')
 local sc = settings.load()
 eq({ sc.lines, sc.left, sc.keys.up, sc.mcp.fix, sc.mcp.add }, { 20, 0.6, 'K', false, true })
-settings.save(sc, 'lines', 40)
+settings.save(sc, 'thumb', 20)
 settings.save(sc, 'mcp.attach', false)
 sc = settings.load()
-eq({ sc.lines, sc.mcp.attach, sc.mcp.fix }, { 40, false, false })
+eq({ sc.thumb, sc.mcp.attach, sc.mcp.fix }, { 20, false, false })
 vim.fn.writefile({ '{ "lines": 9999, "lang": "xx", "ime": 3' }, cfg .. '/settings.json') -- 壊れている
 eq(settings.load().lines, 20)
 vim.fn.writefile({ '{ "lines": 9999, "lang": "xx", "ime": 3 }' }, cfg .. '/settings.json') -- 範囲の外
@@ -578,7 +578,7 @@ do
     eq(settings.load().mcp.read, false)
   end
   vim.fn.writefile({ '{ こわれた' }, p)
-  settings.save(settings.load(), 'lines', 40)
+  settings.save(settings.load(), 'thumb', 20)
   eq(settings.load().mcp.read, false)
   vim.fn.writefile(keep, p)
 end

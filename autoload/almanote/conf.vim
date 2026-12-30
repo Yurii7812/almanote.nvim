@@ -10,7 +10,6 @@ export const ITEMS = [
   {key: 'left', label: '書く画面の左の幅', range: [0.3, 0.8, 0.05]},
   {key: 'write_at', label: '書いている行の高さ', range: [0.3, 1.0, 0.05]},
   {key: 'show_time', label: '書いた時刻'},
-  {key: 'lines', label: '1ブロックの行数', range: [10, 100, 5]},
   {key: 'ime', label: '日本語入力を自動で切る'},
   {key: 'wrap', label: '句読点と改行'},
   {key: 'links', label: 'URL のタイトルを取ってくる'},

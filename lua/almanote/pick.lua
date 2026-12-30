@@ -44,6 +44,25 @@ local function files(dir)
 end
 
 --- 全部のファイルの、1行ずつ
+--- gr: 日のジャーナルの行。1行ずつ選ぶ
+function M.journal(dir)
+  local out = {}
+  for _, f in ipairs(files(dir)) do
+    local start
+    for i, l in ipairs(f.lines) do if l == doc.JOURNAL then start = i break end end
+    if dates.kind(f.name) == 'day' and start then
+      for i = #f.lines, start + 1, -1 do
+        local l = f.lines[i]
+        local text = M.plain(l)
+        if text:match('%S') and not doc.is_mark(l) and not doc.is_rule(l) then
+          out[#out + 1] = { name = f.name, label = f.name, file = f.lines, lnum = i, line = i, raw = l, rows = { { i, text, text:lower() } }, low = text:lower() }
+        end
+      end
+    end
+  end
+  return out
+end
+
 function M.lines(dir)
   local out = {}
   for _, f in ipairs(files(dir)) do

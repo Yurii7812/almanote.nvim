@@ -1962,22 +1962,31 @@ export def Search()
   pick.Open({title: T('検索'), enter: T('そこへ飛ぶ'), tab: T('目次'), items: pick.Lines(dir, Names_()), again: true, keep: 'gs', Render: Decorate, Choose: Jump,
     Other: () => ({title: T('目次を検索'), enter: T('本文へ飛ぶ'), tab: T('本文'), items: pick.Toc(dir, Names_()), Render: Decorate, Choose: Jump})})
 enddef
-# 日のファイルに、区切りの目印 id を付ける（もうあれば何もしない）
-def MarkBlock(name: string, id: number)
+# 日のファイルの、その行に飛び先の目印を付ける。返すのは目印の名前（r1 など）。行が無くなっていれば ''
+def AnchorLine(name: string, lnum: number, raw: string): string
   const p = Path(name)
-  const raw = doc.Raw(p)
-  if match(raw, '<a id="' .. id .. '"></a>') >= 0
-    return
-  endif
   const buf = bufnr('^' .. escape(p, '.*[]^$~\') .. '$')
-  if buf > 0 && has_key(st, buf) && bufloaded(buf)
-    Put(buf, doc.EnsureMarks(Lines(buf), conf.conf.lines, id))
+  const open = buf > 0 && has_key(st, buf) && bufloaded(buf)
+  const e = open ? [] : doc.Entries(doc.Raw(p))
+  const lines = open ? Lines(buf) : doc.Texts(e)
+  var at = 0
+  for i in doc.Span(1, len(lines))
+    if lines[i - 1] ==# raw && (at == 0 || abs(i - lnum) < abs(at - lnum))
+      at = i
+    endif
+  endfor
+  if at == 0
+    return ''
+  endif
+  const [new, id] = doc.Anchor(lines, at)
+  if open
+    Put(buf, new)
     After(buf)
     Save(buf)
   else
-    const e = doc.Entries(raw)
-    doc.Write(p, doc.Join(doc.Update(e, doc.EnsureMarks(doc.Texts(e), conf.conf.lines, id), doc.Now(), {})))
+    doc.Write(p, doc.Join(doc.Update(e, new, doc.Now(), {})))
   endif
+  return id
 enddef
 # カーソルの下（空の行ならそこ）に、リンクの行を入れる
 def PutLink(buf: number, link0: string)
@@ -2010,7 +2019,7 @@ def PutLink(buf: number, link0: string)
   Goto(at + (gap ? 1 : 0), match(link, '\[[^\[]*$') + 1)
   SaveSoon()
 enddef
-# gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
+# gr: ジャーナルの行（Tab で目次）を探して、カーソルの下にリンクを入れる
 export def LinkBlock()
   const buf = bufnr()
   if NameOf() == ''
@@ -2018,54 +2027,47 @@ export def LinkBlock()
     return
   endif
   SaveAll()
-  const list = pick.Blocks(dir, Names_(), conf.conf.lines)
+  const list = pick.Journal(dir, Names_())
   if empty(list)
     Say(T('ジャーナルにまだ何も書いてありません'))
     return
   endif
   const Put_ = (it: dict<any>, _: list<string>) => {
-    const id: number = has_key(it, 'block') ? it.block : it.id
-    MarkBlock(it.name, id)
-    var link = printf('[%s](%s.md#%d)', get(it, 'title', it.label), it.name, id)
+    var id = string(get(it, 'block', 0))
+    var label = get(it, 'title', it.label)
+    if has_key(it, 'line')
+      id = AnchorLine(it.name, it.line, it.raw)
+      if id == ''
+        Say(T('中身が変わりました。もう一度押してください'))
+        return
+      endif
+      label = printf('%s(%s)', it.name, id[1 :])
+    endif
+    var link = printf('[%s](%s.md#%s)', label, it.name, id)
     PutLink(buf, link)
   }
   pick.Open({title: T('リンク'), enter: T('下に入れる'), tab: T('目次'), items: list, keep: 'gr', Render: Decorate, Choose: Put_,
-    Other: () => ({title: T('目次を引用'), enter: T('下に入れる'), tab: T('ブロック'), items: pick.Toc(dir, Names_()), Render: Decorate, Choose: Put_})})
+    Other: () => ({title: T('目次を引用'), enter: T('下に入れる'), tab: T('行'), items: pick.Toc(dir, Names_()), Render: Decorate, Choose: Put_})})
 enddef
 
 # ---------------------------------------------------------------- リンク
 # gn で作るファイルの一番上に書く、作った所へのリンク。日ならカーソルのブロックへ（目印が無ければ付ける）
-def BackLink(buf: number): string
+def BackLink(buf: number, link: string): string
   const name = NameOf(buf)
   if doc.Kind(name) == 'day'
-    const row = line('.')
-    var at = row
-    while at <= line('$') && doc.IsMark(getline(at))
-      at += 1
-    endwhile
-    const it = doc.Item(getline('.'))
-    const id: number = empty(it) ? doc.BlockAt(Lines(buf), at, conf.conf.lines) : it[0]
-    if id == 0
-      return printf('[%s](%s.md)', name, name)
-    endif
-    const old = Lines(buf)
-    const new = doc.EnsureMarks(old, conf.conf.lines, id)
-    if !empty(new) && new != old
-      # 上に目印が入った分、カーソルは同じ文の上に
-      const col = col('.')
-      var down = 0
-      var k = 0
-      for l in new
-        if k < row && k < len(old) && l ==# old[k]
-          k += 1
-        elseif k < row
-          down += 1
-        endif
-      endfor
-      Put(buf, new)
-      cursor(row + down, col)
-    endif
-    return printf('[%s(%d)](%s.md#%d)', name, id, name, id)
+    const lines = Lines(buf)
+    const start = index(lines, doc.JOURNAL)
+    for i in doc.Span(start + 2, len(lines))
+      if start >= 0 && stridx(lines[i - 1], link) >= 0
+        const [new, id] = doc.Anchor(lines, i)
+        const row = line('.')
+        const col = col('.')
+        Put(buf, new)
+        cursor(row + (len(new) > len(lines) && i <= row ? 1 : 0), col)
+        return printf('[%s(%s)](%s.md#%s)', name, id[1 :], name, id)
+      endif
+    endfor
+    return printf('[%s](%s.md)', name, name)
   endif
   return printf('[%s](%s.md)', doc.Label(name), name)
 enddef
@@ -2083,8 +2085,9 @@ export def NewNote()
     n += 1
     name = stem .. '-' .. n
   endwhile
-  doc.Write(Path(name), ['# ' .. name, '', BackLink(buf), ''])
-  PutLink(buf, printf('[%s](%s.md)', name, name))
+  const link = printf('[%s](%s.md)', name, name)
+  PutLink(buf, link)
+  doc.Write(Path(name), ['# ' .. name, '', BackLink(buf, link), ''])
   Save(buf)
 enddef
 # ファイル old の名前を決め直す。ファイル・「# 名前」・全部のリンクを直す

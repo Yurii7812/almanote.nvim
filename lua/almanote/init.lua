@@ -1747,14 +1747,20 @@ function M.search()
 end
 
 --- 日のファイルに、区切りの目印 id を付ける（もうあれば何もしない）
-local function mark_block(name, id)
-  for _, l in ipairs(fn.readfile(path(name))) do if doc.mark_id(l) == id then return end end
+--- 日のファイルの、その行に飛び先の目印を付ける。返すのは目印の名前（r1 など）。行が無くなっていれば nil
+local function anchor_line(name, lnum, raw)
   local buf = fn.bufadd(path(name))
   fn.bufload(buf)
   if not base[buf] then load(buf) end
-  doc.ensure_marks(buf, M.config.lines, id)
+  local at
+  for i, l in ipairs(api.nvim_buf_get_lines(buf, 0, -1, false)) do
+    if l == raw and (not at or math.abs(i - lnum) < math.abs(at - lnum)) then at = i end
+  end
+  if not at then return end
+  local id = doc.anchor(buf, at)
   after_sync(buf)
   save(buf)
+  return id
 end
 
 --- カーソルの下（空の行ならそこ）に、リンクの行を入れる
@@ -1786,37 +1792,46 @@ local function put_link(buf, link)
   save_soon(buf)
 end
 
---- gr: 区切り（Tab で目次）を探して、カーソルの下にリンクを入れる
+--- gr: ジャーナルの行（Tab で目次）を探して、カーソルの下にリンクを入れる
 function M.link_block()
   local buf = api.nvim_get_current_buf()
   if not name_of(buf) then return say(T('almanote のファイルで使います')) end
   save_all()
-  local items = fn.isdirectory(M.dir) == 1 and pick.blocks(M.dir, M.config.lines) or {}
+  local items = fn.isdirectory(M.dir) == 1 and pick.journal(M.dir) or {}
   if #items == 0 then return say(T('ジャーナルにまだ何も書いてありません')) end
   local function choose(it)
-      local id = it.block or it.id
-      mark_block(it.name, id)
-      local link = ('[%s](%s.md#%d)'):format(it.title or it.label, it.name, id)
+      local id, label = it.block, it.title
+      if it.line then
+        id = anchor_line(it.name, it.line, it.raw)
+        if not id then return say(T('中身が変わりました。もう一度押してください')) end
+        label = ('%s(%s)'):format(it.name, id:sub(2))
+      end
+      local link = ('[%s](%s.md#%s)'):format(label, it.name, id)
       put_link(buf, link)
   end
   pick.open({
     title = T('リンク'), enter = T('下に入れる'), tab = T('目次'), items = items, render = render, keep = 'gr', choose = choose,
     other = function()
-      return { title = T('目次を引用'), enter = T('下に入れる'), tab = T('ブロック'), items = pick.toc(M.dir), render = render, choose = choose }
+      return { title = T('目次を引用'), enter = T('下に入れる'), tab = T('行'), items = pick.toc(M.dir), render = render, choose = choose }
     end,
   })
 end
 
---- gn で作るファイルの一番上に書く、作った所へのリンク。日ならカーソルのブロックへ（目印が無ければ付ける）
-local function back_link(buf)
+--- gn で作るファイルの一番上に書く、作った所へのリンク。日なら、入れたリンクの行へ
+local function back_link(buf, link)
   local name = name_of(buf)
   if dates.kind(name) == 'day' then
-    local row, lines = api.nvim_win_get_cursor(0)[1], buf_lines(buf)
-    while doc.is_mark(lines[row] or '') do row = row + 1 end
-    local id = doc.item(api.nvim_get_current_line()) or doc.block_at(lines, row, M.config.lines)
-    if id then
-      doc.ensure_marks(buf, M.config.lines, id)
-      return ('[%s(%d)](%s.md#%d)'):format(name, id, name, id)
+    local lines, journal = buf_lines(buf), nil
+    for i, l in ipairs(lines) do
+      if l == doc.JOURNAL then journal = i
+      elseif journal and l:find(link, 1, true) then
+        local col = api.nvim_win_get_cursor(0)[2]
+        local id = doc.anchor(buf, i)
+        after_sync(buf)
+        local row = api.nvim_win_get_cursor(0)[1]
+        api.nvim_win_set_cursor(0, { row, col })
+        return ('[%s(%s)](%s.md#%s)'):format(name, id:sub(2), name, id)
+      end
     end
     return ('[%s](%s.md)'):format(name, name)
   end
@@ -1833,8 +1848,9 @@ function M.new_note()
     n = n + 1
     name = stem .. '-' .. n
   end
-  tree.write(path(name), '# ' .. name .. '\n\n' .. back_link(buf) .. '\n\n')
-  put_link(buf, ('[%s](%s.md)'):format(name, name))
+  local link = ('[%s](%s.md)'):format(name, name)
+  put_link(buf, link)
+  tree.write(path(name), '# ' .. name .. '\n\n' .. back_link(buf, link) .. '\n\n')
   save(buf)
 end
 
