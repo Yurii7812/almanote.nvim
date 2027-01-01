@@ -59,7 +59,9 @@ function M.anchor(buf, lnum)
   end
   for _, l in ipairs(lines) do max = math.max(max, tonumber(l:match('<a id="r(%d+)"></a>')) or 0) end
   local id = 'r' .. (max + 1)
-  api.nvim_buf_set_lines(buf, lnum - 1, lnum - 1, false, { ('<a id="%s"></a>'):format(id) })
+  -- 目印の行は画面では空行に見える。すぐ上が空行なら、そこに入れて空行を2つにしない
+  local blank = lines[lnum - 1] == '' and (lines[lnum - 2] or ''):match('%S') and not M.is_mark(lines[lnum - 2])
+  api.nvim_buf_set_lines(buf, blank and lnum - 2 or lnum - 1, lnum - 1, false, { ('<a id="%s"></a>'):format(id) })
   return id
 end
 
@@ -91,7 +93,34 @@ local function toc_map(lines, f)
   return out
 end
 
-function M.to_disk(lines)
+--- 「##」の見出しへの目次の行。f(頭, リンク先, 今の見出しの slug) で直す
+local function heading_links(lines, plain, f)
+  local clean = {}
+  for i, l in ipairs(plain) do clean[i] = l:gsub('<time datetime="[^"]*"></time>', '') end
+  local all, by, seen, n = M.anchors(clean), {}, {}, 0
+  for _, a in ipairs(all) do
+    by[a.title] = by[a.title] or {}
+    table.insert(by[a.title], a.slug)
+  end
+  return toc_map(lines, function(l)
+    local head, t, url = l:match('^(%s*%- %[(.*)%]%(#)([^)]*)%)$')
+    if not head or url:match('^%d+$') then return l end
+    n, seen[t] = n + 1, (seen[t] or 0) + 1
+    return f(head, url, by[t] and by[t][seen[t]], all[n] and all[n].slug) or l
+  end)
+end
+
+--- 画面の中の形の行 row を、リンク先を付けた形にする
+function M.with_url(lines, row)
+  return heading_links(lines, lines, function(head, url, slug, at)
+    if url == '' and (slug or at) then return head .. (slug or at) .. ')' end
+  end)[row]
+end
+
+function M.to_disk(lines, plain)
+  lines = heading_links(lines, plain or lines, function(head, url, slug, at)
+    if url == '' and (slug or at) then return head .. (slug or at) .. ')' end
+  end)
   return toc_map(lines, function(l)
     local id, len, ind = M.item(l)
     if not id then return l end
@@ -102,6 +131,9 @@ function M.to_disk(lines)
 end
 
 function M.from_disk(lines)
+  lines = heading_links(lines, lines, function(head, url, slug)
+    if url == slug then return head .. ')' end
+  end)
   return toc_map(lines, function(l)
     local n, m = l:match('^%s*%- %[(%d+)%]%(#(%d+)%)')
     if n and n == m then return l end -- 前の形
@@ -317,48 +349,13 @@ function M.block_at(lines, row, size)
   return hit
 end
 
---- ファイル from の row 行にある note へのリンクが、gn で note を作った場所のものか。body は note の中身。
---- note の「# 名前」の下のリンク [..](P.md) か (P.md#B) を見る。from が P で、B があれば、
---- ブロック B の目印より後で最初の note へのリンクで、ブロック B の中（後から目印が増えた分は、次のブロックまで）
-function M.made_here(lines, from, row, note, body)
-  local i = M.head(body) + 1
-  if (body[i] or ''):match('^# ') then i = i + 1 end
-  while body[i] and not body[i]:match('%S') do i = i + 1 end
-  local to = (body[i] or ''):match('^%[[^%]]*%]%(([^)]*)%)$')
-  if not to then return false end
-  local p, b = to:match('^(.-)%.md#(r?%d+)$')
-  p = p or to:match('^(.-)%.md$')
-  if p ~= from then return false end
-  if not b then return true end
-  local after, marks = nil, 0
-  -- 行の目印（r1 など）なら、その下の最初の note へのリンク
-  if b:sub(1, 1) == 'r' then
-    for k, l in ipairs(lines) do
-      if l == '<a id="' .. b .. '"></a>' then after = k
-      elseif after and l:find('](' .. note .. '.md', 1, true) and not M.item(l) then return k == row end
-    end
-    return false
-  end
-  for k, l in ipairs(lines) do
-    local id = M.mark_id(l)
-    if after and id then
-      marks = marks + 1
-      if marks > 1 then return false end
-    end
-    if id == tonumber(b) then after = k end
-    if after and l:find('](' .. note .. '.md', 1, true) and not M.item(l) then return k == row end
-  end
-  return false
-end
-
---- 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも
-function M.renamed(lines, old, new, own)
+--- ファイル name の名前（「# 名前」）を変えた時に、表示名が前の名前のままのリンクを直す。own なら「# 名前」も
+function M.retitled(lines, name, old, new, own)
   local function sub(l, a, b) return table.concat(vim.split(l, a, { plain = true }), b) end
   local out, head = {}, not own
   for i, l in ipairs(lines) do
     for _, tail in ipairs({ ')', '#' }) do
-      l = sub(l, '[' .. old .. '](' .. old .. '.md' .. tail, '[' .. new .. '](' .. new .. '.md' .. tail)
-      l = sub(l, '](' .. old .. '.md' .. tail, '](' .. new .. '.md' .. tail)
+      l = sub(l, '[' .. old .. '](' .. name .. '.md' .. tail, '[' .. new .. '](' .. name .. '.md' .. tail)
     end
     if not head and l == '# ' .. old then l, head = '# ' .. new, true end
     out[i] = l
@@ -366,9 +363,21 @@ function M.renamed(lines, old, new, own)
   return out
 end
 
---- gn で作る、まだ名前をつけていないファイルの名前か
+--- gn で作る、まだ名前をつけていないファイルの名前か（作った日時のまま）
 function M.untitled(name)
-  return name:match('^無題%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$') ~= nil or name:match('^無題%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d%-%d+$') ~= nil
+  local stamp = '^%d%d%d%d%d%d%d%d%d%d%d%d%d%d'
+  return name:match(stamp .. '$') ~= nil or name:match(stamp .. '%-%d+$') ~= nil
+    or name:match('^無題%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d$') ~= nil or name:match('^無題%-%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d%-%d+$') ~= nil
+end
+
+--- gn で作ったファイルの名前（「# 名前」）。ほかのファイルは、そのままファイル名
+function M.note_title(name, lines)
+  if dates.kind(name) ~= 'note' then return name end
+  for _, l in ipairs(lines or {}) do
+    local t = l:match('^# (.+)$')
+    if t then return t end
+  end
+  return name
 end
 
 --- 一番上の決まった行（YAML・名前・親へのリンク）の、YAML の終わりと、全体の終わりの行
@@ -578,7 +587,7 @@ function M.heading_toc(lines)
   end
   local items = {}
   for _, a in ipairs(M.anchors(lines)) do
-    if a.title ~= '' then items[#items + 1] = ('%s- [%s](#%s)'):format(M.INDENT:rep(a.depth), a.title, a.slug) end
+    if a.title ~= '' then items[#items + 1] = ('%s- [%s](#)'):format(M.INDENT:rep(a.depth), a.title) end
   end
   local toc, out, kept = d.toc, {}, {}
   if not toc and #items == 0 then return lines end

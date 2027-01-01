@@ -59,7 +59,7 @@ function M.join(entries)
       out[i] = e.t
     end
   end
-  return doc.to_disk(out)
+  return doc.to_disk(out, vim.tbl_map(function(e) return e.t end, entries))
 end
 
 --- 画面に出す行と時刻だけ（行 → 時刻）

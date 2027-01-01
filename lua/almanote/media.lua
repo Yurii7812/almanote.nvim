@@ -81,6 +81,9 @@ local function free(dir, name)
   return try
 end
 
+--- 新しいファイルの名前は、作った日時
+local function stamped(dir, ext) return free(dir, os.date('%Y%m%d%H%M%S') .. (ext or ''):lower()) end
+
 local function attachments(root)
   local dir = root .. '/attachments'
   fn.mkdir(dir, 'p')
@@ -90,7 +93,7 @@ end
 --- ファイルを写して、本文に入れる行を返す。だめなら nil, 理由
 function M.add_file(root, path)
   local dir, title = attachments(root), vim.fs.basename(path)
-  local name = free(dir, title)
+  local name = stamped(dir, title:match('.(%.[%w]+)$'))
   local ok, err = uv.fs_copyfile(path, dir .. '/' .. name, { excl = true })
   if not ok then return nil, title .. T(' を写せませんでした: ') .. tostring(err) end
   if M.is_image(name) then return '![](attachments/' .. name .. ')' end
@@ -99,7 +102,7 @@ end
 
 local function add_data(root, data, ext)
   local dir = attachments(root)
-  local name = free(dir, os.date('%Y%m%d%H%M%S') .. '.' .. ext)
+  local name = stamped(dir, '.' .. ext)
   local f, err = io.open(dir .. '/' .. name, 'wb')
   if not f then return nil, tostring(err) end
   f:write(data)
@@ -148,9 +151,7 @@ function M.fetch(root, url, done)
         if try[i + 1] then return get(i + 1) end
         return finish(r.code == 0 and T('URL の中身が画像ではありませんでした') or T('画像を取ってこられませんでした'))
       end
-      local stem = vim.fs.basename((url:gsub('[?#].*$', ''))):gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end):gsub('/', '_'):gsub('%.%w+$', '')
-      if fn.strchars(stem) > 60 then stem = fn.strcharpart(stem, 0, 60) end
-      local name = free(dir, stem .. '.' .. ext)
+      local name = stamped(dir, '.' .. ext)
       if not uv.fs_rename(tmp, dir .. '/' .. name) then return finish(T('画像を置けませんでした')) end
       done('![](attachments/' .. name .. ')')
     end))

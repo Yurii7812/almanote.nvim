@@ -99,7 +99,7 @@ enddef
 
 # 名前をつけたファイル（gn）に使える名前か。数字4つで始まる名前は、日付のためにあける
 export def NoteName(name: string): bool
-  return name != '' && name !~ '[/\\()\[\]#<>:"|?*[:cntrl:]]' && name !~ '^[. ]' && name !~ ' $' && name !~ '^\d\{4}'
+  return name != '' && name !~ '[/\\()\[\]#<>:"|?*[:cntrl:]]' && name !~ '^[. ]' && name !~ ' $' && (name !~ '^\d\{4}' || name =~ '^\d\{14}\%(-\d\+\)\=$') # 数字4つは日付用。14桁は作った日時
 enddef
 
 export def Parent(name: string): string
@@ -236,7 +236,14 @@ export def Anchor(lines: list<string>, lnum: number): list<any>
     most = max([most, str2nr(matchstr(l, '\C<a id="r\zs\d\+\ze"></a>'))])
   endfor
   const id = 'r' .. (most + 1)
-  return [insert(copy(lines), printf('<a id="%s"></a>', id), lnum - 1), id]
+  const mark = printf('<a id="%s"></a>', id)
+  # 目印の行は画面では空行に見える。すぐ上が空行なら、そこに入れて空行を2つにしない
+  if lnum >= 3 && lines[lnum - 2] == '' && lines[lnum - 3] =~ '[^ \t\r]' && !IsMark(lines[lnum - 3])
+    var out = copy(lines)
+    out[lnum - 2] = mark
+    return [out, id]
+  endif
+  return [insert(copy(lines), mark, lnum - 1), id]
 enddef
 
 export def Parse(lines: list<string>): dict<any>
@@ -397,71 +404,15 @@ export def BlockAt(lines: list<string>, row: number, size: number): number
   endfor
   return hit
 enddef
-# ファイル from の row 行にある note へのリンクが、gn で note を作った場所のものか。body は note の中身。
-# note の「# 名前」の下のリンク [..](P.md) か (P.md#B) を見る。from が P で、B があれば、
-# ブロック B の目印より後で最初の note へのリンクで、ブロック B の中（後から目印が増えた分は、次のブロックまで）
-export def MadeHere(lines: list<string>, from: string, row: number, note: string, body: list<string>): bool
-  var i = Head(body)[0] + 1
-  if L(body, i) =~# '^# '
-    i += 1
-  endif
-  while i <= len(body) && !Text(body[i - 1])
-    i += 1
-  endwhile
-  const to = matchstr(L(body, i), '^\[[^\]]*\](\zs[^)]*\ze)$')
-  const m = matchlist(to, '^\(.\{-}\)\.md\%(#\(r\=\d\+\)\)\=$')
-  if empty(m) || m[1] !=# from
-    return false
-  endif
-  if m[2] == ''
-    return true
-  endif
-  # 行の目印（r1 など）なら、その下の最初の note へのリンク
-  if m[2][0] == 'r'
-    var seen = false
-    var n = 0
-    for l in lines
-      n += 1
-      if l ==# '<a id="' .. m[2] .. '"></a>'
-        seen = true
-      elseif seen && stridx(l, '](' .. note .. '.md') >= 0 && empty(Item(l))
-        return n == row
-      endif
-    endfor
-    return false
-  endif
-  const b = str2nr(m[2])
-  var after = false
-  var marks = 0
-  var k = 0
-  for l in lines
-    k += 1
-    const id = MarkId(l)
-    if after && id >= 0
-      marks += 1
-      if marks > 1
-        return false
-      endif
-    endif
-    if id == b
-      after = true
-    endif
-    if after && stridx(l, '](' .. note .. '.md') >= 0 && empty(Item(l))
-      return k == row
-    endif
-  endfor
-  return false
-enddef
-# 名前を変えたファイルへのリンクを直す。表示名が前の名前そのままなら、それも。own なら「# 名前」の見出しも
-export def Renamed(lines: list<string>, old: string, new: string, own: bool): list<string>
+# ファイル name の名前（「# 名前」）を変えた時に、表示名が前の名前のままのリンクを直す。own なら「# 名前」も
+export def Retitled(lines: list<string>, name: string, old: string, new: string, own: bool): list<string>
   const Sub = (l: string, a: string, b: string): string => join(split(l, '\C\V' .. escape(a, '\'), true), b)
   var out: list<string> = []
   var head = !own
   for l0 in lines
     var l = l0
     for tail in [')', '#']
-      l = Sub(l, '[' .. old .. '](' .. old .. '.md' .. tail, '[' .. new .. '](' .. new .. '.md' .. tail)
-      l = Sub(l, '](' .. old .. '.md' .. tail, '](' .. new .. '.md' .. tail)
+      l = Sub(l, '[' .. old .. '](' .. name .. '.md' .. tail, '[' .. new .. '](' .. name .. '.md' .. tail)
     endfor
     if !head && l ==# '# ' .. old
       l = '# ' .. new
@@ -471,9 +422,21 @@ export def Renamed(lines: list<string>, old: string, new: string, own: bool): li
   endfor
   return out
 enddef
+# gn で作ったファイルの名前（「# 名前」）。ほかのファイルは、そのままファイル名
+export def NoteTitle(name: string, lines: list<string>): string
+  if Kind(name) != 'note'
+    return name
+  endif
+  for l in lines
+    if l =~# '^# .'
+      return strpart(l, 2)
+    endif
+  endfor
+  return name
+enddef
 # gn で作る、まだ名前をつけていないファイルの名前か
 export def Untitled(name: string): bool
-  return name =~# '^無題-\d\{8}-\d\{6}\%(-\d\+\)\=$'
+  return name =~# '^\%(\d\{14}\|無題-\d\{8}-\d\{6}\)\%(-\d\+\)\=$'
 enddef
 
 # 一番上の決まった行の [YAML の終わり, 全体の終わり]
@@ -876,7 +839,7 @@ export def Join(e: list<dict<string>>): list<string>
     const n = Lead(x.t)
     return strpart(x.t, 0, n) .. '<time datetime="' .. x.c .. '"></time>' .. strpart(x.t, n)
   })
-  return ToDisk(out)
+  return ToDisk(out, mapnew(e, (_, x) => x.t))
 enddef
 # 行ごとに、出す時刻。時刻を付けない行は '-'
 export def Shown(e: list<dict<string>>): list<string>
@@ -973,8 +936,41 @@ def TocMap(lines: list<string>, F: func(string): string): list<string>
   endfor
   return out
 enddef
-export def ToDisk(lines: list<string>): list<string>
+# 「##」の見出しへの目次の行。F(頭, リンク先, 今の見出しの slug) が '' でなければ、その行にする
+def HeadingLinks(lines: list<string>, plain: list<string>, F: func(string, string, string): string): list<string>
+  const clean = mapnew(plain, (_, l) => substitute(l, '<time datetime="[^"]*"></time>', '', 'g'))
+  const all = Anchors(clean)
+  var by: dict<list<string>> = {}
+  for a in all
+    const k = 'k' .. a.title
+    by[k] = add(get(by, k, []), a.slug)
+  endfor
+  var seen: dict<number> = {}
+  var n = 0
   return TocMap(lines, (l: string): string => {
+    const m = matchlist(l, '^\(\s*- \[\(.*\)\](#\)\([^)]*\))$')
+    if empty(m) || m[3] =~ '^\d\+$'
+      return l
+    endif
+    const k = 'k' .. m[2]
+    seen[k] = get(seen, k, 0) + 1
+    n += 1
+    var slug = get(get(by, k, []), seen[k] - 1, '')
+    if slug == ''
+      slug = n <= len(all) ? all[n - 1].slug : ''
+    endif
+    return F(m[1], m[3], slug) ?? l
+  })
+enddef
+def Fill(head: string, url: string, slug: string): string
+  return url == '' && slug != '' ? head .. slug .. ')' : ''
+enddef
+# 画面の中の形の行 row を、リンク先を付けた形にする
+export def WithUrl(lines: list<string>, row: number): string
+  return HeadingLinks(lines, lines, Fill)[row - 1]
+enddef
+export def ToDisk(lines: list<string>, plain: list<string> = []): list<string>
+  return TocMap(HeadingLinks(lines, empty(plain) ? lines : plain, Fill), (l: string): string => {
     const it = Item(l)
     if empty(it)
       return l
@@ -984,7 +980,8 @@ export def ToDisk(lines: list<string>): list<string>
   })
 enddef
 export def FromDisk(lines: list<string>): list<string>
-  return TocMap(lines, (l: string): string => {
+  const short = HeadingLinks(lines, lines, (head: string, url: string, slug: string): string => url ==# slug && slug != '' ? head .. ')' : '')
+  return TocMap(short, (l: string): string => {
     const old = matchlist(l, '^\s*- \[\(\d\+\)\](#\(\d\+\))')
     if !empty(old) && old[1] ==# old[2]
       return l
@@ -1146,7 +1143,7 @@ export def HeadingToc(lines: list<string>): list<string>
   var items: list<string> = []
   for a in Anchors(lines)
     if a.title != ''
-      add(items, printf('%s- [%s](#%s)', repeat(INDENT, a.depth), a.title, a.slug))
+      add(items, printf('%s- [%s](#)', repeat(INDENT, a.depth), a.title))
     endif
   endfor
   if d.toc == 0 && empty(items)

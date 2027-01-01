@@ -133,7 +133,7 @@ def Read(buf: number)
   if filereadable(UndoFile(p))
     execute 'silent! rundo' fnameescape(UndoFile(p))
   endif
-  st[buf] = {base: lines, times: e, gone: {}, stat: Stat(p), tocs: TocTexts(lines)}
+  st[buf] = {base: lines, times: e, gone: {}, stat: Stat(p), tocs: TocTexts(lines), named: doc.Anchors(lines)}
 enddef
 def SetModified(buf: number, on: bool)
   if getbufvar(buf, '&modified') != on
@@ -208,14 +208,45 @@ def TocTexts(lines: list<string>): dict<list<string>>
   endfor
   return out
 enddef
-# 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy で変えた所は、前の文と違うのでそのまま）
-def Follow_(buf: number)
-  const name = NameOf(buf)
-  if (doc.Kind(name) != 'day' && doc.Kind(name) != 'note') || mode() =~# '^i'
+# ほかのファイルのリンクを F(行) で直す
+def EachLink(F: func(string): string)
+  for p in glob(dir .. '/*.md', true, true)
+    if doc.Kind(fnamemodify(p, ':t:r')) == ''
+      continue
+    endif
+    const lines = doc.RawFile(p)
+    const out = mapnew(lines, (_, l) => F(l))
+    if out != lines
+      doc.Write(p, out)
+      const b = bufnr('^' .. escape(p, '.*[]^$~\') .. '$')
+      if b > 0
+        Sync(b)
+      endif
+    endif
+  endfor
+enddef
+# 「##」の名前を変えたら、引用の飛び先を追いかける。表示名は、前の名前のままの所だけ直す
+def FollowHeads(name: string, old: list<dict<any>>, new: list<dict<any>>)
+  if len(old) != len(new)
     return
   endif
-  var new = TocTexts(Lines(buf))
-  const old: dict<any> = get(st[buf], 'tocs', {})
+  var moved: dict<any> = {}
+  for k in range(len(old))
+    if old[k].slug !=# new[k].slug || old[k].title !=# new[k].title
+      moved['k' .. old[k].slug] = {from: old[k].title, to: new[k]}
+    endif
+  endfor
+  if empty(moved)
+    return
+  endif
+  const pat = '\[\([^\]]*\)\](\V' .. escape(name, '\') .. '\m\.md#\([^)]*\))'
+  EachLink((l: string): string => substitute(l, pat, (m) => {
+    const x = get(moved, 'k' .. m[2], {})
+    return empty(x) ? m[0] : printf('[%s](%s.md#%s)', m[1] ==# x.from ? x.to.title : m[1], name, x.to.slug)
+  }, 'g'))
+enddef
+# 番号の目次の文を直したら、引用の表示名も直す
+def FollowTexts(name: string, old: dict<any>, new: dict<list<string>>)
   var changes: list<list<string>> = []
   for [id, o] in items(old)
     var n: list<string> = get(new, id, [])
@@ -229,32 +260,35 @@ def Follow_(buf: number)
       endfor
     endif
   endfor
-  st[buf].tocs = new
   if empty(changes)
     return
   endif
-  for p in glob(dir .. '/*.md', true, true)
-    if doc.Kind(fnamemodify(p, ':t:r')) == ''
-      continue
-    endif
-    var lines = doc.RawFile(p)
-    var hit = false
-    for i in range(len(lines))
-      for [from, to] in changes
-        if stridx(lines[i], from) >= 0
-          lines[i] = join(split(lines[i], '\V' .. escape(from, '\'), true), to)
-          hit = true
-        endif
-      endfor
-    endfor
-    if hit
-      doc.Write(p, lines)
-      const b = bufnr('^' .. escape(p, '.*[]^$~\') .. '$')
-      if b > 0
-        Sync(b)
+  EachLink((l0: string): string => {
+    var l = l0
+    for [from, to] in changes
+      if stridx(l, from) >= 0
+        l = join(split(l, '\V' .. escape(from, '\'), true), to)
       endif
-    endif
-  endfor
+    endfor
+    return l
+  })
+enddef
+# 目次の文を直したら、ほかの所へ引用したリンクの表示名も直す（gy で変えた所は、前の文と違うのでそのまま）
+def Follow_(buf: number)
+  const name = NameOf(buf)
+  if (doc.Kind(name) != 'day' && doc.Kind(name) != 'note') || mode() =~# '^i'
+    return
+  endif
+  if doc.Kind(name) == 'day'
+    const heads = doc.Anchors(Lines(buf))
+    const before: list<dict<any>> = get(st[buf], 'named', [])
+    st[buf].named = heads
+    FollowHeads(name, before, heads)
+  endif
+  const new = TocTexts(Lines(buf))
+  const old: dict<any> = get(st[buf], 'tocs', {})
+  st[buf].tocs = new
+  FollowTexts(name, old, new)
 enddef
 def Save(buf: number)
   const name = NameOf(buf)
@@ -464,10 +498,54 @@ export def Fold(first: number, last: number)
 enddef
 
 # 今の目次の形と、まだ何も書いていないかを覚える
+def Titles(lines: list<string>): list<string>
+  return mapnew(doc.Anchors(lines), (_, a) => a.title)
+enddef
 def Remember(buf: number)
   if has_key(st, buf)
     st[buf].shape = doc.Shape(Lines(buf))
     st[buf].blank = doc.Blank(Lines(buf))
+    st[buf].heads = Titles(Lines(buf))
+  endif
+enddef
+# 目次の行の文を直した所は、その「##」の名前にする
+def TocToHeads(lines: list<string>, prev: list<string>): list<string>
+  const d = doc.Parse(lines)
+  if d.toc == 0 || d.journal == 0
+    return lines
+  endif
+  var got: list<string> = []
+  for k in doc.Span(d.toc + 1, d.journal - 1)
+    const m = matchlist(lines[k - 1], '^\s*- \[\(.*\)\](#\([^)]*\))$')
+    if !empty(m) && m[2] !~ '^\d\+$'
+      add(got, m[1])
+    endif
+  endfor
+  const all = doc.Anchors(lines)
+  if len(got) != len(all) || len(all) != len(prev)
+    return lines
+  endif
+  var out = copy(lines)
+  for k in range(len(all))
+    const t = doc.PlainTitle(got[k])
+    if t != '' && t !=# prev[k] && all[k].title ==# prev[k] && index(prev, t) < 0
+      out[all[k].row - 1] = matchstr(lines[all[k].row - 1], '^#\+') .. ' ' .. t
+    endif
+  endfor
+  return out
+enddef
+# インサート中は、カーソルのある目次の行だけ、リンク先を出す（ふだんは隠れた文字の分の空行ができないように持たない）
+def ShowUrl(buf: number)
+  if buf != bufnr() || mode() !~# '^i' || doc.Kind(NameOf(buf)) != 'day' || getline('.') !~# '^\s*- \[.*\](#)$'
+    return
+  endif
+  const full = doc.WithUrl(Lines(buf), line('.'))
+  if full !=# getline('.')
+    try
+      undojoin
+    catch /^Vim\%((\a\+)\)\=:E790/
+    endtry
+    setline('.', full)
   endif
 enddef
 # 書いた後の、区切りの直し。その日の最初に書いた時は、一番上に区切りを足す。
@@ -489,7 +567,11 @@ def Tidy(buf: number)
     new = doc.Revert(new, st[buf].shape)
   endif
   if mode() !=# 'i'
-    new = doc.HeadingToc(new)
+    new = doc.HeadingToc(TocToHeads(new, get(st[buf], 'heads', [])))
+    # 画面の中の形と同じなら、書き換えない
+    if new == lines
+      new = lines
+    endif
   endif
   if new != lines
     try
@@ -501,6 +583,7 @@ def Tidy(buf: number)
   st[buf].blank = doc.Blank(new)
   if mode() !=# 'i'
     st[buf].shape = doc.Shape(new)
+    st[buf].heads = Titles(new)
   endif
 enddef
 
@@ -1302,8 +1385,25 @@ def CalSwitch()
   CalShow()
 enddef
 
+# Tab は、ほかの画面と同じで次のリンクへ。一覧の形では、行がそのままリンク
+def CalStep(d: number)
+  if calview == 'tree'
+    NextLink(d)
+    return
+  endif
+  var k = line('.') + d
+  while !empty(gicord) && k >= 1 && k <= len(gicord.rows)
+    if !empty(gicord.rows[k - 1])
+      cursor(k, 1)
+      return
+    endif
+    k += d
+  endwhile
+enddef
 def CalKeys()
-  nnoremap <buffer><nowait> <Tab> <ScriptCmd>CalSwitch()<CR>
+  nnoremap <buffer><nowait> <Space> <ScriptCmd>CalSwitch()<CR>
+  nnoremap <buffer><nowait> <Tab> <ScriptCmd>CalStep(1)<CR>
+  nnoremap <buffer><nowait> <S-Tab> <ScriptCmd>CalStep(-1)<CR>
   nnoremap <buffer> gi <ScriptCmd>CalClose()<CR>
   nnoremap <buffer> gI <ScriptCmd>CalClose()<CR>
 enddef
@@ -1589,8 +1689,8 @@ export def Rule()
     if doc.IsHead(d.lines[first - 1])
       return # もう区切ってある
     endif
-    Splice(bufnr(), first + 1, row - first, ['', '##', ''])
-    Goto(first + 3)
+    Splice(bufnr(), first + 1, row - first, ['', '##', '', ''])
+    Goto(first + 4)
     return
   endif
   if doc.IsRule(d.lines[first - 1])
@@ -2025,9 +2125,22 @@ enddef
 def PutLines(new0: list<string>)
   const row = line('.')
   const blank = !doc.Text(getline('.'))
-  const new = mode() ==# 'i' ? new0 + [''] : new0
-  Splice(bufnr(), blank ? row : row + 1, blank ? 1 : 0, new)
-  Goto((blank ? row - 1 : row) + len(new))
+  var new = mode() ==# 'i' ? new0 + [''] : copy(new0)
+  const at = blank ? row : row + 1
+  # かたまりの間は、空行を1つ（下の文とはくっつける）。添付を続けて入れる時は、その間も
+  var i = len(new) - 1
+  while i >= 1
+    if stridx(new[i], 'attachments/') >= 0 && stridx(new[i - 1], 'attachments/') >= 0
+      insert(new, '', i)
+    endif
+    i -= 1
+  endwhile
+  const above = at >= 2 ? getline(at - 1) : ''
+  if above =~ '\S' && above !~ '^# ' && above !~ '^\s*[-*+] ' && !doc.IsMark(above)
+    insert(new, '', 0)
+  endif
+  Splice(bufnr(), at, blank ? 1 : 0, new)
+  Goto(at - 1 + len(new))
 enddef
 var wait_id = 900000
 def Wait(lnum: number, col: number, length: number, text: string): number
@@ -2346,7 +2459,7 @@ def PutLink(buf: number, link0: string)
   const at = empty_ ? row : row + 1
   # 上に文か区切りがあれば、空行を入れる。見出し・目印・箇条書きの後と、箇条書きのリンクには足さない
   const above = at >= 2 ? getline(at - 1) : ''
-  const gap = at - 1 > doc.Head(d.lines)[1] && doc.Text(above) && above !~ '^#\|^\s*[-*+] \|^<a id="r\?\d\+"></a>$' && link !~ '^\s*[-*+] '
+  const gap = at - 1 > doc.Head(d.lines)[1] && doc.Text(above) && above !~ '^# \|^\s*[-*+] \|^<a id="r\?\d\+"></a>$' && link !~ '^\s*[-*+] '
   Splice(buf, at, empty_ ? 1 : 0, gap ? ['', link] : [link])
   After(buf)
   Goto(at + (gap ? 1 : 0), match(link, '\[[^\[]*$') + 1)
@@ -2368,6 +2481,10 @@ export def LinkBlock()
   const Put_ = (it: dict<any>, _: list<string>) => {
     var id = string(get(it, 'block', 0))
     var label = get(it, 'title', it.label)
+    if has_key(it, 'slug')
+      PutLink(buf, printf('[%s](%s.md#%s)', label, it.name, it.slug))
+      return
+    endif
     if has_key(it, 'line')
       id = AnchorLine(it.name, it.line, it.raw)
       if id == ''
@@ -2403,7 +2520,7 @@ def BackLink(buf: number, link: string): string
     endfor
     return printf('[%s](%s.md)', name, name)
   endif
-  return printf('[%s](%s.md)', doc.Label(name), name)
+  return printf('[%s](%s.md)', doc.Kind(name) == 'note' ? doc.NoteTitle(name, Lines(buf)) : doc.Label(name), name)
 enddef
 # gn: 名前を聞かずにファイルを作って、カーソルの下にリンクを入れる
 export def NewNote()
@@ -2412,7 +2529,7 @@ export def NewNote()
     Say(T('almanote のファイルで使います'))
     return
   endif
-  const stem = '無題-' .. strftime('%Y%m%d-%H%M%S')
+  const stem = strftime('%Y%m%d%H%M%S')
   var name = stem
   var n = 1
   while getftype(Path(name)) != ''
@@ -2424,86 +2541,87 @@ export def NewNote()
   doc.Write(Path(name), ['# ' .. name, '', BackLink(buf, link), ''])
   Save(buf)
 enddef
-# ファイル old の名前を決め直す。ファイル・「# 名前」・全部のリンクを直す
-def RenameNote(old: string)
+# 名前を聞く。やめたら ''
+def Ask(prompt: string, now: string): string
   var got = ''
   try
-    got = input(T('ファイルの名前: '), doc.Untitled(old) ? '' : old)
+    got = input(prompt, doc.Untitled(now) ? '' : now)
   catch /^Vim:Interrupt$/
   endtry
   if conf.conf.ime
     ImeOff()
   endif
   redraw
-  const new = trim(substitute(trim(got), '\.md$', '', ''))
-  if new == '' || new ==# old
-    return
-  endif
-  if doc.Kind(new) != 'note'
-    Say(T('この名前は使えません'))
-    return
-  endif
+  return doc.PlainTitle(substitute(got, '[\r\n]\+', ' ', 'g'))
+enddef
+# gn で作ったファイル file の名前を変える。「# 名前」と、前の名前のままのリンク。ファイル名は変えない
+def Retitle(file: string, new: string)
   SaveAll()
-  const from = Path(old)
-  const to = Path(new)
-  if !filereadable(from)
-    Say(printf(T('%s がありません'), old .. '.md'))
+  if !filereadable(Path(file))
+    Say(printf(T('%s がありません'), file .. '.md'))
     return
   endif
-  if getftype(to) != '' || bufnr('^' .. escape(to, '.*[]^$~\') .. '$') > 0
-    Say(T('同じ名前のファイルがもうあります'))
-    return
-  endif
-  for b in keys(st)
-    const nr = str2nr(b)
-    if bufloaded(nr) && NameOf(nr) != '' && getbufvar(nr, '&modified')
-      Say(T('保存できていないので、名前を変えません'))
-      return
-    endif
-  endfor
-  if rename(from, to) != 0
-    Warn(T('保存できませんでした: ') .. from)
+  const old = doc.NoteTitle(file, doc.RawFile(Path(file)))
+  if new ==# old
     return
   endif
   for n in Names_()
     const p = Path(n)
     const lines = doc.RawFile(p)
-    const out = doc.Renamed(lines, old, new, n ==# new)
+    const out = doc.Retitled(lines, file, old, new, n ==# file)
     if out != lines
       doc.Write(p, out)
     endif
   endfor
-  for t in trail
-    if t.name ==# old
-      t.name = new
-    endif
-  endfor
-  if has_key(linked, old)
-    remove(linked, old)
-  endif
-  const here = win_getid()
-  for b in getbufinfo()
-    if NameOf(b.bufnr) !=# old
-      continue
-    endif
-    for w in win_findbuf(b.bufnr)
-      win_gotoid(w)
-      const view = winsaveview()
-      Edit(to)
-      winrestview(view)
-      Plain()
-      Render(bufnr())
-    endfor
-    execute 'silent! bwipeout!' b.bufnr
-    Gone(b.bufnr)
-  endfor
-  win_gotoid(here)
   for b in keys(st)
-    const nr = str2nr(b)
-    if bufloaded(nr) && NameOf(nr) != ''
-      Sync(nr)
+    if bufloaded(str2nr(b))
+      Sync(str2nr(b))
     endif
   endfor
+enddef
+# 引用の元（file の見出し slug か、番号の目次の行）の名前を new にする
+def RenameSource(file: string, anchor: string, label: string, new: string)
+  const p = Path(file)
+  const b = bufnr('^' .. escape(p, '.*[]^$~\') .. '$')
+  const open = b > 0 && has_key(st, b) && bufloaded(b)
+  const e = open ? [] : doc.Entries(doc.Raw(p))
+  const lines = open ? Lines(b) : doc.Texts(e)
+  var out = copy(lines)
+  var row = 0
+  if anchor =~ '^\d\+$'
+    for it in doc.Parse(lines).items
+      const l = lines[it.lnum - 1]
+      const len = doc.Item(l)[1]
+      if it.id == str2nr(anchor) && (row == 0 || doc.PlainTitle(strpart(l, len)) ==# label)
+        row = it.lnum
+        out = copy(lines)
+        out[row - 1] = strpart(l, 0, len) .. new
+      endif
+    endfor
+  else
+    for a in doc.Anchors(lines)
+      if a.slug ==# anchor
+        row = a.row
+        out[row - 1] = matchstr(lines[row - 1], '^#\+') .. ' ' .. new
+      endif
+    endfor
+  endif
+  if row == 0
+    return
+  endif
+  if doc.Headed(out)
+    out = doc.HeadingToc(out)
+  endif
+  if open
+    Put(b, out)
+    st[b].heads = Titles(out)
+    After(b)
+    Save(b)
+  else
+    doc.Write(p, doc.Join(doc.Update(e, out, doc.Now(), {})))
+    FollowHeads(file, doc.Anchors(lines), doc.Anchors(out))
+    FollowTexts(file, TocTexts(lines), TocTexts(out))
+  endif
 enddef
 
 # カーソルのリンクか目次の文。to は、名前をつけたファイルへのリンクならその名前
@@ -2535,19 +2653,37 @@ def Renaming(): dict<any>
     const [s, a, e] = hit
     const m = matchlist(s, '^\[\([^\]]*\)\]\(([^)]*)\)$')
     const to = empty(it) || a >= it[1] ? matchstr(m[2], '\C^(\zs[^#)]*\ze\.md[#r0-9]*)$') : ''
-    return {row: line('.'), line: line, name: m[1], to: empty(it) ? to : '', head: strpart(line, 0, a) .. '[', tail: ']' .. m[2] .. strpart(line, e)}
+    return {row: line('.'), line: line, name: m[1], to: empty(it) ? to : '', url: m[2][1 : -2], head: strpart(line, 0, a) .. '[', tail: ']' .. m[2] .. strpart(line, e)}
   elseif !empty(it) && doc.Text(strpart(line, it[1]))
     return {row: line('.'), line: line, name: strpart(line, it[1]), to: '', head: strpart(line, 0, it[1]), tail: ''}
   endif
   return {}
 enddef
-# gy: 名前を直す。gn で作った場所のリンクと、そのファイルの「# 名前」ではファイルの名前。
-# ほかのリンクは表示名だけ、目次の行は目次の文だけ
-export def Rename()
+def OnLink(): bool
+  const line = getline('.')
+  var at = 0
+  while true
+    const [_, a, e] = matchstrpos(line, '\[[^\]]*\]([^)]*)', at)
+    if a < 0
+      return !empty(doc.Item(line))
+    elseif col('.') - 1 >= a && col('.') - 1 < e
+      return true
+    endif
+    at = e
+  endwhile
+  return false
+enddef
+# gy: そこの表示名だけを直す。gY（source）: 元の名前も直す。目次の行は、どちらも見出しを直す。
+# gn で作ったファイルの「# 名前」の上では、そのファイルの名前
+export def Rename(source = false)
   const buf = bufnr()
   const here = NameOf()
-  if doc.Kind(here) == 'note' && line('.') == doc.Head(Lines())[0] + 1 && getline('.') =~# '^# '
-    RenameNote(here)
+  # gn で作ったファイルの、リンクでも目次の行でもない所では、そのファイルの名前
+  if doc.Kind(here) == 'note' && !OnLink()
+    const got = Ask(T('名前: '), doc.NoteTitle(here, Lines()))
+    if got != ''
+      Retitle(here, got)
+    endif
     return
   endif
   const x = Renaming()
@@ -2555,17 +2691,7 @@ export def Rename()
     Say(T('リンクの上で使います'))
     return
   endif
-  if here != '' && x.to != '' && x.to !=# here && doc.Kind(x.to) == 'note' && filereadable(Path(x.to))
-    if doc.MadeHere(Lines(), here, x.row, x.to, doc.Raw(Path(x.to)))
-      RenameNote(x.to)
-      return
-    endif
-  endif
-  const got = input(T('表示名: '), doc.Untitled(x.name) ? '' : x.name)
-  if conf.conf.ime
-    ImeOff()
-  endif
-  const name = doc.PlainTitle(substitute(got, '[\r\n]\+', ' ', 'g'))
+  const name = Ask(source ? T('名前（元も変える）: ') : T('表示名: '), x.name)
   if name == ''
     return
   endif
@@ -2573,11 +2699,11 @@ export def Rename()
     Say(T('中身が変わりました。もう一度押してください'))
     return
   endif
-  const to = matchlist(x.line, '^\s*- \[.*\](#\([^)]*\))\s*$')
-  if !empty(to) && doc.Headed(Lines(buf))
-    # 目次の行で直す時は、見出しの方を直す（目次は写し直される）
+  # 目次の行で直す時は、見出しの方を直す（目次は写し直される）
+  if x.line =~# '^\s*- \[.*\](#[^)]*)\s*$' && doc.Headed(Lines(buf))
+    const url = matchstr(doc.WithUrl(Lines(buf), x.row), '(#\zs[^)]*\ze)\s*$')
     for a in doc.Anchors(Lines(buf))
-      if a.slug ==# to[1]
+      if a.slug ==# url
         setbufline(buf, a.row, matchstr(getbufline(buf, a.row)[0], '^#\+') .. ' ' .. name)
         Tidy(buf)
         After(buf)
@@ -2588,7 +2714,22 @@ export def Rename()
   endif
   setbufline(buf, x.row, x.head .. name .. x.tail)
   After(buf)
-  SaveSoon()
+  Save(buf)
+  const url = get(x, 'url', '')
+  if !source || url == ''
+    return
+  endif
+  const m = matchlist(url, '^\([^#:]*\)\.md#\(.\+\)$')
+  const file = empty(m) ? matchstr(url, '^[^#:]*\ze\.md$') : m[1]
+  const anchor = empty(m) ? '' : m[2]
+  if file == ''
+    return
+  endif
+  if doc.Kind(file) == 'note' && anchor == ''
+    Retitle(file, name)
+  elseif anchor != '' && anchor[0] != 'r' && filereadable(Path(file))
+    RenameSource(file, anchor, x.name, name)
+  endif
 enddef
 # { lnum, col（カーソルを置く所）, to, s, e }
 def Links(): list<dict<any>>
@@ -2688,9 +2829,9 @@ export def Follow()
     endif
     return
   endif
+  const to = hit.to == '#' ? '#' .. matchstr(doc.WithUrl(Lines(), row), '(#\zs[^)]*\ze)$') : hit.to
   normal! m'
-  const to = hit.to
-  if (to !~ '^\a\+://' && to =~ '\.md$') || to =~ '#r\?\d\+$'
+  if (to !~ '^\a\+://' && to =~ '\.md\%($\|#\)') || to =~ '#r\?\d\+$'
     Leave()
   endif
   if Valid() && S.kind == 'up' && win_getid() == S.right && to ==# S.child .. '.md'
@@ -2862,6 +3003,9 @@ def Lift()
 enddef
 export def Moved()
   const buf = bufnr()
+  if has_key(st, buf) && mode() =~# '^i'
+    ShowUrl(buf)
+  endif
   if busy || !has_key(st, buf)
     return
   endif
@@ -2991,6 +3135,17 @@ export def CopyBlock()
   endif
   echomsg 'almanote: ' .. T('ブロックをコピーしました')
 enddef
+# 「##」の行の終わりで Enter: 1行空けた所で書く
+export def AfterHead()
+  const row = line('.')
+  if row + 1 > line('$') || doc.Text(getline(row + 1))
+    append(row, '')
+  endif
+  if row + 2 > line('$') || doc.Text(getline(row + 2))
+    append(row + 1, '')
+  endif
+  cursor(row + 2, 1)
+enddef
 export def Key(k: string): string
   const line = getline('.')
   const [row, col] = Cur()
@@ -3007,7 +3162,7 @@ export def Key(k: string): string
   elseif k == 'tab' || k == 'stab'
     return pane ? Do(k == 'tab' ? 'Step(1)' : 'Step(-1)') : ''
   elseif k == 'cr'
-    return InToc() ? Do('Enter()') : ''
+    return InToc() ? Do('Enter()') : day && line =~# '^##' && col >= len(line) ? Do('AfterHead()') : ''
   elseif k == 'bs'
     if doc.Kind(NameOf()) == 'note' && col == 0 && row > 1
       if doc.IsMark(getline(row - 1))
@@ -3134,7 +3289,7 @@ def Attach(buf: number)
   for [modes, key, call] in [
     ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gI', 'Top(v:true)'], ['n', 'gs', 'Search()'], ['n', 'gT', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
-    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename()'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
+    ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename()'], ['n', 'gY', 'Rename(v:true)'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
     ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'], ['n', 'gc', 'Box()'], ['x', 'gc', 'Box(v:true)'], ['n', 'gb', 'CopyBlock()'],
   ] + (day || name_kind == 'note' ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')

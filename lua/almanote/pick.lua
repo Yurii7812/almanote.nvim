@@ -55,7 +55,7 @@ function M.journal(dir)
         local l = f.lines[i]
         local text = M.plain(l)
         if text:match('%S') and not doc.is_mark(l) and not doc.is_rule(l) then
-          out[#out + 1] = { name = f.name, label = f.name, file = f.lines, lnum = i, line = i, raw = l, rows = { { i, text, text:lower() } }, low = text:lower() }
+          out[#out + 1] = { name = f.name, label = doc.note_title(f.name, f.lines), file = f.lines, lnum = i, line = i, raw = l, rows = { { i, text, text:lower() } }, low = text:lower() }
         end
       end
     end
@@ -69,7 +69,7 @@ function M.lines(dir)
     for i = (doc.head(f.lines)) + 1, #f.lines do
       local text = M.plain(f.lines[i])
       if text:match('%S') then
-        out[#out + 1] = { name = f.name, label = f.name, file = f.lines, lnum = i, raw = f.lines[i], rows = { { i, text, text:lower() } }, low = text:lower() }
+        out[#out + 1] = { name = f.name, label = doc.note_title(f.name, f.lines), file = f.lines, lnum = i, raw = f.lines[i], rows = { { i, text, text:lower() } }, low = text:lower() }
       end
     end
   end
@@ -123,6 +123,14 @@ function M.toc(dir)
       for i = 1, #secs do
         for _, at in ipairs(doc.entries(f.lines, i)) do to[at] = secs[i].first end
       end
+      local heading = doc.headed(f.lines) and doc.anchors(f.lines) or {}
+      for k = #heading, 1, -1 do
+        local a = heading[k]
+        out[#out + 1] = {
+          name = f.name, slug = a.slug, title = a.title, label = doc.note_title(f.name, f.lines), file = f.lines, lnum = a.row, raw = f.lines[a.row],
+          rows = { { a.row, a.title, a.title:lower() } }, low = a.title:lower(),
+        }
+      end
       for k = #d.items, 1, -1 do
         local it = d.items[k]
         local _, len = doc.item(f.lines[it.lnum])
@@ -130,7 +138,7 @@ function M.toc(dir)
         if title ~= '' then
           local body = to[it.lnum] or doc.chunk(d, it.id) or it.lnum
           out[#out + 1] = {
-            name = f.name, block = it.id, title = title, label = f.name, file = f.lines, lnum = body, raw = f.lines[body],
+            name = f.name, block = it.id, title = title, label = doc.note_title(f.name, f.lines), file = f.lines, lnum = body, raw = f.lines[body],
             rows = { { body, title, title:lower() } }, low = title:lower(),
           }
         end

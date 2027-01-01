@@ -177,6 +177,10 @@ def Free(dir: string, name0: string): string
   endwhile
   return try
 enddef
+# 新しいファイルの名前は、作った日時
+def Stamped(dir: string, ext: string): string
+  return Free(dir, strftime('%Y%m%d%H%M%S') .. tolower(ext))
+enddef
 def Attachments(root: string): string
   mkdir(root .. '/attachments', 'p')
   return root .. '/attachments'
@@ -213,10 +217,7 @@ export def Image(root: string, url: string, Done: func(string))
       Done('')
       return
     endif
-    var stem = fnamemodify(substitute(url, '[?#].*$', '', ''), ':t')
-    stem = Unescape(stem)
-    stem = strcharpart(substitute(substitute(stem, '/', '_', 'g'), '\.\w\+$', '', ''), 0, 60)
-    const name = Free(dir, stem .. '.' .. ext)
+    const name = Stamped(dir, '.' .. ext)
     if rename(tmp, dir .. '/' .. name) != 0
       delete(tmp)
       Done('')
@@ -263,7 +264,7 @@ export def AddFiles(root: string, files: list<string>): list<string>
   var out: list<string> = []
   for p in files
     const title = fnamemodify(p, ':t')
-    const name = Free(dir, title)
+    const name = Stamped(dir, matchstr(title, '.\zs\.\w\+$'))
     if writefile(readblob(p), dir .. '/' .. name) != 0
       throw title .. conf.T(' を写せませんでした: ')
     endif
@@ -297,7 +298,7 @@ export def Clipboard(root: string): list<string>
   for [t, ext] in [['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif']]
     if index(types, t) >= 0
       const dir = Attachments(root)
-      const name = Free(dir, strftime('%Y%m%d%H%M%S') .. '.' .. ext)
+      const name = Stamped(dir, '.' .. ext)
       system(Take(t) .. ' > ' .. shellescape(dir .. '/' .. name))
       if getfsize(dir .. '/' .. name) <= 0
         delete(dir .. '/' .. name)

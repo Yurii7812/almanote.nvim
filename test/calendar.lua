@@ -22,8 +22,10 @@ eq({ l[2], l[3] }, { '- 大晦日の話', '  - 続き' })
 assert(vim.tbl_contains(l, '- 週の結論') and vim.tbl_contains(l, '![絵](attachments/a.png)'), vim.inspect(l))
 assert(not table.concat(l, '\n'):find('2026年 のまとめ', 1, true), '中身の無いまとめは出さない')
 eq(api.nvim_win_get_cursor(0)[1], 1) -- 今いるファイルの所
-key('<Tab>') eq(vim.fs.basename(api.nvim_buf_get_name(0)), 'index.md')
-key('<Tab>') eq(lines()[2], '- 大晦日の話')
+key('<Tab>') assert(api.nvim_win_get_cursor(0)[1] > 1) -- Tab は次の行（リンク）へ
+key('<S-Tab>')
+key('<Space>') eq(vim.fs.basename(api.nvim_buf_get_name(0)), 'index.md')
+key('<Space>') eq(lines()[2], '- 大晦日の話')
 api.nvim_win_set_cursor(0, { 2, 0 })
 key('<CR>')
 eq(vim.fs.basename(api.nvim_buf_get_name(0)), '2026-12-31.md')

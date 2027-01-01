@@ -178,8 +178,7 @@ for _ = 1, N * 2 do
   local f = {}
   for _ = 1, r(1, 10) do f[#f + 1] = one({ '文', '', '<a id="1"></a>', '<a id="2"></a>', '<a id="3"></a>', '[n](n.md)', '- [x](n.md#1)', '- [1](#1) [n](n.md)' }) end
   local at = r(#f)
-  case('made_here', { f, 'd', at, 'n', note }, doc.made_here(f, 'd', at, 'n', note))
-  case('renamed', { l, '古い', 'a & \\~ 新', own }, doc.renamed(l, '古い', 'a & \\~ 新', own))
+  case('retitled', { l, '古い', '古い', 'a & \\~ 新', own }, doc.retitled(l, '古い', '古い', 'a & \\~ 新', own))
 end
 
 out:close()

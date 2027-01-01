@@ -160,25 +160,25 @@ func s:Run()
   call s:Has(week, '- \[傘は持たないですよ\](' . s:day . '\.md#1)')
   call s:Has(week, '- \[雨の日\](' . s:day . '\.md#1)')
   call s:Key('gu')
-  " gn：名前をつけたファイルを作って、リンクを入れる。gs で探せる
+  " gn：日時の名前のファイルを作って、リンクを入れる。gy はそこの表示名、gY は元の「# 名前」も
   call s:Key('j', 'G', 'gn')
-  call s:Wait({-> !empty(glob(s:dir . '/無題-*.md'))}, '無題ができない')
+  let s:stamp = repeat('[0-9]', 14) . '*.md'
+  call s:Wait({-> !empty(glob(s:dir . '/' . s:stamp))}, '日時の名前のファイルができない')
+  let s:note = fnamemodify(glob(s:dir . '/' . s:stamp), ':t:r')
   call s:Key('gy', "DJ一覧\<CR>")
-  call s:Has(week, '\[DJ一覧\](DJ一覧\.md)')
-  call s:Has('DJ一覧', '# DJ一覧')
-  " 名前をつけたファイルの中の gA と、開いたままの gy
+  call s:Has(week, '\[DJ一覧\](' . s:note . '\.md)')
+  call s:Has(s:note, '# ' . s:note)
+  " 名前をつけたファイルの中の gA と、gY
   call s:Key("\<CR>")
-  call s:See('# DJ一覧')
+  call s:See('# ' . s:note)
   call s:Key('G', 'o', '中の考え', "\<Esc>", 'gA')
-  call s:Has('DJ一覧', "# 目次\n- \\[中の考え\\](#1)\n\n# 本文\n")
+  call s:Has(s:note, "# 目次\n- \\[中の考え\\](#1)\n\n# 本文\n")
   call s:Key('gg', 'gy', "\<C-u>曲の一覧\<CR>")
-  call s:Has('曲の一覧', "^# 曲の一覧\n\n\\[[^\n]*\\](" . '[^)]*\.md)')
-  call s:Has('曲の一覧', '中の考え')
-  call s:Has(week, '\[曲の一覧\](曲の一覧\.md)')
+  call s:Has(s:note, "^# 曲の一覧\n")
+  call s:Has(s:note, '中の考え')
   call s:See('# 曲の一覧')
   call s:Key('A', '末尾', "\<Esc>")
-  call s:Has('曲の一覧', '末尾')
-  if filereadable(s:dir . '/DJ一覧.md') | throw '前の名前が残っている' | endif
+  call s:Has(s:note, '末尾')
   " 設定。色の一覧は、Esc で元に戻る
   call s:Key('gT')
   call s:See('change  Esc close')

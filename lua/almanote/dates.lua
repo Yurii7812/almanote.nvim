@@ -39,6 +39,7 @@ end
 
 --- 名前をつけたファイル（gn）に使える名前か。数字4つで始まる名前は、日付のためにあける
 function M.note_name(name)
+  if name:match('^%d%d%d%d%d%d%d%d%d%d%d%d%d%d$') or name:match('^%d%d%d%d%d%d%d%d%d%d%d%d%d%d%-%d+$') then return true end -- 作った日時
   return name ~= '' and not name:find('[/\\%(%)%[%]#<>:"|%?%*%c]') and not name:match('^[%. ]') and not name:match(' $') and not name:match('^%d%d%d%d')
 end
 

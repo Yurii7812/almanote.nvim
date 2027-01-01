@@ -139,7 +139,7 @@ vim.wait(1500)
 local function buflines() return api.nvim_buf_get_lines(0, 0, -1, false) end
 local function untitled()
   local out = {}
-  for f in vim.fs.dir(dir) do if f:match('^無題%-.*%.md$') then out[#out + 1] = (f:gsub('%.md$', '')) end end
+  for f in vim.fs.dir(dir) do if f:match('^%d%d%d%d%d%d%d%d%d%d%d%d%d%d[%-%d]*%.md$') then out[#out + 1] = (f:gsub('%.md$', '')) end end
   table.sort(out)
   return out
 end
@@ -182,69 +182,69 @@ api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(0), 0 })
 key('[')
 eq(api.nvim_get_current_line(), '一つ目の考え')
 
--- gy: 作った場所のリンクでは、ファイルの名前。無題なら欄は空
+-- gy: そこの表示名だけ。ファイル名は変えない。無題なら欄は空
 M._open_name('2026-12-23')
 fn.search(a .. '.md', 'w')
 fn.input = function(o) prompted = o.default return 'DJ一覧' end
 key('gy')
 eq(prompted, '')
-eq(api.nvim_get_current_line(), '[DJ一覧](DJ一覧.md)')
-eq(fn.filereadable(dir .. '/' .. a .. '.md'), 0)
-has('DJ一覧', '# DJ一覧\n')
-has('DJ一覧', '二つ目の考え')
-for _, bad in ipairs({ 'a/b', '2026-12-30', 'index', '.x', 'a]b' }) do assert(dates.kind(bad) ~= 'note', bad) end
-assert(vim.list_contains(vim.tbl_map(function(x) return x.name end, pick.lines(dir)), 'DJ一覧'))
--- ファイルの「# 名前」でも。欄には今の名前。開いているファイルも移る
-M._open_name('DJ一覧')
-api.nvim_win_set_cursor(0, { 1, 0 })
-fn.input = function(o) prompted = o.default return '曲の一覧' end
-key('gy')
-eq(prompted, 'DJ一覧')
-eq(fn.fnamemodify(api.nvim_buf_get_name(0), ':t'), '曲の一覧.md')
-eq(buflines()[1], '# 曲の一覧')
-has('2026-12-23', '[曲の一覧](曲の一覧.md)')
--- もうある名前には、しない
-local other = untitled()[1]
-local before = raw(other)
-api.nvim_win_set_cursor(0, { 1, 0 })
-fn.input = function() return other end
-key('gy')
-eq(raw(other), before)
-has('曲の一覧', '# 曲の一覧')
--- ほかの所のリンクは、表示名だけ
-fn.writefile({ '# 参照', '', '- [曲の一覧](曲の一覧.md)' }, dir .. '/参照.md')
-M._open_name('参照')
-fn.search('曲の一覧.md')
-fn.input = function(o) prompted = o.default return 'わたしの曲' end
+eq(api.nvim_get_current_line(), ('[DJ一覧](%s.md)'):format(a))
+has(a, '# ' .. a .. '\n')
+-- gY: 元の「# 名前」と、前の名前のままのリンクも。自分で付けた表示名は残る
+fn.writefile({ '# 参照', '', ('- [%s](%s.md)'):format(a, a), ('- [わたしの名](%s.md)'):format(a) }, dir .. '/参照.md')
+fn.input = function() return '曲の一覧' end
+key('gY')
+eq(api.nvim_get_current_line(), ('[曲の一覧](%s.md)'):format(a))
+has(a, '# 曲の一覧\n')
+has('参照', ('- [曲の一覧](%s.md)'):format(a))
+has('参照', ('- [わたしの名](%s.md)'):format(a))
+eq(fn.filereadable(dir .. '/' .. a .. '.md'), 1)
+assert(vim.list_contains(vim.tbl_map(function(x) return x.label end, pick.lines(dir)), '曲の一覧'))
+-- ファイルの中の、リンクでない所ならどこでも
+M._open_name(a)
+fn.search('二つ目の考え', 'w')
+fn.input = function(o) prompted = o.default return '曲' end
 key('gy')
 eq(prompted, '曲の一覧')
-eq(api.nvim_get_current_line(), '- [わたしの曲](曲の一覧.md)')
-eq(fn.filereadable(dir .. '/曲の一覧.md'), 1)
--- 同じ日でも別のブロックのリンクは、表示名だけ
-M._open_name('2026-12-23')
-api.nvim_buf_set_lines(0, -1, -1, false, { '', '<a id="8"></a>', '別の所', '', '<a id="9"></a>', '[曲の一覧](曲の一覧.md)' })
-api.nvim_win_set_cursor(0, { api.nvim_buf_line_count(0), 2 })
-fn.input = function() return '別名' end
-key('gy')
-eq(api.nvim_get_current_line(), '[別名](曲の一覧.md)')
-eq(fn.filereadable(dir .. '/曲の一覧.md'), 1)
--- 作った場所は、表示名を変えた後でもファイルの名前。自分で付けた表示名は残る
-fn.search('\\V[曲の一覧](曲の一覧.md)', 'bw')
-fn.input = function() return '曲' end
-key('gy')
-has('参照', '- [わたしの曲](曲.md)')
-has('2026-12-23', '[曲](曲.md)')
-has('2026-12-23', '[別名](曲.md)')
+eq(buflines()[1], '# 曲')
+has('参照', ('- [曲](%s.md)'):format(a))
+has('2026-12-23', ('[曲](%s.md)'):format(a))
+for _, bad in ipairs({ 'a/b', '2026-12-30', '.x', 'a]b' }) do assert(dates.kind(bad) ~= 'note', bad) end
 
--- リンクの上に文があれば空行。区切りや箇条書きの後は詰める
-day('2026-12-22', { doc.JOURNAL, '', '上の文' })
-M._open_name('2026-12-22')
-fn.search('上の文')
-key('gn')
-local got = vim.list_slice(buflines(), fn.line('.') - 3, fn.line('.'))
-eq({ got[2], got[3] }, { '上の文', '' })
-assert(got[4]:match('^%[無題'), got[4])
-vim.wait(1500)
+-- 「##」の日: 画面にはリンク先を持たず、ファイルには付けて書く
+local function disk(n) return (raw(n):gsub('<time [^>]*></time>', '')) end
+day('2026-12-18', { doc.TOC, '', '- [傘の話](#傘の話)', '', doc.JOURNAL, '', '## 傘の話', '', '本文' })
+M._open_name('2026-12-18')
+eq(buflines()[fn.search('^- \\[傘の話')], '- [傘の話](#)')
+api.nvim_buf_set_lines(0, -1, -1, false, { '続き' })
+api.nvim_exec_autocmds('BufLeave', { buffer = 0 })
+vim.cmd('silent write')
+assert(disk('2026-12-18'):find('- [傘の話](#傘の話)\n', 1, true), disk('2026-12-18'))
+-- gr の目次で引用できる
+local q = vim.tbl_filter(function(x) return x.slug == '傘の話' end, pick.toc(dir))
+eq(#q, 1)
+fn.writefile({ '# 引用', '', '- [傘の話](2026-12-18.md#傘の話)', '- [あの話](2026-12-18.md#傘の話)' }, dir .. '/引用.md')
+-- 目次を直すと「##」も変わり、引用は追いかける（自分で付けた表示名は残る）
+local row = fn.search('^- \\[傘の話')
+api.nvim_buf_set_lines(0, row - 1, row, false, { '- [雨傘の話](#)' })
+vim.api.nvim_exec_autocmds('TextChanged', { buffer = 0 })
+assert(vim.list_contains(buflines(), '## 雨傘の話'), vim.inspect(buflines()))
+api.nvim_exec_autocmds('BufLeave', { buffer = 0 })
+has('引用', '- [雨傘の話](2026-12-18.md#雨傘の話)')
+has('引用', '- [あの話](2026-12-18.md#雨傘の話)')
+assert(disk('2026-12-18'):find('- [雨傘の話](#雨傘の話)\n', 1, true), disk('2026-12-18'))
+-- 引用の上の gY は、元の見出しと目次も変える
+M._open_name('引用')
+fn.search('あの話')
+fn.input = function() return '長靴' end
+key('gY')
+assert(disk('2026-12-18'):find('## 長靴\n', 1, true) and disk('2026-12-18'):find('- [長靴](#長靴)\n', 1, true), disk('2026-12-18'))
+has('引用', '- [長靴](2026-12-18.md#長靴)\n- [長靴](2026-12-18.md#長靴)')
+-- 目次のリンク（画面では空）を Enter で開ける
+M._open_name('2026-12-18')
+fn.search('^- \\[長靴')
+key('<CR>')
+eq(api.nvim_get_current_line(), '## 長靴')
 
 -- 端切れをくっつけた週は「第1〜2週」
 eq(dates.label('2027-01-w1'), '第1〜2週（1/1〜9）')

@@ -39,7 +39,7 @@ export def Lines(dir: string, names: list<string>): list<dict<any>>
       i += 1
       const text = i > yaml ? Readable(l) : ''
       if doc.Text(text)
-        add(out, {name: f.name, label: f.name, file: f.lines, lnum: i, raw: l, rows: [[i, text]], low: tolower(text), id: 0, first: i, last: i})
+        add(out, {name: f.name, label: doc.NoteTitle(f.name, f.lines), file: f.lines, lnum: i, raw: l, rows: [[i, text]], low: tolower(text), id: 0, first: i, last: i})
       endif
     endfor
   endfor
@@ -57,7 +57,7 @@ export def Journal(dir: string, names: list<string>): list<dict<any>>
       const l = f.lines[i - 1]
       const text = Readable(l)
       if doc.Text(text) && !doc.IsMark(l) && l !~ '^\s*---\+\s*$'
-        add(out, {name: f.name, label: f.name, file: f.lines, lnum: i, line: i, raw: l, rows: [[i, text]], low: tolower(text), id: 0, first: i, last: i})
+        add(out, {name: f.name, label: doc.NoteTitle(f.name, f.lines), file: f.lines, lnum: i, line: i, raw: l, rows: [[i, text]], low: tolower(text), id: 0, first: i, last: i})
       endif
     endfor
   endfor
@@ -95,6 +95,9 @@ export def Blocks(dir: string, names: list<string>, size: number): list<dict<any
   return out
 enddef
 # 全部の日の、目次の行。行き先は本文（その話、分からなければブロックの頭）
+def Headed_(lines: list<string>): list<dict<any>>
+  return doc.Headed(lines) ? doc.Anchors(lines) : []
+enddef
 export def Toc(dir: string, names: list<string>): list<dict<any>>
   var out: list<dict<any>> = []
   for f in Files(dir, filter(copy(names), (_, n) => doc.Kind(n) == 'day' || doc.Kind(n) == 'note'))
@@ -107,6 +110,9 @@ export def Toc(dir: string, names: list<string>): list<dict<any>>
       endfor
       i += 1
     endfor
+    for a in reverse(Headed_(f.lines))
+      add(out, {name: f.name, id: 0, slug: a.slug, title: a.title, label: doc.NoteTitle(f.name, f.lines), file: f.lines, lnum: a.row, first: a.row, last: a.row, raw: f.lines[a.row - 1], rows: [[a.row, a.title]], low: tolower(a.title)})
+    endfor
     for it in reverse(copy(d.items))
       const l = f.lines[it.lnum - 1]
       const title = doc.PlainTitle(strpart(l, doc.Item(l)[1]))
@@ -116,7 +122,7 @@ export def Toc(dir: string, names: list<string>): list<dict<any>>
           const c = doc.Chunk(d, it.id)
           body = empty(c) || c[0] == 0 ? it.lnum : c[0]
         endif
-        add(out, {name: f.name, id: 0, block: it.id, title: title, label: f.name, file: f.lines, lnum: body, first: body, last: body, raw: f.lines[body - 1], rows: [[body, title]], low: tolower(title)})
+        add(out, {name: f.name, id: 0, block: it.id, title: title, label: doc.NoteTitle(f.name, f.lines), file: f.lines, lnum: body, first: body, last: body, raw: f.lines[body - 1], rows: [[body, title]], low: tolower(title)})
       endif
     endfor
   endfor

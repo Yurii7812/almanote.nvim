@@ -151,7 +151,7 @@ M._open_name('2026-12-17')
 at('一番上')
 key('gA')
 eq(vim.list_slice(lines(), #lines() - 4), { doc.JOURNAL, '', '## 一番上の話', '', '一番上の話' })
-eq(vim.tbl_contains(lines(), '- [一番上の話](#一番上の話)'), true)
+eq(vim.tbl_contains(lines(), '- [一番上の話](#)'), true)
 -- 印の無い目次（前の版で gm から書いた分）は、入っているとみなす
 fn.writefile({ doc.TOC, '', '- [1](#1) 前のまとめ', '', doc.JOURNAL, '', '<a id="1"></a>', 'あ', '', '---', '', 'い' }, dir .. '/2026-12-16.md')
 M._open_name('2026-12-16')
