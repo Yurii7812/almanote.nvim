@@ -132,7 +132,7 @@ func s:Run()
   call s:Gone('Esc close')
   " 上へ。リンクを入れる
   call s:Key('gu')
-  call s:See('Week 4 (\|week \|Week ')
+  call s:See('Week 4 (\|week \|Weeks\? ')
   call s:Key('gr')
   call s:See('かさどうしよう')
   call s:Key('かさ', "\<CR>", "\<Esc>")
