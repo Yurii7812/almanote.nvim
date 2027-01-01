@@ -169,8 +169,9 @@ eq(vim.list_slice(buflines(), 1, 8), { '# ' .. a, '', ('[2026-12-23(%s)](2026-12
 eq(api.nvim_get_current_line(), '二つ目の考え')
 assert(vim.list_contains(buflines(), doc.BODY))
 fn.search('一つ目の考え', 'w')
-fn.input = function() return '最初' end
 key('ga')
+api.nvim_buf_set_lines(0, 0, -1, false, { '最初' })
+key('<CR>')
 eq(vim.list_slice(buflines(), 6, 7), { '- [1](#1) 最初', '- [1](#1) 二つ目の考え' })
 api.nvim_exec_autocmds('BufLeave', { buffer = 0 })
 has(a, '# 目次\n- [最初](#1)\n- [二つ目の考え](#1)\n\n# 本文\n')

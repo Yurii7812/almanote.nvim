@@ -13,9 +13,6 @@ case "${1:-}" in
     sh "$installer"
     exit 0
     ;;
-  punct) # 句読点を足す道具を入れる（任意）
-    exec sh "${XDG_DATA_HOME:-$HOME/.local/share}/almanote/app/tools/punct.sh"
-    ;;
   --vault)
     shift
     export ALMANOTE_CHOOSE=1

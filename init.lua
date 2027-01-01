@@ -32,6 +32,11 @@ almanote.fixed_dir = fixed
 for _, key in ipairs({ 'j', 'k' }) do
   vim.keymap.set({ 'n', 'x' }, key, function() return vim.v.count == 0 and 'g' .. key or key end, { expr = true })
 end
+-- 矢印も同じ（書いている途中でも）。候補の一覧が出ている時は、そちらを選ぶ
+for key, to in pairs({ ['<Up>'] = 'gk', ['<Down>'] = 'gj' }) do
+  vim.keymap.set({ 'n', 'x' }, key, to)
+  vim.keymap.set('i', key, function() return vim.fn.pumvisible() == 1 and key or '<C-o>' .. to end, { expr = true })
+end
 
 almanote.bar()
 

@@ -31,6 +31,12 @@ local function week(name)
   if at[n] then return y, m, at[n], at[n + 1] and at[n + 1] - 1 or days end
 end
 
+--- 週の最後の日（2026-12-26）
+function M.last_day(name)
+  local y, m, _, to = week(name)
+  return ('%04d-%02d-%02d'):format(y, m, to)
+end
+
 --- 名前をつけたファイル（gn）に使える名前か。数字4つで始まる名前は、日付のためにあける
 function M.note_name(name)
   return name ~= '' and not name:find('[/\\%(%)%[%]#<>:"|%?%*%c]') and not name:match('^[%. ]') and not name:match(' $') and not name:match('^%d%d%d%d')

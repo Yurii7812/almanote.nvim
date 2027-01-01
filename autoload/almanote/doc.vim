@@ -139,6 +139,12 @@ export def Label(name: string): string
   return name
 enddef
 
+# 週の最後の日（2026-12-26）
+export def LastDay(name: string): string
+  const w = Week(name)
+  return printf('%04d-%02d-%02d', w[0], w[1], w[3])
+enddef
+
 export def Title(name: string): string
   const kind = Kind(name)
   if kind == 'day'
@@ -267,11 +273,12 @@ export def Topics(lines: list<string>): list<number>
   var out: list<number> = []
   var on = false
   var fresh = true
+  const headed = Headed(lines)
   for i in Span(1, len(lines))
     const l = lines[i - 1]
     if IsBody(l)
       on = true
-    elseif on && match(l, '^\s*---\+\s*$') >= 0
+    elseif on && (match(l, '^\s*---\+\s*$') >= 0 || headed && IsHead(l))
       fresh = true
     elseif on && fresh && Text(l) && !IsMark(l)
       add(out, i)
@@ -286,11 +293,12 @@ export def Ends(lines: list<string>): list<number>
   var out: list<number> = []
   var on = false
   var last = 0
+  const headed = Headed(lines)
   for i in Span(1, len(lines))
     const l = lines[i - 1]
     if IsBody(l)
       on = true
-    elseif on && match(l, '^\s*---\+\s*$') >= 0
+    elseif on && (match(l, '^\s*---\+\s*$') >= 0 || headed && IsHead(l))
       if last > 0
         add(out, last)
       endif
@@ -1058,7 +1066,113 @@ export def Link(dir: string, name0: string)
   endwhile
 enddef
 
-# ---- 話ごとの目次（ga / gA）。目次に入れた話は、上の区切りが「----」（4本）になる。まだなら「---」
+# ---- 話ごとの目次（ga / gA）。目次に入れた話は、上の区切りが「----」になる。まだなら「---」
+# 1つの話に名前をいくつも付けられる。線の本数で数を表す（---- は1つ、----- は2つ）
+# 日のファイルの「##」の形: 見出しが区切りと名前を兼ね、目次は見出しを写して作る
+export def IsHead(l: string): bool
+  return l =~# '^##\+\s*$\|^##\+[ \t]'
+enddef
+export def HeadName(l: string): string
+  return trim(substitute(l, '^##\+', '', ''))
+enddef
+def DayJournal(lines: list<string>): number
+  var day = false
+  for i in Span(1, len(lines))
+    if lines[i - 1] =~# '^# \d\d\d\d-\d\d-\d\d'
+      day = true
+    endif
+    if lines[i - 1] ==# JOURNAL
+      return day ? i : 0
+    endif
+  endfor
+  return 0
+enddef
+export def Headed(lines: list<string>): bool
+  const at = DayJournal(lines)
+  return at > 0 && indexof(lines[at :], (_, l) => IsHead(l)) >= 0
+enddef
+export def HeadingDay(lines: list<string>): bool
+  const at = DayJournal(lines)
+  if at == 0
+    return false
+  endif
+  var rule = false
+  for l in lines[at :]
+    if IsHead(l)
+      return true
+    endif
+    if l =~# '^[ \t]*---\+[ \t]*$'
+      rule = true
+    endif
+  endfor
+  return !rule
+enddef
+def Slug(t: string): string
+  var s = substitute(tolower(t), '\C[!-,./:-@\[-\^`{-~]', '', 'g')
+  s = substitute(s, '[。、！？「」『』（）・…：；，．]', '', 'g')
+  s = substitute(s, '[ \t]', '-', 'g')
+  return s =~# '^\d*$' ? s .. '-h' : s
+enddef
+export def Anchors(lines: list<string>): list<dict<any>>
+  var out: list<dict<any>> = []
+  var seen: dict<number> = {}
+  const at = DayJournal(lines)
+  if at == 0
+    return out
+  endif
+  for i in Span(at + 1, len(lines))
+    const l = lines[i - 1]
+    if IsHead(l) && HeadName(l) != ''
+      const title = PlainTitle(HeadName(l))
+      const s = Slug(title)
+      const k = 'k' .. s
+      const n = get(seen, k, 0)
+      seen[k] = n + 1
+      add(out, {row: i, depth: min([len(matchstr(l, '^#\+')) - 2, DEPTH - 1]), title: title, slug: n > 0 ? s .. '-' .. n : s})
+    endif
+  endfor
+  return out
+enddef
+# 目次の見出しへのリンクを、今の見出しに合わせる。番号の目次の行は、そのまま残す。
+# 「---」と番号の目次がある前の形の日は、触らない
+export def HeadingToc(lines: list<string>): list<string>
+  if !Headed(lines)
+    return lines
+  endif
+  const d = Parse(lines)
+  if !empty(d.items) && indexof(lines[d.journal :], (_, l) => l =~# '^[ \t]*---\+[ \t]*$') >= 0
+    return lines
+  endif
+  var items: list<string> = []
+  for a in Anchors(lines)
+    if a.title != ''
+      add(items, printf('%s- [%s](#%s)', repeat(INDENT, a.depth), a.title, a.slug))
+    endif
+  endfor
+  if d.toc == 0 && empty(items)
+    return lines
+  endif
+  var kept: list<string> = []
+  for i in Span((d.toc > 0 ? d.toc : d.journal) + 1, d.journal - 1)
+    const l = lines[i - 1]
+    if l =~ '[^ \t\r]' && (!empty(Item(l)) || l !~# '^\s*- \[.*\](#[^)]*)\s*$')
+      add(kept, l)
+    endif
+  endfor
+  var out = slice(lines, 0, d.toc > 0 ? d.toc : d.journal - 1)
+  if d.toc == 0
+    add(out, TOC)
+  endif
+  add(out, '')
+  for group in [items, kept]
+    if !empty(group)
+      extend(out, group)
+      add(out, '')
+    endif
+  endfor
+  extend(out, lines[d.journal - 1 :])
+  return out ==# lines ? lines : out
+enddef
 export def IsRule(l: string): bool
   return match(l, '^[ \t]*---\+[ \t]*$') >= 0
 enddef
@@ -1072,17 +1186,37 @@ export def Sections(lines: list<string>): list<dict<any>>
   var rule = 0
   var open = false
   var m = 0
+  const headed = Headed(lines)
+  var names = 0
+  var heads = false
   for i in Span(d.journal + 1, len(lines))
     while m < len(d.marks) && d.marks[m].lnum <= i
       m += 1
     endwhile
     const l = lines[i - 1]
-    if IsRule(l)
+    if headed && IsHead(l)
+      if !heads
+        rule = i
+        open = false
+        names = 0
+        heads = true
+      endif
+      if HeadName(l) != ''
+        names += 1
+      endif
+    elseif IsRule(l)
       rule = i
       open = false
+      names = 0
+      heads = false
     elseif Text(l) && !IsMark(l)
+      heads = false
       if !open
-        add(out, {first: i, last: i, rule: rule, done: rule > 0 && stridx(lines[rule - 1], '----') >= 0, id: m > 0 ? d.marks[m - 1].id : 0})
+        var n = 0
+        if rule > 0
+          n = IsHead(lines[rule - 1]) ? names : max([0, len(matchstr(lines[rule - 1], '-\+')) - 3])
+        endif
+        add(out, {first: i, last: i, rule: rule, done: n > 0, n: n, id: m > 0 ? d.marks[m - 1].id : 0})
         open = true
       endif
       out[-1].last = i
@@ -1101,12 +1235,12 @@ def Tops(lines: list<string>): dict<list<dict<any>>>
   endfor
   return out
 enddef
-# 番号 → 「----」の付いた話の番号（0 から）
+# 番号 → 「----」の付いた話の番号（0 から。名前の数だけ繰り返す）
 def Greens(secs: list<dict<any>>): dict<list<number>>
   var out: dict<list<number>> = {}
   for i in range(len(secs))
     if secs[i].done
-      out[secs[i].id] = get(out, secs[i].id, []) + [i]
+      out[secs[i].id] = get(out, secs[i].id, []) + repeat([i], secs[i].n)
     endif
   endfor
   return out
@@ -1126,10 +1260,11 @@ enddef
 # lnum 行のある話の番号（0 から。無ければ -1）。区切りの上にいれば、その下の話
 export def SectionOf(lines: list<string>, lnum: number): number
   const secs = Sections(lines)
+  const headed = Headed(lines)
   for i in range(len(secs))
     var to = len(lines)
     for k in Span(secs[i].last + 1, len(lines))
-      if IsRule(lines[k - 1])
+      if IsRule(lines[k - 1]) || headed && IsHead(lines[k - 1])
         to = k - 1
         break
       endif
@@ -1151,6 +1286,10 @@ export def FirstWords(lines: list<string>, s: dict<any>, n: number): string
     for p in ['^[ \t]\+', '^[-*+][ \t]\+', '^\d\+[.)][ \t]\+', '^#\+[ \t]\+', '^>[> \t]*']
       l = substitute(l, p, '', '')
     endfor
+    # 文の始まる前の、リンクと画像だけの行は飛ばす
+    if out == '' && substitute(l, '!\?\[[^\]]*\]([^)]*)', '', 'g') !~ '[^ \t\r]'
+      continue
+    endif
     l = substitute(l, '\[\([^\]]*\)\]([^)]*)', '\1', 'g')
     l = substitute(substitute(l, '\*\*', '', 'g'), '`', '', 'g')
     l = substitute(l, '[ \t\r]\+$', '', '')
@@ -1192,17 +1331,89 @@ export def SetRule(lines: list<string>, i: number, on: bool): list<string>
   if s.rule == 0
     return on ? TopRule(lines, '----') : lines
   endif
+  if on && s.done
+    return lines # 名前の数は変えない
+  endif
+  if s.rule > 0 && IsHead(lines[s.rule - 1])
+    return lines # 「##」の日は、見出しがそのまま区切り
+  endif
   var out = copy(lines)
   out[s.rule - 1] = on ? '----' : '---'
   return out
 enddef
-# 話 i の、目次の行。どれか決められなければ 0
-export def Entry(lines: list<string>, i: number): number
+# 話 i の上の区切りを、名前 n 個の形にする
+def SetCount(lines: list<string>, i: number, n: number): list<string>
+  const s = Sections(lines)[i]
+  const rule = n > 0 ? repeat('-', 3 + n) : '---'
+  if s.rule == 0
+    return n > 0 ? TopRule(lines, rule) : lines
+  endif
+  if s.rule > 0 && IsHead(lines[s.rule - 1])
+    return lines # 「##」の日は、見出しがそのまま区切り
+  endif
+  var out = copy(lines)
+  out[s.rule - 1] = rule
+  return out
+enddef
+# 話 i の、目次の行の並び。どれか決められなければ空
+export def Entries2(lines: list<string>, i: number): list<number>
   const secs = Sections(lines)
   const t = get(Tops(lines), secs[i].id, [])
   const g = get(Greens(secs), secs[i].id, [])
-  const k = index(g, i)
-  return len(t) != len(g) || k < 0 ? 0 : t[k].lnum
+  var out: list<number> = []
+  if len(t) == len(g)
+    for k in range(len(g))
+      if g[k] == i
+        add(out, t[k].lnum)
+      endif
+    endfor
+  endif
+  return out
+enddef
+# 話 i の、最初の目次の行。無ければ 0
+export def Entry(lines: list<string>, i: number): number
+  return get(Entries2(lines, i), 0, 0)
+enddef
+# 話 i の名前を names にする。前の行は順に書き換え（下の段はそのまま）、足りなければ後ろに足し、余れば消す。
+# ブロックの目印は、もう付いていること
+export def SetNames(lines0: list<string>, i: number, names: list<string>, growing: bool): list<string>
+  var lines = lines0
+  var at = Entries2(lines, i)
+  if empty(at)
+    if empty(names)
+      return lines
+    endif
+    lines = AddEntry(lines, i, names[0], growing)
+    at = Entries2(lines, i)
+    if empty(at)
+      return lines
+    endif
+  endif
+  const id = Sections(lines)[i].id
+  lines = copy(lines)
+  for k in range(min([len(at), len(names)]))
+    lines[at[k] - 1] = strpart(lines[at[k] - 1], 0, Item(lines[at[k] - 1])[1]) .. names[k]
+  endfor
+  var k = len(at) - 1
+  while k >= len(names)
+    remove(lines, at[k] - 1)
+    k -= 1
+  endwhile
+  if len(names) > len(at)
+    var after = at[-1]
+    while after < len(lines) # 下の段の行の後ろに足す
+      const x = Item(lines[after])
+      if empty(x) || x[2] == ''
+        break
+      endif
+      after += 1
+    endwhile
+    for j in range(len(at), len(names) - 1)
+      insert(lines, Prefix(id) .. names[j], after)
+      after += 1
+    endfor
+  endif
+  return SetCount(lines, i, len(names))
 enddef
 # 話 i を title で目次に入れて、区切りを「----」にする。ブロックの目印は、もう付いていること
 export def AddEntry(lines0: list<string>, i: number, title: string, growing: bool): list<string>
@@ -1270,7 +1481,7 @@ export def Revert(lines0: list<string>, was: dict<dict<any>>): list<string>
   endfor
   var lines = lines0
   for i in off
-    lines = SetRule(lines, i, false)
+    lines = SetCount(lines, i, Sections(lines)[i].n - 1) # 消した行の数だけ、線を減らす
   endfor
   return lines
 enddef
@@ -1338,4 +1549,104 @@ export def TocPlace(lines: list<string>, id: number, label: string, lnum: number
     endif
   endfor
   return 0
+enddef
+
+# gi の一覧の行 {text, name: 飛び先のファイル, lnum: その行, title: 目次の文}。doc.lua の calendar と同じ
+def CalKey(n: string): string
+  const kind = Kind(n)
+  if kind == 'day'
+    return n
+  elseif kind == 'week'
+    return LastDay(n) .. '~1'
+  elseif kind == 'month'
+    return n .. '-99~2'
+  endif
+  return n .. '-99-99~3'
+enddef
+
+export def Calendar(files: list<dict<any>>): list<dict<any>>
+  var list = filter(copy(files), (_, f) => index(['day', 'week', 'month', 'year'], Kind(f.name)) >= 0)
+  sort(list, (a, b) => CalKey(a.name) ==# CalKey(b.name) ? 0 : CalKey(a.name) ># CalKey(b.name) ? 1 : -1)
+  var out: list<dict<any>> = []
+  for f in list
+    const kind = Kind(f.name)
+    var body: list<dict<any>> = []
+    if kind == 'day'
+      for a in Headed(f.lines) ? Anchors(f.lines) : []
+        add(body, {text: repeat(INDENT, a.depth) .. '- ' .. a.title, name: f.name, lnum: a.row, title: a.title})
+      endfor
+      for it in Parse(f.lines).items
+        const p = matchlist(f.lines[it.lnum - 1], '^\([ \t]*\)[-*+] \(.*\)$')
+        if !empty(p) && !it.empty
+          var title = p[2]
+          var q = matchlist(p[2], '^\[\d\+\](#\d\+)[ \t]*\(.*\)$')
+          if empty(q)
+            q = matchlist(p[2], '^\[\(.*\)\](#\d\+)$')
+          endif
+          if !empty(q)
+            title = q[1]
+          endif
+          add(body, {text: p[1] .. '- ' .. title, name: f.name, lnum: it.lnum, title: title})
+        endif
+      endfor
+    else
+      # 頭（YAML・名前・親へのリンク）の後。下のファイルの見出しは、何か書いてある時だけ出す
+      var i = 0
+      var head: dict<any> = {}
+      const n = len(f.lines)
+      if n > 0 && f.lines[0] == '---'
+        i = 1
+        while i < n && f.lines[i] != '---'
+          i += 1
+        endwhile
+        i += 1
+      endif
+      if i < n && f.lines[i] =~ '^# ' && f.lines[i] !~ '^# \['
+        i += 1
+      endif
+      if i < n && f.lines[i] =~ '^\[.*\]([^)]*\.md)$'
+        i += 1
+      endif
+      while i < n
+        const l = f.lines[i]
+        const label = matchlist(l, '^# \[\(.\{-}\)\]([^)]*\.md)')
+        if !empty(label)
+          head = {text: '### ' .. label[1], name: f.name, lnum: i + 1}
+        elseif l =~ '[^ \t]' && l != '---'
+          if !empty(head)
+            add(body, head)
+            head = {}
+          endif
+          add(body, {text: l, name: f.name, lnum: i + 1})
+        endif
+        i += 1
+      endwhile
+    endif
+    if !empty(body)
+      if !empty(out)
+        add(out, {text: '', name: f.name, lnum: 1})
+      endif
+      add(out, {text: '## ' .. Title(f.name) .. (kind == 'day' ? '' : ' のまとめ'), name: f.name, lnum: 1})
+      extend(out, body)
+    endif
+  endfor
+  return out
+enddef
+# 一覧の中で、name のある行（1 から）。無ければ、その日までの最後の行
+export def CalendarAt(rows: list<dict<any>>, name: string): number
+  for i in range(len(rows))
+    if rows[i].name ==# name
+      return i + 1
+    endif
+  endfor
+  if Kind(name) != 'day'
+    return max([1, len(rows)])
+  endif
+  var at = 1
+  for i in range(len(rows))
+    if Kind(rows[i].name) == 'day' && rows[i].name <=# name
+      at = i + 1
+    endif
+  endfor
+  return at
 enddef

@@ -8,6 +8,8 @@ def Run(f: string, a: any): any
   if f == 'dates'
     const p = doc.Parent(a)
     return mapnew([a, p, doc.Parent(p), a[0 : 3], 'index'], (_, n) => [n, doc.Kind(n), doc.Parent(n), doc.Label(n), doc.Title(n)])
+  elseif f == 'headed'
+    return [doc.Headed(a), doc.HeadingDay(a), doc.Anchors(a), doc.HeadingToc(a)]
   elseif f == 'head'
     return doc.Head(a)
   elseif f == 'ensure_head'
@@ -42,6 +44,8 @@ def Run(f: string, a: any): any
     return doc.SectionOf(a[0], a[1])
   elseif f == 'add_entry'
     return doc.AddEntry(a[0], a[1], '題', a[2])
+  elseif f == 'set_names'
+    return doc.SetNames(a[0], a[1], a[2], a[3])
   elseif f == 'entry'
     return doc.Entry(a[0], a[1])
   elseif f == 'revert'

@@ -133,9 +133,10 @@ end
 --- ジャーナルの、区切り（---）で分けた話ごとの、最初の文の行
 function M.topics(lines)
   local out, on, new = {}, false, true
+  local headed = M.headed(lines)
   for i, l in ipairs(lines) do
     if M.is_body(l) then on = true
-    elseif on and l:match('^%s*%-%-%-+%s*$') then new = true
+    elseif on and (l:match('^%s*%-%-%-+%s*$') or headed and M.is_head(l)) then new = true
     elseif on and new and l:match('%S') and not M.is_mark(l) then out[#out + 1], new = i, false end
   end
   return out
@@ -144,9 +145,10 @@ end
 --- 区切り（---）で分けた話ごとの、最後の文の行（} の行き先）
 function M.ends(lines)
   local out, on, last = {}, false, nil
+  local headed = M.headed(lines)
   for i, l in ipairs(lines) do
     if M.is_body(l) then on = true
-    elseif on and l:match('^%s*%-%-%-+%s*$') then out[#out + 1], last = last, nil
+    elseif on and (l:match('^%s*%-%-%-+%s*$') or headed and M.is_head(l)) then out[#out + 1], last = last, nil
     elseif on and l:match('%S') and not M.is_mark(l) then last = i end
   end
   out[#out + 1] = last
@@ -505,9 +507,98 @@ function M.section(buf, name)
 end
 
 ---------------------------------------------------------------------------
--- 話ごとの目次（ga / gA）。目次に入れた話は、上の区切りが「----」（4本）になる。まだなら「---」
+-- 話ごとの目次（ga / gA）。目次に入れた話は、上の区切りが「----」になる。まだなら「---」
+-- 1つの話に名前をいくつも付けられる。線の本数で数を表す（---- は1つ、----- は2つ）
 -- ここは行の並びを受け取って、新しい並びを返す。Vim 版（doc.vim）と同じ結果になる
 ---------------------------------------------------------------------------
+---------------------------------------------------------------------------
+-- 日のファイルの「##」の形: 見出しが区切りと名前を兼ね、目次は見出しを写して作る。
+-- 続けて並んだ見出しは、同じ話の名前。名前の無い「##」は、区切りだけ
+---------------------------------------------------------------------------
+function M.is_head(l) return l ~= nil and (l:match('^##+%s*$') or l:match('^##+[ \t]')) ~= nil end
+function M.head_name(l) return vim.trim((l:gsub('^##+', ''))) end
+
+local function day_journal(lines) -- 日のファイルなら、ジャーナルの見出しの行
+  local day = false
+  for i, l in ipairs(lines) do
+    if l:match('^# %d%d%d%d%-%d%d%-%d%d') then day = true end
+    if l == M.JOURNAL then return day and i or nil end
+  end
+end
+
+--- 「##」を使っている日
+function M.headed(lines)
+  local at = day_journal(lines)
+  if not at then return false end
+  for i = at + 1, #lines do if M.is_head(lines[i]) then return true end end
+  return false
+end
+
+--- これから「##」で区切る日（もう使っているか、まだ何の区切りも無い）
+function M.heading_day(lines)
+  local at = day_journal(lines)
+  if not at then return false end
+  local rule = false
+  for i = at + 1, #lines do
+    if M.is_head(lines[i]) then return true end
+    if lines[i]:match('^[ \t]*%-%-%-+[ \t]*$') then rule = true end
+  end
+  return not rule
+end
+
+local function slug(t)
+  local s = vim.fn.tolower(t):gsub('[!-,%./:-@%[-%^`{-~]', '')
+  for _, c in ipairs({ '。', '、', '！', '？', '「', '」', '『', '』', '（', '）', '・', '…', '：', '；', '，', '．' }) do s = s:gsub(c, '') end
+  s = s:gsub('[ \t]', '-')
+  return s:match('^%d*$') and s .. '-h' or s -- 数字だけは、ブロックの番号と紛れる
+end
+
+--- ジャーナルの、名前のある見出し { row, depth（0 が一番上）, title, slug }
+function M.anchors(lines)
+  local out, seen, at = {}, {}, day_journal(lines)
+  for i = (at or #lines) + 1, #lines do
+    if M.is_head(lines[i]) and M.head_name(lines[i]) ~= '' then
+      local title = M.title(M.head_name(lines[i]))
+      local s = slug(title)
+      local n = seen[s]
+      seen[s] = (n or 0) + 1
+      out[#out + 1] = { row = i, depth = math.min(#lines[i]:match('^#+') - 2, M.DEPTH - 1), title = title, slug = n and (s .. '-' .. n) or s }
+    end
+  end
+  return out
+end
+
+--- 目次の見出しへのリンクを、今の見出しに合わせる。番号の目次の行は、そのまま残す。
+--- 「---」と番号の目次がある前の形の日は、触らない
+function M.heading_toc(lines)
+  if not M.headed(lines) then return lines end
+  local d = M.parse_lines(lines)
+  if #d.items > 0 then
+    for i = d.journal + 1, #lines do if lines[i]:match('^[ \t]*%-%-%-+[ \t]*$') then return lines end end
+  end
+  local items = {}
+  for _, a in ipairs(M.anchors(lines)) do
+    if a.title ~= '' then items[#items + 1] = ('%s- [%s](#%s)'):format(M.INDENT:rep(a.depth), a.title, a.slug) end
+  end
+  local toc, out, kept = d.toc, {}, {}
+  if not toc and #items == 0 then return lines end
+  for i = (toc or d.journal) + 1, d.journal - 1 do
+    local l = lines[i]
+    if l:match('%S') and (M.item(l) or not l:match('^%s*%- %[.*%]%(#[^)]*%)%s*$')) then kept[#kept + 1] = l end
+  end
+  for i = 1, toc or d.journal - 1 do out[#out + 1] = lines[i] end
+  if not toc then out[#out + 1] = M.TOC end
+  out[#out + 1] = ''
+  for _, group in ipairs({ items, kept }) do
+    if #group > 0 then
+      vim.list_extend(out, group)
+      out[#out + 1] = ''
+    end
+  end
+  for i = d.journal, #lines do out[#out + 1] = lines[i] end
+  return vim.deep_equal(out, lines) and lines or out
+end
+
 function M.is_rule(l) return l ~= nil and l:match('^[ \t]*%-%-%-+[ \t]*$') ~= nil end
 local function text(l) return l:match('[^ \t\r]') ~= nil end
 
@@ -516,12 +607,19 @@ function M.sections(lines)
   local d, out = M.parse_lines(lines), {}
   if not d.journal then return out end
   local rule, cur, m = 0, nil, 0
+  local headed, names, heads = M.headed(lines), 0, false
   for i = d.journal + 1, #lines do
     while d.marks[m + 1] and d.marks[m + 1].lnum <= i do m = m + 1 end
-    if M.is_rule(lines[i]) then rule, cur = i, nil
+    if headed and M.is_head(lines[i]) then
+      if not heads then rule, cur, names, heads = i, nil, 0, true end
+      if M.head_name(lines[i]) ~= '' then names = names + 1 end
+    elseif M.is_rule(lines[i]) then rule, cur, names, heads = i, nil, 0, false
     elseif text(lines[i]) and not M.is_mark(lines[i]) then
+      heads = false
       if not cur then
-        cur = { first = i, rule = rule, done = rule > 0 and lines[rule]:match('%-%-%-%-') ~= nil, id = m > 0 and d.marks[m].id or 0 }
+        local n = 0
+        if rule > 0 then n = M.is_head(lines[rule]) and names or math.max(0, #lines[rule]:match('%-+') - 3) end
+        cur = { first = i, rule = rule, done = n > 0, n = n, id = m > 0 and d.marks[m].id or 0 }
         out[#out + 1] = cur
       end
       cur.last = i
@@ -543,13 +641,13 @@ local function tops(lines)
   return out
 end
 
---- id → 「----」の付いた話の番号
+--- id → 「----」の付いた話の番号（名前の数だけ繰り返す）
 local function greens(secs)
   local out = {}
   for i, s in ipairs(secs) do
     if s.done then
       out[s.id] = out[s.id] or {}
-      table.insert(out[s.id], i)
+      for _ = 1, s.n do table.insert(out[s.id], i) end
     end
   end
   return out
@@ -572,7 +670,8 @@ function M.section_of(lines, lnum)
   for i, s in ipairs(M.sections(lines)) do
     local from = s.rule > 0 and s.rule or 0
     local to = #lines
-    for k = s.last + 1, #lines do if M.is_rule(lines[k]) then to = k - 1 break end end
+    local headed = M.headed(lines)
+    for k = s.last + 1, #lines do if M.is_rule(lines[k]) or headed and M.is_head(lines[k]) then to = k - 1 break end end
     if lnum >= from and lnum <= to then return i end
   end
 end
@@ -585,6 +684,8 @@ function M.lead(lines, s, n)
     if not l:match('^[ \t]*!%[[^%]]*%]%([^)]+%)[ \t]*$') then
       l = l:gsub('^[ \t]+', '')
       for _, p in ipairs({ '^[-*+][ \t]+', '^%d+[.)][ \t]+', '^#+[ \t]+', '^>[> \t]*' }) do l = l:gsub(p, '') end
+      -- 文の始まる前の、リンクと画像だけの行は飛ばす
+      if out == '' and not l:gsub('!?%[[^%]]*%]%([^)]*%)', ''):match('[^ \t\r]') then l = '' end
       l = l:gsub('%[([^%]]*)%]%([^)]*%)', '%1'):gsub('%*%*', ''):gsub('`', ''):gsub('[ \t\r]+$', '')
       if l ~= '' then
         out = out .. (out:match('[!-~]$') and l:match('^[!-~]') and ' ' or '') .. l
@@ -613,19 +714,36 @@ end
 function M.set_rule(lines, i, on)
   local s = M.sections(lines)[i]
   if s.rule == 0 then return on and M.top_rule(lines, '----') or lines end
+  if M.is_head(lines[s.rule]) then return lines end -- 「##」の日は、見出しがそのまま区切り
   local out = vim.deepcopy(lines)
+  if on and s.done then return lines end -- 名前の数は変えない
   out[s.rule] = on and '----' or '---'
   return out
 end
 
---- 話 i の、目次の行。どれか決められなければ nil
-function M.entry(lines, i)
+--- 話 i の上の区切りを、名前 n 個の形にする
+local function set_count(lines, i, n)
+  local s = M.sections(lines)[i]
+  local rule = n > 0 and ('-'):rep(3 + n) or '---'
+  if s.rule == 0 then return n > 0 and M.top_rule(lines, rule) or lines end
+  if M.is_head(lines[s.rule]) then return lines end
+  local out = vim.deepcopy(lines)
+  out[s.rule] = rule
+  return out
+end
+
+--- 話 i の、目次の行の並び。どれか決められなければ空
+function M.entries(lines, i)
   local secs = M.sections(lines)
   local id = secs[i].id
-  local t, g = tops(lines)[id] or {}, greens(secs)[id] or {}
-  if #t ~= #g then return end
-  for k, x in ipairs(g) do if x == i then return t[k].lnum end end
+  local t, g, out = tops(lines)[id] or {}, greens(secs)[id] or {}, {}
+  if #t ~= #g then return out end
+  for k, x in ipairs(g) do if x == i then out[#out + 1] = t[k].lnum end end
+  return out
 end
+
+--- 話 i の、最初の目次の行。無ければ nil
+function M.entry(lines, i) return M.entries(lines, i)[1] end
 
 --- 話 i を title で目次に入れて、区切りを「----」にする。ブロックの目印は、もう付いていること
 function M.section_top(lines, row)
@@ -651,7 +769,7 @@ function M.toc_place(lines, id, label, lnum)
   end
   if not item then return end
   local secs = M.sections(lines)
-  for i = 1, #secs do if M.entry(lines, i) == item.lnum then return secs[i].first end end
+  for i = 1, #secs do if vim.tbl_contains(M.entries(lines, i), item.lnum) then return secs[i].first end end
 end
 
 function M.add_entry(lines, i, title, growing)
@@ -674,6 +792,38 @@ function M.add_entry(lines, i, title, growing)
   if #t == #g and t[before + 1] then at = t[before + 1].lnum - 1 end
   table.insert(lines, at + 1, M.prefix(id) .. title)
   return M.set_rule(lines, i, true)
+end
+
+--- 話 i の名前を names にする。前の行は順に書き換え（下の段はそのまま）、足りなければ後ろに足し、余れば消す。
+--- ブロックの目印は、もう付いていること
+function M.set_names(lines, i, names, growing)
+  local at = M.entries(lines, i)
+  if #at == 0 then
+    if #names == 0 then return lines end
+    lines = M.add_entry(lines, i, names[1], growing)
+    at = M.entries(lines, i)
+    if #at == 0 then return lines end
+  end
+  local id = M.sections(lines)[i].id
+  lines = vim.deepcopy(lines)
+  for k = 1, math.min(#at, #names) do
+    local _, len = M.item(lines[at[k]])
+    lines[at[k]] = lines[at[k]]:sub(1, len) .. names[k]
+  end
+  for k = #at, #names + 1, -1 do table.remove(lines, at[k]) end
+  if #names > #at then
+    local after = at[#at]
+    while lines[after + 1] do -- 下の段の行の後ろに足す
+      local _, len, ind = M.item(lines[after + 1])
+      if not len or ind == '' then break end
+      after = after + 1
+    end
+    for k = #at + 1, #names do
+      after = after + 1
+      table.insert(lines, after, M.prefix(id) .. names[k])
+    end
+  end
+  return set_count(lines, i, #names)
 end
 
 --- ブロックごとの、目次の行と、「----」の話の数
@@ -703,7 +853,7 @@ function M.revert(lines, was)
       end
     end
   end
-  for _, i in ipairs(off) do lines = M.set_rule(lines, i, false) end
+  for _, i in ipairs(off) do lines = set_count(lines, i, M.sections(lines)[i].n - 1) end -- 消した行の数だけ、線を減らす
   return lines
 end
 
@@ -715,6 +865,77 @@ function M.seal(lines, had)
     end
   end
   return lines
+end
+
+--- gi の一覧の行 { text, name = 飛び先のファイル, lnum = その行, title = 目次の文 }。
+--- 日は目次の名前、週・月・年は書いたまとめ。古い順で、週は日の後、月は週の後、年は月の後。files = { { name, lines } }
+function M.calendar(files)
+  local function key(n) -- 並べる順。まとめは、下の物の後ろ
+    local kind = dates.kind(n)
+    if kind == 'day' then return n end
+    if kind == 'week' then return dates.last_day(n) .. '~1' end
+    if kind == 'month' then return n .. '-99~2' end
+    return n .. '-99-99~3'
+  end
+  local list = {}
+  for _, f in ipairs(files) do
+    local kind = dates.kind(f.name)
+    if kind == 'day' or kind == 'week' or kind == 'month' or kind == 'year' then list[#list + 1] = f end
+  end
+  table.sort(list, function(a, b) return key(a.name) < key(b.name) end)
+  local out = {}
+  for _, f in ipairs(list) do
+    local kind, body = dates.kind(f.name), {}
+    if kind == 'day' then
+      for _, a in ipairs(M.headed(f.lines) and M.anchors(f.lines) or {}) do
+        body[#body + 1] = { text = M.INDENT:rep(a.depth) .. '- ' .. a.title, name = f.name, lnum = a.row, title = a.title }
+      end
+      for _, it in ipairs(M.parse_lines(f.lines).items) do
+        local ind, rest = f.lines[it.lnum]:match('^([ \t]*)[-*+] (.*)$')
+        if rest and not it.empty then
+          local title = rest:match('^%[%d+%]%(#%d+%)[ \t]*(.*)$') or rest:match('^%[(.*)%]%(#%d+%)$') or rest
+          body[#body + 1] = { text = ind .. '- ' .. title, name = f.name, lnum = it.lnum, title = title }
+        end
+      end
+    else
+      -- 頭（YAML・名前・親へのリンク）の後。下のファイルの見出しは、何か書いてある時だけ出す
+      local i, head = 1, nil
+      if f.lines[1] == '---' then
+        i = 2
+        while f.lines[i] and f.lines[i] ~= '---' do i = i + 1 end
+        i = i + 1
+      end
+      if (f.lines[i] or ''):match('^# ') and not f.lines[i]:match('^# %[') then i = i + 1 end
+      if (f.lines[i] or ''):match('^%[.*%]%([^)]*%.md%)$') then i = i + 1 end
+      for k = i, #f.lines do
+        local l = f.lines[k]
+        local label = l:match('^# %[(.-)%]%([^)]*%.md%)')
+        if label then head = { text = '### ' .. label, name = f.name, lnum = k }
+        elseif l:match('[^ \t]') and l ~= '---' then
+          if head then body[#body + 1] = head head = nil end
+          body[#body + 1] = { text = l, name = f.name, lnum = k }
+        end
+      end
+    end
+    if #body > 0 then
+      local title = kind == 'day' and dates.title(f.name) or dates.title(f.name) .. ' のまとめ'
+      if #out > 0 then out[#out + 1] = { text = '', name = f.name, lnum = 1 } end
+      out[#out + 1] = { text = '## ' .. title, name = f.name, lnum = 1 }
+      vim.list_extend(out, body)
+    end
+  end
+  return out
+end
+
+--- 一覧の中で、name のある行。無ければ、その日までの最後の行
+function M.calendar_at(rows, name)
+  for i, r in ipairs(rows) do if r.name == name then return i end end
+  local at = math.max(1, #rows)
+  if dates.kind(name) == 'day' then
+    at = 1
+    for i, r in ipairs(rows) do if dates.kind(r.name) == 'day' and r.name <= name then at = i end end
+  end
+  return at
 end
 
 --- まだ何も書いていないジャーナルか

@@ -51,7 +51,6 @@ local function shown(it, conf, dir)
   if it.act == 'connect' then local l = require('almanote.link') return l.state.url and T('つながっています') or T('開く') end
   if it.act == 'manual' or it.act == 'tutorial' or it.act == 'usb' then return T('開く') end
   local v = settings.get(conf, it.key)
-  if it.key == 'wrap' then return T(not v and 'オフ' or conf.breaks and '句読点・改行' or '句読点') end
   if type(v) == 'boolean' then return v and T('オン') or T('オフ') end
   if it.key == 'lang' then return lang.NAMES[v] end
   if it.choices then return tostring(v) end
@@ -163,7 +162,6 @@ function M.open(o)
       end)
     end
     local key = it.key
-    if key == 'wrap' then key, v = settings.punct(o.conf, d ~= 0) end
     local ok, why = pcall(settings.save, o.conf, key, v)
     if not ok then note = T('設定を保存できませんでした: ') .. tostring(why) end
     o.changed(it.key)
@@ -190,7 +188,7 @@ function M.open(o)
   map({ '<CR>', '<Space>' }, function() change(0) end)
   map({ '0' }, function() if items[at].key == 'font' then change(-1, true) end end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, close)
-  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gI', 'gs', 'gr', 'gm', 'gu', 'gg', 'G' }, function() end)
 end
 
 --- gt: よく切り替えるものだけの、小さい窓
@@ -207,27 +205,25 @@ function M.quick(o)
     if win then api.nvim_win_set_cursor(win, { k, 0 }) end
   end
   draw()
-  win = float(buf, 'gt', T('Space オン・オフ  ←→ 種類  Esc 閉じる'), math.max(w + 10, width(T('Space オン・オフ  ←→ 種類  Esc 閉じる')) + 4), #items)
+  win = float(buf, 'gt', T('Space オン・オフ  Esc 閉じる'), math.max(w + 10, width(T('Space オン・オフ  Esc 閉じる')) + 4), #items)
   api.nvim_win_set_config(win, { height = #items })
   vim.wo[win][0].cursorline = true
   local function map(keys, cb) for _, x in ipairs(keys) do vim.keymap.set('n', x, cb, { buffer = buf, silent = true, nowait = true }) end end
   local function move(d) return function() k = math.max(1, math.min(#items, k + d)) draw() end end
   map({ 'j', '<Down>', '<Tab>' }, move(1))
   map({ 'k', '<Up>', '<S-Tab>' }, move(-1))
-  local function change(side)
+  local function change()
     return function()
       local key, v = items[k].key, not settings.get(o.conf, items[k].key)
-      if key == 'wrap' then key, v = settings.punct(o.conf, side) end
       local ok, why = pcall(settings.save, o.conf, key, v)
       if not ok then vim.notify('almanote: ' .. T('設定を保存できませんでした: ') .. tostring(why), vim.log.levels.WARN) end
       if ok and o.changed then o.changed(key) end
       draw()
     end
   end
-  map({ '<CR>', '<Space>' }, change(false))
-  map({ 'h', 'l', '<Left>', '<Right>' }, change(true))
+  map({ '<CR>', '<Space>', 'h', 'l', '<Left>', '<Right>' }, change())
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gt' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
-  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gT', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gI', 'gs', 'gr', 'gm', 'gu', 'gT', 'gg', 'G' }, function() end)
 end
 
 --- 一覧から選ぶ。動かすと、その場で試せる。右に寄せて、書いたものが見えるようにする
@@ -265,7 +261,7 @@ function M.choose(o, it)
     back()
   end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>' }, back)
-  map({ 'gj', 'gi', 'gs', 'gr', 'gm', 'gu', 'gT', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gI', 'gs', 'gr', 'gm', 'gu', 'gT', 'gg', 'G' }, function() end)
 end
 
 --- マニュアルを書き換える。保存は自動
@@ -302,7 +298,7 @@ function M.manual(o)
     if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end
     M.open(o)
   end, { buffer = buf, silent = true })
-  for _, k in ipairs({ 'gj', 'gi', 'gs', 'gT' }) do vim.keymap.set('n', k, function() end, { buffer = buf }) end
+  for _, k in ipairs({ 'gj', 'gi', 'gI', 'gs', 'gT' }) do vim.keymap.set('n', k, function() end, { buffer = buf }) end
   paint()
 end
 

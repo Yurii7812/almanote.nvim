@@ -121,8 +121,7 @@ function M.toc(dir)
     if dates.kind(f.name) == 'day' or dates.kind(f.name) == 'note' then
       local d, secs, to = doc.parse_lines(f.lines), doc.sections(f.lines), {}
       for i = 1, #secs do
-        local at = doc.entry(f.lines, i)
-        if at then to[at] = secs[i].first end
+        for _, at in ipairs(doc.entries(f.lines, i)) do to[at] = secs[i].first end
       end
       for k = #d.items, 1, -1 do
         local it = d.items[k]
@@ -417,7 +416,7 @@ function M.open(o)
   map('n', { 'j' }, function() move(-1) end)
   map('n', { 'q' }, close)
   -- ほかの almanote のキーは、ここでは効かせない
-  map('n', { 'o', 'O', 'gj', 'gi', 'gs', 'gn', 'gr', 'gy', 'gm', 'gu', 'gT' }, function() end)
+  map('n', { 'o', 'O', 'gj', 'gi', 'gI', 'gs', 'gn', 'gr', 'gy', 'gm', 'gu', 'gT' }, function() end)
 
   group = api.nvim_create_augroup('almanote.pick', { clear = true })
   local function au(ev, opts, cb) api.nvim_create_autocmd(ev, vim.tbl_extend('force', { group = group, callback = cb }, opts)) end

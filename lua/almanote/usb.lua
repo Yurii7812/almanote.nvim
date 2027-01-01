@@ -61,7 +61,7 @@ function M.open(vault, save)
     run(it[2] and { it[2] } or {}, {})
   end)
   map({ '<Esc>', 'q', '<BS>', '<C-q>', '<C-c>', 'gT' }, function() if api.nvim_win_is_valid(win) then api.nvim_win_close(win, true) end end)
-  map({ 'gj', 'gi', 'gs', 'gn', 'gr', 'gm', 'gu', 'gt', 'gg', 'G' }, function() end)
+  map({ 'gj', 'gi', 'gI', 'gs', 'gn', 'gr', 'gm', 'gu', 'gt', 'gg', 'G' }, function() end)
 end
 
 return M

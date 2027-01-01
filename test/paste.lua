@@ -1,4 +1,4 @@
--- 長い文を貼った時の改行。画面なしの Neovim を本当に動かして確かめる（gm.lua と同じ形）
+-- 貼った文は、そのまま入る（句読点や改行は足さない）。画面なしの Neovim を本当に動かして確かめる（gm.lua と同じ形）
 --   nvim -l test/paste.lua
 local here = vim.fn.getcwd()
 local T = vim.fn.tempname()
@@ -11,14 +11,13 @@ local function lua(s, ...) return vim.rpcrequest(n, 'nvim_exec_lua', s, { ... })
 local function keys(k) vim.rpcrequest(n, 'nvim_input', k) vim.wait(200) end
 local function body()
   local l = lua('return vim.api.nvim_buf_get_lines(0, 0, -1, false)')
-  for i, x in ipairs(l) do if x == '# ジャーナル' then return (vim.trim(table.concat(vim.list_slice(l, i + 1), '\n')):gsub('^%-%-%-\n\n', '', 1)) end end
+  for i, x in ipairs(l) do if x == '# ジャーナル' then return (vim.trim(table.concat(vim.list_slice(l, i + 1), '\n')):gsub('^##\n\n', '', 1)) end end
 end
-local function ruled() return lua('return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\\n")'):find('# ジャーナル\n\n---\n\nうーん', 1, true) end
+local function ruled() return lua('return table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\\n")'):find('# ジャーナル\n\n##\n\nうーん', 1, true) end
 local function eq(a, b) if a ~= b then error(('\n--- 出た\n%s\n--- 欲しい\n%s'):format(a, b), 2) end end
 package.path = here .. '/lua/?.lua;' .. package.path
 local long = 'うーん傘どうしよう降るかもって言ってたけど今は晴れてるしどうしようかなでもまあ荷物になるくらいなら濡れてもいいかそういえばりんごが安かった'
-local want = require('almanote.wrap').wrap(long)
-assert(want:find('\n\n') and want:gsub('\n', '') == long)
+local want = long
 local function fresh()
   keys('<Esc>')
   lua([[local l = vim.api.nvim_buf_get_lines(0, 0, -1, false)
@@ -32,10 +31,8 @@ vim.rpcrequest(n, 'nvim_paste', long, false, -1)
 eq(body(), want)
 keys('続き')
 eq(body(), want .. '続き')
-keys('<Esc>u')
-eq(body(), want)
-keys('u')
-eq(body(), long) -- u で、貼ったままの1行に戻る
+keys('<Esc>')
+eq(body(), want .. '続き')
 assert(ruled())
 -- 分けて届いた時
 fresh()
@@ -65,7 +62,6 @@ fresh()
 keys('- ')
 vim.rpcrequest(n, 'nvim_paste', long, false, -1)
 eq(body(), '- ' .. long)
-lua([[require('almanote').config.wrap = false]])
 fresh()
 vim.rpcrequest(n, 'nvim_paste', long, false, -1)
 eq(body(), long)

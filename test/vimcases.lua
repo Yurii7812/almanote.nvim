@@ -77,6 +77,7 @@ for _ = 1, N do
   local name = one(day and DAY or UP)
   local l = document(name)
   case('head', l, { doc.head(l) })
+  case('headed', l, { doc.headed(l), doc.heading_day(l), doc.anchors(l), doc.heading_toc(l) })
   case('ensure_head', { l, name }, (buf(l, function(b) doc.ensure_head(b, name, 'C') end)))
   case('clean', l, (buf(l, doc.clean)))
   case('topics', l, doc.topics(l))
@@ -116,6 +117,9 @@ for _ = 1, N do
         for k, x in ipairs(cut) do if doc.item(x) then table.remove(cut, k) break end end
         case('revert', { cut, again }, doc.revert(cut, doc.shape(again)))
         case('seal', { again, m }, doc.seal(again, doc.shape(m)))
+        local names = {}
+        for k = 1, r(4) - 1 do names[k] = '名' .. k end
+        case('set_names', { again, i - 1, names, g }, doc.set_names(again, i, names, g))
       end
       case('top_rule', m, doc.top_rule(m, '---'))
       new = buf(m, function(b) a = doc.anchor(b, row) end)

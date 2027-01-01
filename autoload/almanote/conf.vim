@@ -3,7 +3,7 @@ vim9script
 import autoload './doc.vim'
 import autoload './data.vim'
 
-const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, wrap: true, breaks: true, links: true, ime: true, arrows: true}
+const DEFAULT = {lang: 'ja', colors: 'vim', lines: 30, write_at: 0.75, show_time: false, left: 0.6, links: true, ime: true, arrows: true}
 export const ITEMS = [
   {key: 'lang', label: '言語', choices: ['ja', 'en', 'ru']},
   {key: 'colors', label: '色', list: true},
@@ -11,7 +11,6 @@ export const ITEMS = [
   {key: 'write_at', label: '書いている行の高さ', range: [0.3, 1.0, 0.05]},
   {key: 'show_time', label: '書いた時刻'},
   {key: 'ime', label: '日本語入力を自動で切る'},
-  {key: 'wrap', label: '句読点と改行'},
   {key: 'links', label: 'URL のタイトルを取ってくる'},
   {key: 'vault', label: 'vault'},
   {key: 'usb', label: 'スマホ（USB）'},
@@ -19,7 +18,6 @@ export const ITEMS = [
 # gt で切り替えるもの
 export const QUICK = [
   {key: 'arrows', label: 'Ctrl＋矢印で移動'},
-  {key: 'wrap', label: '句読点と改行'},
   {key: 'show_time', label: '書いた時刻'},
 ]
 export const LANGS = {ja: '日本語', en: 'English', ru: 'Русский'}
@@ -77,25 +75,6 @@ export def Load()
   g:almanote_lang = conf.lang
 enddef
 # Neovim 版だけの設定（AI など）も残す。読めない時は、壊さないように書かない
-# 「句読点と改行」をオンにした時、道具が無ければ裏で入れる
-const punct_sh = fnamemodify(expand('<script>:p'), ':h:h:h') .. '/tools/punct.sh'
-var installing = false
-def Ensure()
-  const data_ = (empty($XDG_DATA_HOME) ? $HOME .. '/.local/share' : $XDG_DATA_HOME) .. '/almanote-punct'
-  if installing || filereadable(data_ .. '/tokenizer.json')
-    return
-  endif
-  if has('win32')
-    echomsg 'almanote: ' .. T('句読点の道具は、Windows ではまだ使えません')
-    return
-  endif
-  installing = true
-  echomsg 'almanote: ' .. T('句読点の道具を入れています（約200MB）。終わるまで開いたままにしてください')
-  job_start(['sh', punct_sh], {exit_cb: (_, code) => {
-    installing = false
-    echomsg 'almanote: ' .. T(code == 0 ? '句読点の道具を入れました' : '句読点の道具を入れられませんでした')
-  }, out_io: 'null', err_io: 'null'})
-enddef
 export def Save(key: string, value: any)
   conf[key] = value
   const f = ConfigDir() .. '/settings.json'
@@ -105,9 +84,6 @@ export def Save(key: string, value: any)
   endif
   t[key] = value
   doc.Write(f, [json_encode(t)])
-  if key == 'wrap' && value
-    Ensure()
-  endif
 enddef
 export def Chosen(key: string): bool
   return has_key(Saved(), key)

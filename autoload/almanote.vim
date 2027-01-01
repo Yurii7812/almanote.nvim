@@ -3,7 +3,6 @@ vim9script
 import autoload './almanote/doc.vim'
 import autoload './almanote/conf.vim'
 import autoload './almanote/wrap.vim'
-import autoload './almanote/punct.vim'
 import autoload './almanote/web.vim'
 import autoload './almanote/pick.vim'
 
@@ -307,7 +306,7 @@ def Watch(_)
 enddef
 
 # ---------------------------------------------------------------- 見た目（色と隠す所は syntax/almanote.vim）
-const PROPS = {alma_time: 'AlmanoteDim', alma_image: 'AlmanoteDim', alma_head: 'AlmanoteH1', alma_name: 'AlmanoteLink', alma_on: 'AlmanoteRule', alma_off: 'AlmanoteDim', alma_out: 'AlmanoteDim', alma_wait: 'AlmanoteDim', alma_done: 'AlmanoteDone'}
+const PROPS = {alma_time: 'AlmanoteDim', alma_image: 'AlmanoteDim', alma_head: 'Normal', alma_name: 'AlmanoteLink', alma_on: 'AlmanoteRule', alma_off: 'AlmanoteDim', alma_out: 'AlmanoteDim', alma_wait: 'AlmanoteDim', alma_done: 'AlmanoteDone'}
 # 話ごとの目次を使うファイル（日と、名前をつけたファイル）
 def Marked(buf: number): bool
   const kind = doc.Kind(NameOf(buf))
@@ -480,11 +479,17 @@ def Tidy(buf: number)
   endif
   const lines = Lines(buf)
   var new = lines
-  if st[buf].blank && doc.Kind(NameOf(buf)) != 'note' && !doc.Blank(lines) && doc.Sections(lines)[0].rule == 0
-    new = doc.TopRule(lines, '---')
+  if st[buf].blank && doc.Kind(NameOf(buf)) != 'note' && !doc.Blank(lines)
+    const s = doc.Sections(lines)[0]
+    if s.rule == 0 && lines[s.first - 1] !~# '^#'
+      new = doc.TopRule(lines, doc.HeadingDay(lines) ? '##' : '---')
+    endif
   endif
   if mode() !=# 'i'
     new = doc.Revert(new, st[buf].shape)
+  endif
+  if mode() !=# 'i'
+    new = doc.HeadingToc(new)
   endif
   if new != lines
     try
@@ -1272,17 +1277,129 @@ export def Up()
   Plain()
   GotoSection(name)
 enddef
-export def Top()
+# gi / gI: 暦の一覧。一覧（flat）と、index からのリンク（tree）を Tab で切り替える。gI は左に出す
+var calview = 'flat' # 最後に使った方
+var gicord: dict<any> = {} # 出している物 {win, buf, side, from: 元のバッファ, pos, name: 元のファイル, rows, files}
+
+def CalClose()
+  const c = gicord
+  gicord = {}
+  if empty(c) || win_id2win(c.win) == 0
+    return
+  endif
+  if c.side
+    execute $':{win_id2win(c.win)}close'
+  elseif bufexists(c.from)
+    win_gotoid(c.win)
+    Save(bufnr())
+    execute 'keepalt buffer' c.from
+    Goto(c.pos[0], c.pos[1])
+  endif
+enddef
+
+def CalSwitch()
+  calview = calview == 'flat' ? 'tree' : 'flat'
+  CalShow()
+enddef
+
+def CalKeys()
+  nnoremap <buffer><nowait> <Tab> <ScriptCmd>CalSwitch()<CR>
+  nnoremap <buffer> gi <ScriptCmd>CalClose()<CR>
+  nnoremap <buffer> gI <ScriptCmd>CalClose()<CR>
+enddef
+
+def CalJump()
+  if empty(gicord)
+    return
+  endif
+  const c = gicord
+  const r = get(c.rows, line('.') - 1, {})
+  if empty(r)
+    return
+  endif
+  if c.side
+    wincmd p
+    if win_getid() == c.win
+      rightbelow vsplit
+    endif
+  else
+    gicord = {}
+    execute 'keepalt buffer' c.from
+  endif
   Leave()
-  var name = Single() ?? doc.Today()
-  var child = ''
-  while doc.Parent(name) != ''
-    child = name
-    name = doc.Parent(name)
-  endwhile
-  OpenName(name)
+  Save(bufnr())
+  OpenName(r.name)
   Plain()
-  GotoSection(child)
+  # 開いた時に頭が足されると行がずれるので、同じ中身の行を、元の場所の近くから探す
+  const lines = Lines()
+  const want = c.files[r.name][r.lnum - 1]
+  const title = get(r, 'title', '')
+  var row = 0
+  for i in range(len(lines))
+    const l = lines[i]
+    const same = title == '' ? l ==# want : !empty(doc.Item(l)) && strpart(l, len(l) - len(title)) ==# title
+    if same && (row == 0 || abs(i + 1 - r.lnum) < abs(row - r.lnum))
+      row = i + 1
+    endif
+  endfor
+  if row == 0
+    row = min([r.lnum, len(lines)])
+  endif
+  if title != '' && !empty(doc.Item(lines[row - 1]))
+    const place = doc.TocPlace(lines, doc.Item(lines[row - 1])[0], title, row)
+    row = place > 0 ? place : row
+  endif
+  Goto(row, 0)
+enddef
+
+def CalShow()
+  win_gotoid(gicord.win)
+  Save(bufnr())
+  if calview == 'tree'
+    OpenName('index')
+    Plain()
+    CalKeys()
+    return
+  endif
+  gicord.files = {}
+  var files: list<dict<any>> = []
+  for n in Names_()
+    if doc.Kind(n) != '' && doc.Kind(n) != 'note'
+      gicord.files[n] = doc.Texts(doc.Entries(doc.Raw(Path(n))))
+      add(files, {name: n, lines: gicord.files[n]})
+    endif
+  endfor
+  gicord.rows = doc.Calendar(files)
+  keepalt enew
+  setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted
+  setline(1, mapnew(gicord.rows, (_, r) => r.text))
+  setlocal nomodifiable filetype=markdown
+  gicord.buf = bufnr()
+  CalKeys()
+  nnoremap <buffer><nowait> <CR> <ScriptCmd>CalJump()<CR>
+  nnoremap <buffer><nowait> q <ScriptCmd>CalClose()<CR>
+  nnoremap <buffer><nowait> <Esc> <ScriptCmd>CalClose()<CR>
+  cursor(doc.CalendarAt(gicord.rows, gicord.name), 1)
+  normal! zz
+enddef
+
+# gi: 画面いっぱい。gI（side）: 左に出す
+export def Top(side = false)
+  if !empty(gicord) && win_id2win(gicord.win) > 0 && (bufnr() == get(gicord, 'buf', -1) || NameOf() == 'index')
+    CalClose()
+    return
+  endif
+  CalClose()
+  var name = Single()
+  name = name == '' ? doc.Today() : name
+  SaveAll()
+  var c: dict<any> = {side: side, from: bufnr(), pos: Cur(), name: name}
+  if side
+    execute $'topleft :{max([30, &columns * 35 / 100])}vsplit'
+  endif
+  c.win = win_getid()
+  gicord = c
+  CalShow()
 enddef
 # 同じ段の、次（前）の名前。書いていない日は飛ばす。無ければ空
 def Neighbor(name: string, d: number): string
@@ -1468,6 +1585,14 @@ export def Rule()
   while first > d.journal && !doc.Text(d.lines[first - 1])
     first -= 1
   endwhile
+  if doc.HeadingDay(d.lines)
+    if doc.IsHead(d.lines[first - 1])
+      return # もう区切ってある
+    endif
+    Splice(bufnr(), first + 1, row - first, ['', '##', ''])
+    Goto(first + 3)
+    return
+  endif
   if doc.IsRule(d.lines[first - 1])
     return # もう区切ってある
   endif
@@ -1525,8 +1650,222 @@ def InBlocks(buf: number, F: func(list<string>): list<string>)
     busy = false
   endtry
 enddef
+# ga の窓。1行に1つの名前。Enter（ノーマルなら Esc・q も）や、ほかの窓へ移ると、閉じて目次に入れる
+var NamesDone: func
+var names_buf = 0
+
+def NamesClose()
+  if names_buf == 0
+    return
+  endif
+  const b = names_buf
+  names_buf = 0
+  var got = getbufline(b, 1, '$')->mapnew((_, l) => trim(substitute(l, '\r', ' ', 'g')))
+  filter(got, (_, l) => l != '')
+  if mode() ==# 'i'
+    stopinsert
+  endif
+  ImeOff()
+  if bufwinnr(b) > 0
+    execute $':{bufwinnr(b)}close!'
+  endif
+  call(NamesDone, [got])
+enddef
+
+# 名前の欄に貼る文。名前は1行なので、改行は空白にする
+def NamesClip(): string
+  const got = $WAYLAND_DISPLAY != '' && executable('wl-paste') ? system('wl-paste -n -t text 2>/dev/null') : getreg('+')
+  return trim(substitute(got, '\s*[\r\n]\+\s*', ' ', 'g'))
+enddef
+def NamesWindow(names: list<string>, Then: func)
+  execute $'keepalt botright :{len(names) + 1}new'
+  setlocal buftype=nofile bufhidden=wipe noswapfile nobuflisted
+  &l:statusline = ' ' .. T('目次の名前')
+  setline(1, names + [''])
+  names_buf = bufnr()
+  NamesDone = Then
+  inoremap <buffer><nowait> <CR> <ScriptCmd>NamesClose()<CR>
+  nnoremap <buffer><nowait> <CR> <ScriptCmd>NamesClose()<CR>
+  nnoremap <buffer><nowait> <Esc> <ScriptCmd>NamesClose()<CR>
+  nnoremap <buffer><nowait> q <ScriptCmd>NamesClose()<CR>
+  autocmd WinLeave <buffer> ++once timer_start(0, (_) => NamesClose())
+  inoremap <buffer><nowait> <C-v> <C-r><C-o>=<SID>NamesClip()<CR>
+  # 長い名前は折り返すので、高さは見た目の行数で決める（足りないと、前の名前が隠れる）
+  setlocal wrap
+  const w = winwidth(0)
+  const rows = reduce(mapnew(names + [''], (_, l) => max([1, (strdisplaywidth(l) + w - 1) / w])), (a, v) => a + v, 0)
+  execute $'resize {min([rows, &lines - 4])}'
+  normal! gg
+  cursor(line('$'), 1)
+  startinsert
+enddef
+
 # カーソルのある話（区切りから区切りまで）を、目次に入れる。gA は初めの40文字、ga は自分で書く。
 # もう入れてある話で ga を押すと、その目次を直す
+# Ctrl+U（見出しの行）: ## は残して、文だけ消す。書いている時は、カーソルより前の文
+export def CutKey(): string
+  return getline('.') =~# '^##\+[ \t]\+[^ \t]' ? "\<Cmd>call almanote#CutHead()\<CR>" : "\<C-u>"
+enddef
+export def CutHead()
+  const line = getline('.')
+  const head = matchstr(line, '^##\+[ \t]\+')
+  if head == ''
+    return
+  endif
+  if mode() ==# 'i'
+    if col('.') - 1 <= len(head)
+      return
+    endif
+    setline('.', head .. strpart(line, col('.') - 1))
+  else
+    setline('.', head)
+  endif
+  cursor(line('.'), len(head) + 1)
+enddef
+# ga で書いている時の Enter: 下に次の ## を足す。空の ## で押せば、終わる
+export def HeadKey(): string
+  if getline('.') !~# '^##'
+    return "\<CR>"
+  endif
+  return doc.HeadName(getline('.')) == '' ? "\<Esc>" : "\<Cmd>call almanote#HeadEnter()\<CR>"
+enddef
+export def HeadEnter()
+  const head = matchstr(getline('.'), '^#\+') .. ' '
+  const at = line('.')
+  append(at, head)
+  if head_row > at
+    head_row += 1
+  endif
+  cursor(at + 1, len(head) + 1)
+enddef
+# 話の見出しの並びから、空の ## を消す（名前が1つも無ければ、区切りとして1つ残す）
+def DropEmpty(buf: number, at: number)
+  const lines = getbufline(buf, 1, '$')
+  const Part = (k: number): bool => k >= 1 && k <= len(lines) && (doc.IsHead(lines[k - 1]) || lines[k - 1] !~ '[^ \t]')
+  var a = at
+  var b = at
+  while Part(a - 1)
+    a -= 1
+  endwhile
+  while Part(b + 1)
+    b += 1
+  endwhile
+  var empties: list<number> = []
+  var named = false
+  for k in range(a, b)
+    if doc.IsHead(lines[k - 1])
+      if doc.HeadName(lines[k - 1]) == ''
+        add(empties, k)
+      else
+        named = true
+      endif
+    endif
+  endfor
+  if !named && !empty(empties)
+    remove(empties, 0)
+  endif
+  for k in reverse(empties)
+    deletebufline(buf, k)
+    if head_row > k
+      head_row -= 1
+    endif
+  endfor
+enddef
+var HeadThen: func
+var head_row = 0
+def HeadDone()
+  HeadThen(true)
+enddef
+# 「##」の日の ga / gA: この話の見出しに名前を書く。ga は見出しの右端へ行き、Enter で次の見出し。抜ければ元の所へ戻る
+def HeadNames(buf: number, lines: list<string>, i: number, auto: bool)
+  const s = doc.Sections(lines)[i]
+  var empty_at = 0
+  var last = 0
+  var named = 0
+  for k in range(max([s.rule, 1]), s.first - 1)
+    if doc.IsHead(lines[k - 1])
+      last = k
+      if doc.HeadName(lines[k - 1]) == ''
+        empty_at = empty_at > 0 ? empty_at : k
+      else
+        named += 1
+      endif
+    endif
+  endfor
+  var title = ''
+  if auto
+    if named > 0
+      Say(T('もう名前があります。直すなら ga'))
+      return
+    endif
+    title = doc.FirstWords(lines, s, 40)
+    if title == ''
+      Say(T('文字がありません。ga で書いてください'))
+      return
+    endif
+  endif
+  head_row = line('.')
+  const col = col('.')
+  var at = auto ? empty_at : last
+  if at > 0
+    var l = lines[at - 1]
+    if auto
+      l = matchstr(l, '^#\+') .. ' ' .. title
+    elseif doc.HeadName(l) == ''
+      l = matchstr(l, '^#\+') .. ' '
+    endif
+    setbufline(buf, at, l)
+  else
+    const l = '## ' .. title
+    var add_lines = [l]
+    var after = last
+    if last == 0 && s.rule > 0
+      after = s.rule
+      add_lines = ['', l]
+      at = s.rule + 2
+    elseif last == 0
+      after = s.first - 1
+      add_lines = [l, '']
+      at = s.first
+    else
+      at = last + 1
+    endif
+    appendbufline(buf, after, add_lines)
+    if head_row > after
+      head_row += len(add_lines)
+    endif
+  endif
+  const group = at
+  var enter: dict<any> = {}
+  const EndNames = (typed: bool) => {
+    if typed
+      if get(enter, 'buffer', 0) != 0
+        mapset(enter)
+      else
+        silent! iunmap <buffer> <CR>
+      endif
+      DropEmpty(buf, group)
+      if bufnr() == buf
+        cursor(head_row, col)
+      endif
+    endif
+    Tidy(buf)
+    Remember(buf)
+    Track(buf)
+    Repaint(buf)
+    SaveSoon()
+  }
+  if auto
+    EndNames(false)
+    return
+  endif
+  cursor(at, 1)
+  enter = maparg('<CR>', 'i', false, true)
+  inoremap <buffer> <expr> <CR> almanote#HeadKey()
+  HeadThen = EndNames
+  autocmd InsertLeave <buffer> ++once timer_start(0, (_) => HeadDone())
+  startinsert!
+enddef
 export def TocEntry(auto: bool)
   const buf = bufnr()
   const note = doc.Kind(NameOf()) == 'note'
@@ -1552,51 +1891,54 @@ export def TocEntry(auto: bool)
     Say(T('ここにはまだ何も書いてありません'))
     return
   endif
-  var at = doc.Entry(lines, i)
-  var title = ''
+  if !note && doc.HeadingDay(lines)
+    HeadNames(buf, lines, i, auto)
+    return
+  endif
+  const AfterNames = () => {
+    Remember(buf)
+    Track(buf)
+    Repaint(buf)
+    SaveSoon()
+  }
   if auto
     if doc.Done(lines, Growing(buf))[i]
       Say(T('もう目次に入っています。直すなら ga'))
       return
     endif
-    title = doc.FirstWords(lines, doc.Sections(lines)[i], 40)
+    const title = doc.FirstWords(lines, doc.Sections(lines)[i], 40)
     if title == ''
       Say(T('文字がありません。ga で書いてください'))
       return
     endif
-  else
-    try
-      title = input(T('目次: '), at > 0 ? strpart(lines[at - 1], doc.Item(lines[at - 1])[1]) : '')
-    catch /^Vim:Interrupt$/
-    endtry
-    ImeOff()
-    title = trim(substitute(title, '[\r\n]\+', ' ', 'g'))
-    redraw
-    if title == ''
+    if note
+      Put(buf, lines)
+    endif
+    InBlocks(buf, (l: list<string>): list<string> => doc.AddEntry(l, i, title, Growing(buf)))
+    AfterNames()
+    return
+  endif
+  const names = doc.Entries2(lines, i)->mapnew((_, at) => strpart(lines[at - 1], doc.Item(lines[at - 1])[1]))
+  const head = lines[doc.Sections(lines)[i].first - 1]
+  NamesWindow(names, (got: list<string>) => {
+    if got == names || bufnr() != buf
+      redraw
       return
     endif
     # 書いている間に、外から中身が変わっていたら、場所を探し直す
-    const head = lines[doc.Sections(lines)[i].first - 1]
-    [lines, row] = View()
-    i = doc.SectionOf(lines, row)
-    if i < 0 || lines[doc.Sections(lines)[i].first - 1] !=# head
+    const [now, at] = View()
+    const j = doc.SectionOf(now, at)
+    if j < 0 || now[doc.Sections(now)[j].first - 1] !=# head
       Say(T('中身が変わりました。もう一度押してください'))
       return
     endif
-    at = doc.Entry(lines, i)
-  endif
-  if note
-    Put(buf, lines)
-  endif
-  if at > 0
-    setline(at, strpart(lines[at - 1], 0, doc.Item(lines[at - 1])[1]) .. title)
-  else
-    InBlocks(buf, (l: list<string>): list<string> => doc.AddEntry(l, i, title, Growing(buf)))
-  endif
-  Remember(buf)
-  Track(buf)
-  Repaint(buf)
-  SaveSoon()
+    if note
+      Put(buf, now)
+    endif
+    InBlocks(buf, (l: list<string>): list<string> => doc.SetNames(l, j, got, Growing(buf)))
+    AfterNames()
+    redraw
+  })
 enddef
 # 普段は、まだ目次に入れていない次（前）の話の頭へ。
 # 選んでいる時（ビジュアルモード）は、} で区切り（---）の中の一番最後の字へ、{ で一番最初の字へ。そこにいれば次（前）の区切り
@@ -1788,7 +2130,7 @@ def PutPage(url: string)
   })
 enddef
 def PasteUrl(text: string): bool
-  if !conf.conf.wrap || !CanAttach()
+  if !CanAttach()
     return false
   endif
   if web.ImageUrl(text) != ''
@@ -1800,7 +2142,7 @@ def PasteUrl(text: string): bool
   endif
   return false
 enddef
-# 文字をカーソルの所に入れる。長い文なら、続けて改行と空行を入れる（u で、貼ったままに戻る）
+# 文字をカーソルの所に、そのまま入れる（句読点や改行は足さない）
 def PutText(text0: string)
   const text = substitute(text0, "\r\n\\?", "\n", 'g')
   var [row, col] = Cur()
@@ -1821,17 +2163,6 @@ def PutText(text0: string)
   }
   const old = split(text, "\n", 1)
   Insert(1, old)
-  if !CanAttach() || before =~ '^\s*[-*+>#|]' || before =~ '^\s*\d\+[.)] '
-    return
-  endif
-  # 道具があれば句読点と改行はそちら。無ければ今までの改行
-  const [done, ran] = conf.conf.wrap ? punct.Add(text, conf.conf.breaks) : [text, true]
-  const new = !ran && conf.conf.breaks ? wrap.Wrap(old) : split(done, "\n", 1)
-  if new != old
-    &l:undolevels = &l:undolevels # ここまでを、1回の u で戻る区切りにする
-    Insert(len(old), new)
-    &l:undolevels = &l:undolevels
-  endif
 enddef
 # Ctrl+V: 画像・ファイル・URL は添付、文字はそのまま貼る
 export def Paste()
@@ -2013,9 +2344,9 @@ def PutLink(buf: number, link0: string)
   const b = doc.Bullet(line)
   const empty_ = row == here && !doc.Text(strpart(line, empty(b) ? 0 : b[0]))
   const at = empty_ ? row : row + 1
-  # 上に文があれば、空行を入れる。区切り・見出し・目印・箇条書きの後と、箇条書きのリンクには足さない
+  # 上に文か区切りがあれば、空行を入れる。見出し・目印・箇条書きの後と、箇条書きのリンクには足さない
   const above = at >= 2 ? getline(at - 1) : ''
-  const gap = at - 1 > doc.Head(d.lines)[1] && doc.Text(above) && above !~ '^#\|^\s*---\+\s*$\|^\s*[-*+] \|^<a id="r\?\d\+"></a>$' && link !~ '^\s*[-*+] '
+  const gap = at - 1 > doc.Head(d.lines)[1] && doc.Text(above) && above !~ '^#\|^\s*[-*+] \|^<a id="r\?\d\+"></a>$' && link !~ '^\s*[-*+] '
   Splice(buf, at, empty_ ? 1 : 0, gap ? ['', link] : [link])
   After(buf)
   Goto(at + (gap ? 1 : 0), match(link, '\[[^\[]*$') + 1)
@@ -2242,6 +2573,19 @@ export def Rename()
     Say(T('中身が変わりました。もう一度押してください'))
     return
   endif
+  const to = matchlist(x.line, '^\s*- \[.*\](#\([^)]*\))\s*$')
+  if !empty(to) && doc.Headed(Lines(buf))
+    # 目次の行で直す時は、見出しの方を直す（目次は写し直される）
+    for a in doc.Anchors(Lines(buf))
+      if a.slug ==# to[1]
+        setbufline(buf, a.row, matchstr(getbufline(buf, a.row)[0], '^#\+') .. ' ' .. name)
+        Tidy(buf)
+        After(buf)
+        SaveSoon()
+        return
+      endif
+    endfor
+  endif
   setbufline(buf, x.row, x.head .. name .. x.tail)
   After(buf)
   SaveSoon()
@@ -2355,6 +2699,28 @@ export def Follow()
   endif
   const m = matchlist(to, '^\(.\{-}\)#\(r\?\d\+\)$')
   const label = matchstr(strpart(getline('.'), max([get(hit, 's', 1) - 1, 0])), '\[\zs[^\]]*\ze\]')
+  const h = matchlist(to, '^\([^#:]*\)#\(.\+\)$')
+  if empty(m) && !empty(h) && (h[1] == '' || h[1] =~ '\.md$') # 見出しへのリンク（「##」の日の目次）
+    if h[1] != ''
+      const n = matchstr(h[1], '^.*\ze\.md$')
+      if !filereadable(Path(n))
+        Say(printf(T('%s がありません'), h[1]))
+        return
+      endif
+      Save(bufnr())
+      OpenName(n)
+      Plain()
+    endif
+    for a in doc.Anchors(Lines())
+      if a.slug ==# h[2]
+        Goto(a.row)
+        normal! zt
+        return
+      endif
+    endfor
+    Say(T('本文のその場所が見つかりません'))
+    return
+  endif
   if !empty(m)
     if Valid() && win_getid() == S.right
       win_gotoid(S.left)
@@ -2552,6 +2918,79 @@ enddef
 
 # ---------------------------------------------------------------- 用意
 # 場合によって働きの変わるキー。何もしない時は、元のキーのまま
+const BOX = '^\s*- \[[ xX]\]'
+# チェックの付け外し（- [ ] ↔ - [x]）
+export def Check()
+  const line = getline('.')
+  const head = matchstr(line, BOX)
+  if head != ''
+    setline('.', strpart(head, 0, len(head) - 2) .. (head[-2] == ' ' ? 'x' : ' ') .. ']' .. strpart(line, len(head)))
+  endif
+enddef
+# gc: 行をチェックボックスにする。選んだ行が全部そうなら、ふつうの箇条書きに戻す。見出し・区切り・目次の行は変えない
+export def Box(visual = false)
+  var [a, b] = [line('.'), visual ? line('v') : line('.')]
+  if visual
+    execute "normal! \<Esc>"
+  endif
+  if a > b
+    [a, b] = [b, a]
+  endif
+  const old = getline(a, b)
+  const Skip = (l: string): bool => l =~# '^#\|^---\|^<a id' || !empty(doc.Item(l)) || (a != b && trim(l) == '')
+  const add = indexof(old, (_, l) => !Skip(l) && l !~# BOX) >= 0
+  const [row, col] = Cur()
+  const before = len(getline(row))
+  var new = copy(old)
+  for i in range(len(new))
+    const l = new[i]
+    if Skip(l)
+      continue
+    elseif !add
+      new[i] = substitute(l, '^\(\s*\)- \[[ xX]\] \?', '\1- ', '')
+    elseif l !~# BOX
+      const ind = matchstr(l, '^\s*')
+      new[i] = ind .. '- [ ] ' .. substitute(strpart(l, len(ind)), '^- \|^-$', '', '')
+    endif
+  endfor
+  if new == old
+    return
+  endif
+  setline(a, new)
+  cursor(row, max([0, col + len(getline(row)) - before]) + 1)
+  if a == b && getline(row) =~# BOX .. ' $'
+    startinsert!
+  endif
+enddef
+# gb: カーソルのあるブロック（区切りから区切りまで。見出しでも切れる）をコピーする。区切りと隠れた目印は除く
+export def CopyBlock()
+  const lines = getline(1, '$')
+  const row = line('.') - 1
+  const Edge = (i: number): bool => lines[i] =~# '^---\+\s*$\|^# ' || doc.IsHead(lines[i])
+  var at = row # 区切りの上なら、下のブロック
+  while at < len(lines) - 1 && (Edge(at) || lines[at] == '' && Edge(at + 1))
+    at += 1
+  endwhile
+  var [a, b] = [at, at]
+  while a > 0 && !Edge(a - 1)
+    a -= 1
+  endwhile
+  while b < len(lines) - 1 && !Edge(b + 1)
+    b += 1
+  endwhile
+  const text = a > b ? '' : trim(join(filter(lines[a : b], (_, l) => l !~# '^<a id="r\?\d\+"></a>\s*$'), "\n"))
+  if text == ''
+    echomsg 'almanote: ' .. T('コピーする文がありません')
+    return
+  endif
+  setreg('"', text)
+  if $WAYLAND_DISPLAY != '' && executable('wl-copy')
+    system('wl-copy >/dev/null 2>&1', text)
+  elseif has('clipboard')
+    setreg('+', text)
+  endif
+  echomsg 'almanote: ' .. T('ブロックをコピーしました')
+enddef
 export def Key(k: string): string
   const line = getline('.')
   const [row, col] = Cur()
@@ -2559,7 +2998,9 @@ export def Key(k: string): string
   const b = !day || !empty(doc.Item(line)) ? doc.Bullet(line) : []
   const Do = (f: string): string => "\<Cmd>call almanote#" .. f .. "\<CR>"
   const pane = Valid() && win_getid() == S.right
-  if k == 'space'
+  if k == 'check'
+    return line =~# '^\s*- \[[ xX]\]' ? Do('Check()') : ''
+  elseif k == 'space'
     return !empty(b) && col <= b[0] ? Do('Indent(1)') : ''
   elseif k == '>>' || k == '<<'
     return empty(b) ? '' : Do(k == '>>' ? 'Indent(1)' : 'Indent(-1)')
@@ -2691,19 +3132,21 @@ def Attach(buf: number)
     Remember(buf)
   endif
   for [modes, key, call] in [
-    ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gs', 'Search()'], ['n', 'gT', 'Settings()'],
+    ['n', 'gj', 'Today()'], ['n', 'gi', 'Top()'], ['n', 'gI', 'Top(v:true)'], ['n', 'gs', 'Search()'], ['n', 'gT', 'Settings()'],
     ['n', 'gm', 'Write()'], ['ni', '<C-q>', 'Finish()'], ['n', 'gu', 'Up()'], ['n', 'gh', 'Sibling(-1)'], ['n', 'gl', 'Sibling(1)'],
     ['n', '<Tab>', 'NextLink(1)'], ['n', '<S-Tab>', 'NextLink(-1)'], ['ni', '<C-v>', 'Paste()'], ['ni', '<PasteStart>', 'Pasted()'], ['n', 'gr', 'LinkBlock()'], ['n', 'gn', 'NewNote()'], ['n', 'gy', 'Rename()'], ['nx', '{', 'Para(-1)'], ['nx', '}', 'Para(1)'],
-    ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'],
+    ['ni', '<C-j>', 'Bottom()'], ['n', 'gM', 'Media()'], ['n', 'gt', 'Quick()'], ['n', '<BS>', 'GoBack()'], ['n', '<CR>', 'Follow()'], ['n', 'gc', 'Box()'], ['x', 'gc', 'Box(v:true)'], ['n', 'gb', 'CopyBlock()'],
   ] + (day || name_kind == 'note' ? [['nx', '[', 'Topic(-1)'], ['nx', ']', 'Topic(1)'], ['ni', '<C-l>', 'Rule()'], ['n', 'ga', 'TocEntry(v:false)'], ['n', 'gA', 'TocEntry(v:true)']] : [])
     for m in split(modes, '\zs')
       execute printf('%snoremap <buffer> <silent> <nowait> %s <Cmd>call almanote#%s<CR>', m, key, call)
     endfor
   endfor
-  for [m, key, k] in [['i', '<Space>', 'space'], ['i', '　', 'space'], ['n', '>>', '>>'], ['n', '<lt><lt>', '<<'], ['i', '<Tab>', 'tab'], ['i', '<S-Tab>', 'stab'], ['i', '<BS>', 'bs'], ['n', 'o', 'o']]
+  for [m, key, k] in [['i', '<Space>', 'space'], ['i', '　', 'space'], ['n', '>>', '>>'], ['n', '<lt><lt>', '<<'], ['i', '<Tab>', 'tab'], ['i', '<S-Tab>', 'stab'], ['i', '<BS>', 'bs'], ['n', 'o', 'o'], ['n', '<Space>', 'check']]
       + (day ? [['i', '<CR>', 'cr'], ['n', 'O', 'O'], ['n', 'cc', 'cc'], ['n', 'S', 'cc']] : [['n', 'p', 'p'], ['n', 'P', 'P']])
     execute printf('%snoremap <buffer> <silent> <expr> %s almanote#Or(''%s'', "%s")', m, key, k, key =~ '^<' ? substitute(key, '<\ze\a', '\\<', 'g') : key)
   endfor
+  nnoremap <buffer> <expr> <C-u> almanote#CutKey()
+  inoremap <buffer> <expr> <C-u> almanote#CutKey()
   for [key, to] in items({Up: 'up', Down: 'down', Left: 'prev', Right: 'next'})
     for m in ['n', 'i']
       execute printf('%snoremap <buffer> <silent> <expr> <C-%s> almanote#Arrow("%s", "\<C-%s>")', m, key, to, key)
@@ -2713,6 +3156,12 @@ def Attach(buf: number)
   for key in ['j', 'k']
     execute printf('nnoremap <buffer> <expr> %s v:count == 0 ? "g%s" : "%s"', key, key, key)
     execute printf('xnoremap <buffer> <expr> %s v:count == 0 ? "g%s" : "%s"', key, key, key)
+  endfor
+  # 矢印も同じ（書いている途中でも）。候補の一覧が出ている時は、そちらを選ぶ
+  for [key, to] in [['Up', 'gk'], ['Down', 'gj']]
+    execute printf('nnoremap <buffer> <%s> %s', key, to)
+    execute printf('xnoremap <buffer> <%s> %s', key, to)
+    execute printf('inoremap <buffer> <expr> <%s> pumvisible() ? "\<%s>" : "\<C-o>%s"', key, key, to)
   endfor
   if day
     setlocal comments= formatoptions=

@@ -61,28 +61,43 @@ at('カレー')
 key('gA')
 eq(toc(), { '- [1](#1) 献立のこと。カレーにする', '- [1](#1) 数珠の玉を買う' })
 -- ga は自分で書く。区切りの上でも、その下の話
-local input, seen = fn.input, nil
-fn.input = function(o) seen = o.default return '自分の題' end
+-- ga の窓で、行を書き換えて Enter。keep = 前の行を残して後ろに足す
+local seen
+local function names(new)
+  key('ga')
+  local b = api.nvim_get_current_buf()
+  seen = api.nvim_buf_get_lines(b, 0, -1, false)
+  if new then api.nvim_buf_set_lines(b, 0, -1, false, new) end
+  key('<CR>')
+end
 api.nvim_win_set_cursor(0, { doc.sections(lines())[3].rule, 0 })
-key('ga')
-eq(seen, '')
+names({ '自分の題' })
+eq(seen, { '' })
 eq(toc()[3], '- [1](#1) 自分の題')
 eq(rules(), { '----', '----', '----' })
 key('}')
 assert(said:find('全部入っています', 1, true), said)
 -- もう一度 ga で、その行を直す
 at('ゲーム')
-fn.input = function(o) seen = o.default return '直した題' end
-key('ga')
-eq(seen, '自分の題')
+names({ '直した題' })
+eq(seen, { '自分の題', '' })
 eq(toc()[3], '- [1](#1) 直した題')
 eq(#toc(), 3)
 -- やめたら何もしない
-fn.input = function() return '' end
 local was = lines()
-key('ga')
+names()
 eq(lines(), was)
-fn.input = input
+-- 名前を足すと線が増え、消すと減る
+names({ '直した題', '二つ目', '三つ目' })
+eq(#toc(), 5)
+eq(rules(), { '----', '----', '------' })
+names({ '二つ目' })
+eq(toc()[3], '- [1](#1) 二つ目')
+eq(rules(), { '----', '----', '----' })
+names({ '二つ目', '別名' })
+at('.*別名')
+key('dd') changed()
+eq(rules(), { '----', '----', '----' })
 -- 目次の行を消すと、その話だけピンクに戻る。u で両方戻る
 at('.*数珠の玉を買う')
 key('dd') changed()
@@ -130,12 +145,13 @@ for _, s in ipairs(doc.sections(lines())) do if s.id == id then n = n + 1 eq(s.d
 assert(n > 0)
 eq(#vim.tbl_filter(function(s) return s.done end, doc.sections(lines())), n + 1)
 
--- 前からある日：区切りの無い一番上の話を入れたら、区切りも付く
+-- 区切りのまだ無い日は「##」の形: gA は見出しを付ける
 day('2026-12-17', { '一番上の話' })
 M._open_name('2026-12-17')
 at('一番上')
 key('gA')
-eq(vim.list_slice(lines(), #lines() - 5), { doc.JOURNAL, '', '----', '', '<a id="1"></a>', '一番上の話' })
+eq(vim.list_slice(lines(), #lines() - 4), { doc.JOURNAL, '', '## 一番上の話', '', '一番上の話' })
+eq(vim.tbl_contains(lines(), '- [一番上の話](#一番上の話)'), true)
 -- 印の無い目次（前の版で gm から書いた分）は、入っているとみなす
 fn.writefile({ doc.TOC, '', '- [1](#1) 前のまとめ', '', doc.JOURNAL, '', '<a id="1"></a>', 'あ', '', '---', '', 'い' }, dir .. '/2026-12-16.md')
 M._open_name('2026-12-16')
@@ -146,10 +162,10 @@ eq(color(fn.search('^---$', 'nw')), 'AlmanoteDone')
 -- その日の最初に書くと、上に区切りが付く。書かなければファイルは作らない
 M.today()
 key('<Esc>')
-eq(vim.tbl_contains(vim.list_slice(lines(), 5), '---'), false)
+eq(vim.tbl_contains(vim.list_slice(lines(), 5), '##'), false)
 api.nvim_set_current_line('最初')
 changed()
-eq(vim.list_slice(lines(), #lines() - 4), { doc.JOURNAL, '', '---', '', '最初' })
+eq(vim.list_slice(lines(), #lines() - 4), { doc.JOURNAL, '', '##', '', '最初' })
 eq(line(), '最初')
 key('u') changed()
 eq(doc.blank(lines()), true)

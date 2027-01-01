@@ -31,7 +31,7 @@ for _, code in ipairs({ 'ja', 'en', 'ru' }) do
       while api.nvim_win_get_cursor(0)[1] > i do key('k') end -- 前に閉じた所から始まる
       while api.nvim_win_get_cursor(0)[1] < i do key('j') end
       assert(api.nvim_win_get_cursor(0)[1] == i, it.key)
-      local k = it.key == 'wrap' and 'breaks' or it.key -- この行の ←→ は種類（Space がオン・オフ）
+      local k = it.key
       local was = settings.get(M.config, k)
       local go, back = 'l', 'h'
       if was == (it.range or {})[2] then go, back = 'h', 'l' end
@@ -42,7 +42,7 @@ for _, code in ipairs({ 'ja', 'en', 'ru' }) do
       assert(vim.v.errmsg == '', vim.v.errmsg)
     end
   end
-  assert(n >= 14, n)
+  assert(n >= 13, n)
   key('<Esc>')
   assert(not api.nvim_win_is_valid(win))
 end

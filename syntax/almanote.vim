@@ -4,9 +4,10 @@ syntax case match
 syntax cluster almaIn contains=almaLink,almaAnchor,almaItem,almaBold,almaCode,almaName
 syntax match almaBold /\*\*[^*]\+\*\*/
 syntax match almaCode /`[^`]\+`/
-syntax match almaH1 /^#\%(\s.*\)\?$/ contains=@almaIn
-syntax match almaH2 /^##\%(\s.*\)\?$/ contains=@almaIn
-syntax match almaH3 /^#\{3,6}\%(\s.*\)\?$/ contains=@almaIn
+" 見出しの色は # の記号だけ。文は普通の色
+syntax match almaH1 /^#\ze\%(\s\|$\)/
+syntax match almaH2 /^##\ze\%(\s\|$\)/
+syntax match almaH3 /^#\{3,6}\ze\%(\s\|$\)/
 syntax match almaRule /^\s*\%(---\+\|\*\*\*\+\)\s*$/
 syntax match almaQuote /^\s*>.*$/ contains=@almaIn
 syntax match almaB1 /^\s\?[-*]\ze /
@@ -20,10 +21,10 @@ syntax match almaAnchor /<a id="r\?\d\+"><\/a>/ conceal
 syntax match almaImage /^\s*!\[[^\]]*\]([^)]\+)\s*$/ conceal
 if get(g:, 'almanote_lang', 'ja') !=# 'ja'
   " 決まった言葉は隠して、今の言葉を横に出す
-  syntax match almaHead /\%(^# \)\@<=\%(目次\|ジャーナル\|本文\)$/ conceal contained containedin=almaH1
+  syntax match almaHead /\%(^# \)\@<=\%(目次\|ジャーナル\|本文\)$/ conceal
   syntax match almaName /\[\%(第\d週（[^）]*）\|\d\{1,2}月\|\d\{4}年\)\]([0-9w-]\+\.md)/ conceal
   if exists('b:almanote_title')
-    execute 'syntax match almaTitle /\%(^# \)\@<=' . escape(b:almanote_title, '/\.*[]^$~') . '/ conceal contained containedin=almaH1'
+    execute 'syntax match almaTitle /\%(^# \)\@<=' . escape(b:almanote_title, '/\.*[]^$~') . '/ conceal'
   endif
 endif
 syntax region almaYaml start=/\%^---$/ end=/^---$/
